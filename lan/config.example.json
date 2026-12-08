@@ -15,5 +15,6 @@
     "topic": "",
     "server": "https://ntfy.sh",
     "sendkey": ""
-  }
+  },
+  "upload_dir": ""
 }

@@ -137,6 +137,8 @@
   #proof-grid img { width: 47%; border-radius: 10px; border: 1px solid var(--line); }
   #audio-list { margin-top: 8px; }
   #audio-list .base { justify-content: flex-start; min-height: 38px; }
+  .upload-track { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; margin-top: 8px; }
+  #upload-bar { height: 100%; width: 0; background: linear-gradient(90deg, var(--acc), #7dd3fc); transition: width .2s; }
   #toast { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(8px);
     max-width: calc(100vw - 40px); padding: 10px 16px; border-radius: 12px; font-size: 12.5px; font-weight: 600;
     background: rgba(17,24,39,.95); border: 1px solid var(--line2); color: var(--txt); opacity: 0; pointer-events: none;
@@ -380,7 +382,21 @@
       <input type="text" id="file-path" placeholder="路径，如 C:\Users\35722\Desktop" />
       <div class="row"><button id="act-list" class="base"><svg class="ic" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>浏览目录</button></div>
       <div id="file-list" class="list-box"></div>
-    </div><div class="section">
+    </div>
+
+    <div class="section">
+      <div class="section-title">手机 → 电脑 上传文件</div>
+      <div class="label">保存文件夹</div>
+      <select id="upload-dir-select" style="width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--line);background:rgba(4,8,15,.6);color:var(--txt);font-size:13px;margin-bottom:8px"></select>
+      <input type="text" id="upload-dir-path" placeholder="也可以直接输入电脑上的文件夹路径" />
+      <div class="row"><button id="upload-dir-refresh" class="base">刷新文件夹列表</button></div>
+      <input type="file" id="upload-file" multiple style="width:100%;font-size:12px;color:var(--mut);margin:8px 0">
+      <div class="row"><button id="upload-send" class="base primary">上传到电脑</button></div>
+      <div class="label" id="upload-status" style="font-size:11px;line-height:1.6">选择文件后点上传（单次最多 200MB / 20 个）</div>
+      <div class="upload-track"><div id="upload-bar"></div></div>
+    </div>
+
+    <div class="section">
       <div class="section-title">输入锁（屏蔽本机鼠标键盘）</div>
       <div class="label" id="input-lock-state">未开启</div>
       <div class="row"><button id="input-lock-btn" class="base danger">屏蔽外置键鼠</button></div>
@@ -684,7 +700,10 @@
       $('https-hint').textContent = window.isSecureContext ? ''
         : '按住说话需要 HTTPS：把 config.json 里的 "https" 改成 true 后重启，手机首次打开点「高级 → 继续前往」。';
     }
-    if (id === 'view-system') send({type: 'input_lock_query'});
+    if (id === 'view-system') {
+      send({type: 'input_lock_query'});
+      if (!uploadDirsLoaded) loadUploadDirs();
+    }
     if (id === 'view-update') loadVersion();
   }
   document.querySelectorAll('.tab').forEach(function (b) {
@@ -794,6 +813,79 @@
   $('wp-restore').onclick = function () {
     send({type: 'wallpaper_restore'});
     toast('已请求恢复原壁纸');
+  };
+
+  // ---------- 手机 → 电脑 上传文件 ----------
+  var uploadDirsLoaded = false;
+  function loadUploadDirs() {
+    uploadDirsLoaded = true;
+    fetch('/upload_dirs?token=' + encodeURIComponent(token))
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var sel = $('upload-dir-select');
+        sel.innerHTML = '';
+        (d.dirs || []).forEach(function (x) {
+          if (!x.exists && x.label !== '程序目录') return;
+          var o = document.createElement('option');
+          o.value = x.path;
+          o.textContent = x.label + '：' + x.path;
+          sel.appendChild(o);
+        });
+        if (d.default) sel.value = d.default;
+        $('upload-dir-path').value = sel.value;
+        if (!sel.options.length) {
+          $('upload-status').textContent = '没找到可写文件夹，请直接输入路径';
+        }
+      })
+      .catch(function (e) {
+        $('upload-status').textContent = '读取文件夹列表失败：' + e.message;
+      });
+  }
+  $('upload-dir-select').onchange = function () { $('upload-dir-path').value = this.value; };
+  $('upload-dir-refresh').onclick = function () { uploadDirsLoaded = false; loadUploadDirs(); toast('已刷新文件夹列表'); };
+  $('upload-send').onclick = function () {
+    var files = $('upload-file').files;
+    if (!files || !files.length) { toast('先选择要上传的文件'); return; }
+    var dir = ($('upload-dir-path').value || '').trim();
+    if (!dir) { toast('请先选择或输入保存文件夹'); return; }
+    var total = 0;
+    for (var i = 0; i < files.length; i++) total += files[i].size;
+    if (total > 200 * 1024 * 1024) { toast('文件太大（单次最多 200MB）'); return; }
+    var fd = new FormData();
+    fd.append('dir', dir);
+    for (var j = 0; j < files.length; j++) fd.append('file', files[j], files[j].name);
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/upload_file?token=' + encodeURIComponent(token));
+    xhr.upload.onprogress = function (e) {
+      if (e.lengthComputable) {
+        var p = Math.round(e.loaded * 100 / e.total);
+        $('upload-bar').style.width = p + '%';
+        $('upload-status').textContent = '上传中… ' + p + '%（' + fmtBytes(e.loaded) + ' / ' + fmtBytes(e.total) + '）';
+      }
+    };
+    xhr.onload = function () {
+      $('upload-bar').style.width = '100%';
+      var d = {};
+      try { d = JSON.parse(xhr.responseText); } catch (e) {}
+      if (xhr.status === 200 && d.ok) {
+        var names = (d.saved || []).map(function (x) { return x.name; }).join('、');
+        $('upload-status').textContent = '已保存 ' + (d.saved || []).length + ' 个文件到：' + d.dir;
+        toast('上传完成：' + names);
+        $('file-path').value = d.dir;
+        $('act-list').click();
+      } else {
+        $('upload-status').textContent = '上传失败：' + (d.error || ('HTTP ' + xhr.status));
+        toast('上传失败：' + (d.error || ('HTTP ' + xhr.status)));
+      }
+      setTimeout(function () { $('upload-bar').style.width = '0'; }, 1200);
+    };
+    xhr.onerror = function () {
+      $('upload-status').textContent = '上传失败：网络错误';
+      toast('上传失败：网络错误');
+    };
+    xhr.send(fd);
+    $('upload-status').textContent = '准备上传…';
+    toast('开始上传 ' + files.length + ' 个文件');
   };
 
   $('act-snap').onclick = function () {

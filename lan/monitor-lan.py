@@ -76,8 +76,10 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.0"
+APP_VERSION = "4.1"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
+UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
+UPLOAD_MAX_FILES = 20
 UPDATE_PAYLOAD_EXTS = (".exe", ".py")
 UPDATE_STATIC_EXTS = (".html", ".js", ".css", ".svg", ".png", ".ico", ".woff2", ".json", ".txt")
 
@@ -123,6 +125,7 @@ DEFAULT_CONFIG = {
     "motion_threshold": 8.0,
     "demo": False,            # 合成画面（调试用）
     "https": False,           # 自签 HTTPS（手机麦克风/按住说话需要）
+    "upload_dir": "",          # 手机上传文件默认保存目录（留空=用户下载/桌面等）
     "notify": {               # 锁屏推送（局域网一般用不到，默认关闭）
         "channel": "off",     # off / ntfy / serverchan
         "topic": "",
@@ -3434,6 +3437,107 @@ def run_camera_probe_cli():
         pass
 
 
+# ---------- 手机 → 电脑 文件上传 ----------
+
+def _default_upload_dir():
+    cfg = str(CONFIG.get("upload_dir") or "").strip()
+    if cfg:
+        p = os.path.abspath(os.path.expanduser(cfg))
+        if os.path.isdir(p):
+            return p
+    home = os.path.expanduser("~")
+    for name in ("Downloads", "Desktop", "Documents", "Pictures"):
+        p = os.path.join(home, name)
+        if os.path.isdir(p):
+            return p
+    return BASE_DIR
+
+
+def _upload_dirs():
+    home = os.path.expanduser("~")
+    dirs = []
+    for label, folder in (("下载", "Downloads"), ("桌面", "Desktop"),
+                          ("文档", "Documents"), ("图片", "Pictures")):
+        p = os.path.join(home, folder)
+        dirs.append({"label": label, "path": p, "exists": os.path.isdir(p)})
+    dirs.append({"label": "程序目录", "path": BASE_DIR, "exists": True})
+    return dirs, _default_upload_dir()
+
+
+def _safe_upload_name(filename):
+    try:
+        from urllib.parse import unquote
+        filename = unquote(str(filename or ""))
+    except Exception:
+        pass
+    name = os.path.basename(str(filename or "").replace("\\", "/"))
+    name = "".join(ch for ch in name if ch not in '<>:"|?*' and ord(ch) >= 32).strip().strip(".")
+    if not name:
+        name = "upload.bin"
+    reserved = {"CON", "PRN", "AUX", "NUL"} | {"COM%d" % i for i in range(1, 10)} | \
+               {"LPT%d" % i for i in range(1, 10)}
+    stem = os.path.splitext(name)[0].upper()
+    if stem in reserved:
+        name = "_" + name
+    return name[:180]
+
+
+async def upload_dirs(request):
+    """返回可选的电脑文件夹（手机上传目标）"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    dirs, default = _upload_dirs()
+    return web.json_response({"dirs": dirs, "default": default,
+                              "max_mb": UPLOAD_MAX_BYTES // 1048576})
+
+
+async def upload_file(request):
+    """手机上传文件到电脑指定文件夹（token 校验，单次最多 200MB / 20 个文件）"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    try:
+        form = await request.post()
+    except Exception as e:
+        return web.json_response({"error": "上传解析失败: %s" % e}, status=400)
+    dest = str(form.get("dir") or "").strip()
+    if not dest:
+        dest = _default_upload_dir()
+    dest = os.path.abspath(os.path.expanduser(dest))
+    if not os.path.isdir(dest):
+        return web.json_response({"error": "目标文件夹不存在：%s" % dest}, status=400)
+    if not os.access(dest, os.W_OK):
+        return web.json_response({"error": "目标文件夹没有写权限：%s" % dest}, status=400)
+    files = form.getall("file", [])
+    if not files:
+        return web.json_response({"error": "没有收到文件"}, status=400)
+    if len(files) > UPLOAD_MAX_FILES:
+        return web.json_response({"error": "一次最多上传 %d 个文件" % UPLOAD_MAX_FILES}, status=400)
+    saved = []
+    total = 0
+    try:
+        for f in files:
+            name = _safe_upload_name(getattr(f, "filename", "upload.bin"))
+            raw = f.file.read()
+            total += len(raw)
+            if total > UPLOAD_MAX_BYTES:
+                return web.json_response({"error": "文件太大（单次最多 %dMB）" % (UPLOAD_MAX_BYTES // 1048576)},
+                                         status=413)
+            stem, ext = os.path.splitext(name)
+            path = os.path.join(dest, name)
+            n = 1
+            while os.path.exists(path):
+                path = os.path.join(dest, "%s-%d%s" % (stem, n, ext))
+                n += 1
+            with open(path, "wb") as fp:
+                fp.write(raw)
+            saved.append({"name": os.path.basename(path), "size": len(raw), "path": path})
+            log.info("收到手机上传文件: %s（%.1f KB）", path, len(raw) / 1024)
+    except Exception as e:
+        log.error("保存上传文件失败: %s", e)
+        return web.json_response({"error": "保存失败: %s" % e}, status=500)
+    return web.json_response({"ok": True, "dir": dest, "saved": saved})
+
+
 async def main():
     enable_dpi_awareness()
     if getattr(ARGS, "probe", False):
@@ -3444,7 +3548,7 @@ async def main():
     _cleanup_updates_on_start()
     _kill_orphan_tts()
 
-    app = web.Application(client_max_size=UPDATE_MAX_BYTES + 8 * 1024 * 1024)
+    app = web.Application(client_max_size=max(UPDATE_MAX_BYTES, UPLOAD_MAX_BYTES) + 16 * 1024 * 1024)
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/health", health)
@@ -3452,6 +3556,8 @@ async def main():
     app.router.add_get("/proof_file", proof_file)
     app.router.add_post("/upload_audio", upload_audio)
     app.router.add_get("/audio_list", audio_list)
+    app.router.add_get("/upload_dirs", upload_dirs)
+    app.router.add_post("/upload_file", upload_file)
     app.router.add_get("/version", update_info)
     app.router.add_post("/upload_update", upload_update)
     app.router.add_post("/apply_update", apply_update)
