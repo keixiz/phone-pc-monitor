@@ -58,6 +58,19 @@ except Exception:
 # ---------- 路径（支持 PyInstaller 单文件 exe） ----------
 
 FROZEN = getattr(sys, "frozen", False)
+
+
+def clean_pyinstaller_env(env=None):
+    """清理 PyInstaller onefile 的环境变量。
+
+    否则子进程/更新后的新 exe 会复用已删除的 _MEI 临时目录，启动时报
+    "Failed to load Python DLL ... python312.dll 找不到指定的模块"。
+    """
+    e = dict(os.environ if env is None else env)
+    for k in ("_PYI_APPLICATION_HOME_DIR", "_PYI_PARENT_PROCESS_LEVEL",
+              "_MEIPASS2", "_MEIPASS", "PYINSTALLER_RESET_ENVIRONMENT"):
+        e.pop(k, None)
+    return e
 if FROZEN:
     BASE_DIR = os.path.dirname(os.path.abspath(sys.executable))
     RESOURCE_DIR = getattr(sys, "_MEIPASS", BASE_DIR)
@@ -76,7 +89,7 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.1"
+APP_VERSION = "4.2"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -3118,6 +3131,9 @@ if (Test-Path -LiteralPath $staticSrc) {
   Remove-Item -LiteralPath $staticSrc -Recurse -Force -ErrorAction SilentlyContinue
 }
 Log 'copied and verified; starting new version'
+$env:_PYI_APPLICATION_HOME_DIR = $null
+$env:_PYI_PARENT_PROCESS_LEVEL = $null
+$env:_MEIPASS2 = $null
 Start-Process -FilePath $target -WorkingDirectory (Split-Path -Parent $target)
 $up = $false
 for ($i = 0; $i -lt 60; $i++) {
@@ -3148,7 +3164,8 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
         log.info("热更新：等待进程退出后替换 %s（有备份回滚，日志 %s）", target, log_path)
         subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
                           "-WindowStyle", "Hidden", "-File", ps1],
-                         creationflags=flags, close_fds=True)
+                         creationflags=flags, close_fds=True,
+                         env=clean_pyinstaller_env())
         time.sleep(0.5)
         log.info("热更新：退出旧进程，交给更新脚本替换文件")
         os._exit(42 if os.environ.get("PCM_GUARDIAN") == "1" else 0)
@@ -3329,7 +3346,7 @@ def run_guardian(argv):
     if _mutex_exists():
         g.info("已有实例在运行，守护进程退出（不弹窗）")
         return 0
-    env = dict(os.environ, PCM_GUARDIAN="1")
+    env = clean_pyinstaller_env(dict(os.environ, PCM_GUARDIAN="1"))
     if FROZEN:
         base = [sys.executable]
     else:
@@ -3347,7 +3364,7 @@ def run_guardian(argv):
             if os.path.isfile(old_exe):
                 g.warning("尝试用旧版本 %s 启动", old_exe)
                 try:
-                    subprocess.Popen([old_exe], cwd=BASE_DIR, env=env)
+                    subprocess.Popen([old_exe], cwd=BASE_DIR, env=clean_pyinstaller_env())
                     return 0
                 except Exception as e2:
                     g.error("旧版本启动也失败: %s", e2)
@@ -3383,7 +3400,7 @@ def run_guardian(argv):
             if os.path.isfile(old_exe):
                 g.warning("尝试用旧版本 %s 启动", old_exe)
                 try:
-                    subprocess.Popen([old_exe], cwd=BASE_DIR, env=env)
+                    subprocess.Popen([old_exe], cwd=BASE_DIR, env=clean_pyinstaller_env())
                     return 0
                 except Exception as e:
                     g.error("旧版本启动失败: %s", e)
