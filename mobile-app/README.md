@@ -15,7 +15,7 @@
 
 ## 在 Windows 上生成 APK（本机 Linux 没有 Android SDK，打不出 APK）
 
-前提：Windows 电脑 + Node.js 18+ + JDK 17 + Android Studio（自带 Android SDK，API 34）。
+前提：Windows 电脑 + Node.js 18+ + JDK 21 + Android Studio（自带 Android SDK，API 35）。
 
 ```bat
 cd mobile-app
