@@ -47,13 +47,18 @@ jobs:
         working-directory: mobile-app
         run: npm ci || npm install
 
+      - name: 安装 Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: "8.7"
+
       - name: 同步 Android 工程
         working-directory: mobile-app
         run: npx cap sync android
 
       - name: 打 debug APK
         working-directory: mobile-app/android
-        run: ./gradlew assembleDebug --stacktrace
+        run: gradle assembleDebug --stacktrace
 
       - name: 上传产物（Actions 页面可下载）
         uses: actions/upload-artifact@v4
