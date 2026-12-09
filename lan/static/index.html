@@ -11,11 +11,16 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070a12'/%3E%3Crect x='10' y='14' width='44' height='30' rx='6' fill='none' stroke='%236d8dff' stroke-width='5'/%3E%3Cline x1='24' y1='54' x2='40' y2='54' stroke='%236d8dff' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
   :root {
-    --bg: #070a11; --bg2: #0b1120; --card: rgba(18, 26, 43, .72);
-    --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.16);
-    --txt: #e9eef8; --mut: #8b98ad; --dim: #5d6a80;
-    --acc: #5eead4; --acc2: #818cf8; --green: #34d399; --red: #fb7185; --amber: #fbbf24;
-    --r: 18px; --shadow: 0 20px 50px rgba(0,0,0,.55);
+    /* 高级深色：近黑底 + 暖灰文字 + 单一哑光金点缀，不用花哨渐变 */
+    --bg: #08090d; --bg2: #0c0e13; --card: #10131a; --card2: rgba(255,255,255,.03);
+    --line: rgba(255,255,255,.07); --line2: rgba(255,255,255,.13);
+    --border: var(--line); --glass: rgba(255,255,255,.03);
+    --txt: #eceef2; --mut: #9aa3b2; --dim: #6b7484;
+    --text2: #9aa3b2; --text3: #6b7484;
+    --acc: #c9a86a; --acc-ink: #171208; --acc2: #8a94a6;
+    --green: #4ade80; --red: #f87171; --amber: #eab308;
+    --r: 16px; --r-sm: 10px; --r-lg: 20px;
+    --shadow: 0 12px 32px rgba(0,0,0,.45);
     --sans: -apple-system, BlinkMacSystemFont, "SF Pro SC", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -24,10 +29,7 @@
   body {
     display: flex; flex-direction: column; overflow: hidden; color: var(--txt);
     font-family: var(--sans); -webkit-font-smoothing: antialiased;
-    background:
-      radial-gradient(60% 40% at 100% 0%, rgba(94,234,212,.10), transparent 60%),
-      radial-gradient(50% 40% at 0% 100%, rgba(129,140,248,.12), transparent 65%),
-      var(--bg);
+    background: var(--bg);
   }
   .hidden { display: none !important; }
   .ic { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
@@ -38,12 +40,12 @@
   .tb-row { display: flex; align-items: center; gap: 10px; }
   .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
   .logo-badge { width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
-    background: linear-gradient(145deg, #5eead4, #38bdf8 55%, #818cf8); color: #05121a; flex-shrink: 0;
-    box-shadow: 0 6px 20px rgba(56,189,248,.35); }
+    background: var(--acc); color: var(--acc-ink); flex-shrink: 0;
+    box-shadow: 0 4px 16px rgba(0,0,0,.35); }
   .logo-badge svg { width: 17px; height: 17px; }
   .brand b { font-size: 14.5px; font-weight: 750; letter-spacing: .2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ver-chip { flex-shrink: 0; font-size: 10px; font-weight: 700; color: var(--acc); border: 1px solid rgba(94,234,212,.3);
-    background: rgba(94,234,212,.08); padding: 2px 7px; border-radius: 999px; letter-spacing: .3px; }
+  .ver-chip { flex-shrink: 0; font-size: 10px; font-weight: 700; color: var(--acc); border: 1px solid rgba(201,168,106,.35);
+    background: rgba(201,168,106,.08); padding: 2px 7px; border-radius: 999px; letter-spacing: .3px; }
   .tb-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
   #conn { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--mut);
     background: var(--card); border: 1px solid var(--line); padding: 5px 9px; border-radius: 999px; }
@@ -53,7 +55,7 @@
   .icon-btn { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line);
     background: var(--card); color: var(--mut); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
   .icon-btn:active { transform: scale(.94); }
-  .icon-btn.on { color: var(--acc); border-color: rgba(94,234,212,.45); }
+  .icon-btn.on { color: var(--acc); border-color: rgba(201,168,106,.45); }
   @media (max-width: 400px) { #conn #status { display: none; } #conn { padding: 7px 8px; } }
 
   /* 状态条 */
@@ -75,21 +77,21 @@
   #devices::-webkit-scrollbar { display: none; }
   .chip { flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: 11px;
     background: var(--card); color: var(--mut); font-size: 12.5px; font-weight: 600; border: 1px solid var(--line); white-space: nowrap; }
-  .chip.active { color: #04121a; background: linear-gradient(135deg, var(--acc), #7dd3fc); border-color: transparent; }
+  .chip.active { color: var(--acc-ink); background: var(--acc); border-color: transparent; }
   .chip.empty { color: var(--dim); }
 
   /* 画面 */
   #stage { position: relative; flex: 1; min-height: 140px; display: flex; align-items: center; justify-content: center;
-    background: radial-gradient(80% 80% at 50% 40%, #0b1220, #04060b);
-    border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; box-shadow: inset 0 0 60px rgba(0,0,0,.6); }
+    background: #000;
+    border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
   #screen { max-width: 100%; max-height: 100%; object-fit: contain; display: none; touch-action: none; }
   #fps { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 6px;
     font-size: 10.5px; font-weight: 700; letter-spacing: .5px; color: var(--green);
-    background: rgba(4,8,15,.75); border: 1px solid rgba(52,211,153,.25); padding: 4px 9px; border-radius: 999px; }
+    background: rgba(4,8,15,.75); border: 1px solid rgba(74,222,128,.25); padding: 4px 9px; border-radius: 999px; }
   #fps .pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
   #touch-toggle { position: absolute; top: 10px; right: 10px; min-height: 34px; padding: 5px 12px; border-radius: 999px;
     font-size: 12px; font-weight: 650; color: var(--mut); background: rgba(4,8,15,.75); border: 1px solid var(--line); }
-  #touch-toggle.on { color: #04121a; background: var(--acc); border-color: transparent; }
+  #touch-toggle.on { color: var(--acc-ink); background: var(--acc); border-color: transparent; }
   #placeholder { color: var(--mut); font-size: 13px; text-align: center; padding: 24px; line-height: 2; }
   #placeholder .big { width: 46px; height: 46px; display: block; margin: 0 auto 8px; opacity: .55; }
 
@@ -99,38 +101,38 @@
 
   /* 底部导航：App 式，拇指区，触摸目标不小于 56px */
   #tabbar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 6px 10px calc(8px + env(safe-area-inset-bottom));
-    background: rgba(7,10,17,.95); border-top: 1px solid var(--line); backdrop-filter: blur(18px); z-index: 10; }
+    background: #0b0d12; border-top: 1px solid var(--line); z-index: 10; }
   .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 56px; padding: 6px 0; border-radius: 14px;
     border: none; background: transparent; color: var(--dim); font-size: 11px; font-weight: 650; }
   .tab .ic { width: 22px; height: 22px; }
-  .tab.active { color: var(--acc); background: rgba(94,234,212,.1); }
+  .tab.active { color: var(--acc); background: rgba(201,168,106,.12); }
   .tab:active { transform: scale(.95); }
 
   /* 画质分段选择：流畅 / 均衡 / 省流 */
   .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; margin: 10px 0 8px;
     background: rgba(255,255,255,.04); border: 1px solid var(--line); border-radius: 14px; }
   .seg .base { min-height: 44px; border: none; background: transparent; color: var(--mut); }
-  .seg .base.primary { background: linear-gradient(135deg, var(--acc), #7dd3fc); color: #04121a; }
+  .seg .base.primary { background: var(--acc); color: var(--acc-ink); }
 
   /* 拇指操作栏：画面页底部，常用操作都在拇指够得着的位置 */
   #thumbbar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 4px 0 calc(4px + env(safe-area-inset-bottom)); }
   .thumb { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-    min-height: 60px; border-radius: 16px; border: 1px solid var(--line); background: var(--card);
+    min-height: 60px; border-radius: 14px; border: 1px solid var(--line); background: var(--card);
     color: var(--txt); font-size: 11.5px; font-weight: 650; font-family: var(--sans); }
   .thumb .ic { width: 22px; height: 22px; color: var(--acc); }
   .thumb:active { transform: scale(.95); }
-  .thumb.on { color: #04121a; background: linear-gradient(135deg, var(--acc), #7dd3fc); border-color: transparent; }
-  .thumb.on .ic { color: #04121a; }
+  .thumb.on { color: var(--acc-ink); background: var(--acc); border-color: transparent; }
+  .thumb.on .ic { color: var(--acc-ink); }
   .thumb.danger .ic { color: var(--red); }
 
   /* 系统页分组导航：横向滑动，点一下跳到对应分组 */
-  .subnav { position: sticky; top: 0; z-index: 5; display: flex; gap: 7px; padding: 4px 0 10px; overflow-x: auto; scrollbar-width: none;
-    background: linear-gradient(180deg, var(--bg) 82%, transparent); }
+  .subnav { position: sticky; top: 0; z-index: 5; display: flex; gap: 7px; padding: 6px 0 10px; overflow-x: auto; scrollbar-width: none;
+    background: var(--bg); border-bottom: 1px solid var(--line); }
   .subnav::-webkit-scrollbar { display: none; }
   .subnav button { flex-shrink: 0; min-height: 40px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line);
     background: var(--card); color: var(--mut); font-size: 12.5px; font-weight: 650; font-family: var(--sans); }
   .subnav button:active { transform: scale(.95); }
-  .subnav button.on { color: #04121a; background: linear-gradient(135deg, var(--acc), #7dd3fc); border-color: transparent; }
+  .subnav button.on { color: var(--acc-ink); background: var(--acc); border-color: transparent; }
 
   /* App 套壳里全屏按钮没用，隐藏它 */
   body.capacitor #btn-full { display: none; }
@@ -143,31 +145,33 @@
   }
 
   /* 卡片与控件 */
-  .section { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; margin-bottom: 10px; }
-  .section-title { font-size: 11.5px; font-weight: 700; color: var(--mut); letter-spacing: .4px; margin-bottom: 10px; }
+  .section { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; margin-bottom: 12px; }
+  .section-title { font-size: 11px; font-weight: 700; color: var(--mut); letter-spacing: .14em; margin-bottom: 12px; }
+  .section + .section { margin-top: 0; }
   .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
   .row:last-child { margin-bottom: 0; }
-  .base { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px;
-    border-radius: 12px; border: 1px solid var(--line2); background: rgba(255,255,255,.05); color: var(--txt);
-    font-size: 12.5px; font-weight: 650; font-family: var(--sans); padding: 8px 10px; }
+  .base { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 46px;
+    border-radius: 12px; border: 1px solid var(--line); background: var(--card2); color: var(--txt);
+    font-size: 13px; font-weight: 600; font-family: var(--sans); padding: 8px 12px; letter-spacing: .01em; }
+  /* 按钮分主次：primary 实底主操作；warn/danger 只描边 + 彩色字，危险操作另有二次确认 */
+  .base.warn { color: var(--amber); border-color: rgba(234,179,8,.30); background: rgba(234,179,8,.07); }
+  .base.danger { color: var(--red); border-color: rgba(248,113,113,.30); background: rgba(248,113,113,.07); }
   .base .ic { width: 17px; height: 17px; color: var(--mut); }
   .base:active { transform: scale(.96); }
   .base:disabled { opacity: .4; }
-  .base.primary { background: linear-gradient(135deg, var(--acc), #7dd3fc); color: #04121a; border-color: transparent; }
-  .base.primary .ic { color: #04121a; }
-  .base.warn { color: var(--amber); border-color: rgba(251,191,36,.25); background: rgba(251,191,36,.08); }
-  .base.danger { color: var(--red); border-color: rgba(251,113,133,.25); background: rgba(251,113,133,.08); }
+  .base.primary { background: var(--acc); color: var(--acc-ink); border-color: transparent; }
+  .base.primary .ic { color: var(--acc-ink); }
   .label { font-size: 11.5px; color: var(--mut); margin: 8px 0 6px; display: flex; align-items: center; gap: 4px; }
   input[type=text], input[type=password] { width: 100%; padding: 11px 13px; border-radius: 11px; border: 1px solid var(--line);
     background: rgba(4,8,15,.6); color: var(--txt); font-size: 13px; font-family: var(--sans); }
-  input[type=text]:focus, input[type=password]:focus { outline: none; border-color: rgba(94,234,212,.5); }
+  input[type=text]:focus, input[type=password]:focus { outline: none; border-color: rgba(201,168,106,.5); }
   input[type=file] { width: 100%; font-size: 12px; color: var(--mut); margin-bottom: 8px; }
   input[type=range] { width: 100%; accent-color: var(--acc); }
   #touchpad { display: flex; align-items: center; gap: 8px; padding: 22px 14px; border-radius: 14px; border: 1px dashed var(--line2);
     color: var(--dim); font-size: 12px; justify-content: center; background: rgba(4,8,15,.4); }
   #touchpad svg { width: 18px; height: 18px; }
   .sw { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; }
-  .sw.active { border-color: #fff; box-shadow: 0 0 0 2px rgba(94,234,212,.5); }
+  .sw.active { border-color: #fff; box-shadow: 0 0 0 2px rgba(201,168,106,.5); }
   #draw-colors { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   #proc-list, #file-list, #proof-grid, #audio-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
   #proc-list > div, #file-list > div { display: flex; justify-content: space-between; gap: 8px; padding: 9px 11px;
@@ -178,7 +182,7 @@
   #audio-list { margin-top: 8px; }
   #audio-list .base { justify-content: flex-start; min-height: 38px; }
   .upload-track { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; margin-top: 8px; }
-  #upload-bar { height: 100%; width: 0; background: linear-gradient(90deg, var(--acc), #7dd3fc); transition: width .2s; }
+  #upload-bar { height: 100%; width: 0; background: var(--acc); transition: width .2s; }
   #toast { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(8px);
     max-width: calc(100vw - 40px); padding: 10px 16px; border-radius: 12px; font-size: 12.5px; font-weight: 600;
     background: rgba(17,24,39,.95); border: 1px solid var(--line2); color: var(--txt); opacity: 0; pointer-events: none;
@@ -189,7 +193,7 @@
   .mask { position: fixed; inset: 0; background: rgba(2,5,10,.66); backdrop-filter: blur(4px); z-index: 60; }
   .sheet { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%);
     z-index: 61; width: min(600px, calc(100vw - 20px)); max-height: 84vh; overflow-y: auto;
-    background: linear-gradient(180deg, #131c2e, #0b1120); border: 1px solid var(--line2); border-radius: 22px;
+    background: #12151d; border: 1px solid var(--line2); border-radius: 20px;
     padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); box-shadow: var(--shadow); }
   .sheet-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
   .sheet-head .grip { width: 34px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.18); margin: 0 auto 2px; }
@@ -199,16 +203,16 @@
   #chat-log { background: rgba(4,8,15,.7); border: 1px solid var(--line); border-radius: 14px; padding: 10px;
     font-size: 12.5px; line-height: 1.7; }
   .login-card { position: fixed; z-index: 61; left: 50%; top: 50%; transform: translate(-50%, -50%);
-    width: min(400px, calc(100vw - 32px)); background: linear-gradient(180deg, #131c2e, #0b1120);
+    width: min(400px, calc(100vw - 32px)); background: #12151d;
     border: 1px solid var(--line2); border-radius: 22px; padding: 26px; box-shadow: var(--shadow); text-align: center; }
   .login-logo { width: 46px; height: 46px; margin: 0 auto 12px; border-radius: 14px; display: flex; align-items: center; justify-content: center;
-    background: linear-gradient(145deg, #5eead4, #818cf8); color: #05121a; }
+    background: var(--acc); color: var(--acc-ink); }
   .login-logo svg { width: 22px; height: 22px; }
   .login-card h1 { font-size: 17px; margin-bottom: 6px; }
   .login-card p { font-size: 12px; color: var(--mut); margin-bottom: 14px; line-height: 1.6; }
   .login-card input { margin-bottom: 10px; text-align: center; }
   .login-card button { width: 100%; min-height: 44px; border-radius: 12px; border: none;
-    background: linear-gradient(135deg, var(--acc), #7dd3fc); color: #04121a; font-weight: 750; font-size: 13px; }
+    background: var(--acc); color: var(--acc-ink); font-weight: 750; font-size: 13px; }
   .login-foot { margin-top: 12px; font-size: 10.5px; color: var(--dim); line-height: 1.6; }
   #login-hint { min-height: 16px; }
 
@@ -430,6 +434,10 @@
         <button id="act-shutdown" class="base danger"><svg class="ic" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>关机</button>
         <button id="act-blackout" class="base"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>黑屏</button>
       </div>
+      <div class="row">
+        <button id="act-display-off" class="base">息屏</button>
+      </div>
+      <div class="label" style="font-size:11px;color:var(--dim);line-height:1.6">电源操作只在这里：锁屏、息屏、重启、关机、取消关机、黑屏。快捷指令里不再重复这些，只负责打开软件。</div>
     </div><div class="section">
       <div class="section-title">打开与剪贴板</div>
       <input type="text" id="open-target" placeholder="打开网址或路径" />
@@ -471,20 +479,10 @@
       <input type="file" id="sync-folder" webkitdirectory style="width:100%;font-size:12px;color:var(--mut);margin:8px 0">
       <div id="sync-list" style="display:flex;flex-direction:column;gap:6px;"></div>
     </div><div class="section" id="sec-quick">
-      <div class="section-title">快捷指令</div>
-      <div class="label" style="font-size:11px;color:var(--dim);line-height:1.6">每条指令执行前都会弹一次确认，关机/重启尤其要确认；执行结果会回显在这里。</div>
-      <div class="row">
-        <button id="quick-lock" class="base warn">锁屏</button>
-        <button id="quick-display-off" class="base">息屏</button>
-        <button id="quick-cancel" class="base">取消关机</button>
-      </div>
-      <div class="row">
-        <button id="quick-reboot" class="base warn">重启</button>
-        <button id="quick-shutdown" class="base danger">关机</button>
-      </div>
-      <div class="label">打开常用软件</div>
+      <div class="section-title">快捷打开</div>
+      <div class="label" style="font-size:11px;color:var(--dim);line-height:1.6">只负责打开常用软件和自定义项。锁屏、息屏、重启、关机、取消关机请到上面「电源与画面」操作，这里不再重复。</div>
       <div class="row" id="quick-apps" style="flex-wrap:wrap;"></div>
-      <div class="label" id="quick-status">还没执行过快捷指令（软件列表在 config.json 的 quick_apps 里配）</div>
+      <div class="label" id="quick-status">还没打开过快捷软件（软件列表在 config.json 的 quick_apps 里配）</div>
     </div><div class="section" id="sec-files">
       <div class="section-title">文件</div>
       <input type="text" id="file-path" placeholder="路径，如 C:\Users\35722\Desktop" />
@@ -1938,19 +1936,19 @@
       .catch(function (e) { syncSetStatus('上传前读取清单失败：' + e.message); });
   };
 
-  // ---------- 快捷指令（v4.3） ----------
-  // 每条指令执行前都弹一次确认（关机/重启尤其要确认），结果回显到 quick-status。
+  // ---------- 快捷打开（v4.3，v4.3.1 去重后） ----------
+  // 只打开软件：每条打开前弹一次确认，结果回显到 quick-status。电源类操作已移到「电源与画面」。
   function runQuick(action, name, label) {
     if (!confirm('确定执行「' + label + '」吗？')) return;
     send({type:'quick', action: action, name: name || ''});
     var el = $('quick-status');
     if (el) el.textContent = '已发送：' + label + '…';
   }
-  $('quick-lock').onclick = function () { runQuick('lock', '', '锁屏'); };
-  $('quick-display-off').onclick = function () { runQuick('display_off', '', '息屏'); };
-  $('quick-cancel').onclick = function () { runQuick('cancel_shutdown', '', '取消关机'); };
-  $('quick-reboot').onclick = function () { runQuick('reboot', '', '重启（电脑 5 秒后重启）'); };
-  $('quick-shutdown').onclick = function () { runQuick('shutdown', '', '关机（电脑 5 秒后关机）'); };
+  // 去重说明：锁屏/重启/关机/取消关机只在上面「电源与画面」保留，快捷指令里已删掉这 5 个按钮；
+  // 息屏也只保留在「电源与画面」（act-display-off），这里不再重复。快捷指令现在只打开软件。
+  // 后端 run_quick 的 lock/display_off/shutdown/reboot/cancel_shutdown 动作仍保留，供电源区和接口调用。
+  var _displayOff = $('act-display-off');
+  if (_displayOff) _displayOff.onclick = function () { runQuick('display_off', '', '息屏'); };
   function loadQuickApps() {
     fetch('/quick_apps?token=' + encodeURIComponent(token))
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
