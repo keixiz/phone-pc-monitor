@@ -3,6 +3,9 @@ name: 打包 Android APK
 # 在 GitHub 的 Ubuntu 机器上自动打包手机 App（Capacitor 套壳）。
 # 推 main 或手动触发都会打，产物在 Actions 页面可下载。
 # 注意：这是一个套壳 App，第一次打开要填电脑端地址才能连上电脑。
+# 注意：不要用 android-actions/setup-android，它默认会装已废弃的
+# tools 包（sdkmanager 报错 Failed to find package 'tools'），
+# 这里直接用 ubuntu-latest 自带的 SDK，只装现在有效的组件。
 
 on:
   workflow_dispatch:
@@ -34,8 +37,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: 安装 Android SDK
-        uses: android-actions/setup-android@v3
+      - name: 安装 Android SDK 组件
+        run: |
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: 安装 Capacitor 依赖
         working-directory: mobile-app
