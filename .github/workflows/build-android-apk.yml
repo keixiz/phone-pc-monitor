@@ -31,11 +31,11 @@ jobs:
         with:
           node-version: "20"
 
-      - name: 安装 Java 17
+      - name: 安装 Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: 安装 Android SDK 组件
         run: |
