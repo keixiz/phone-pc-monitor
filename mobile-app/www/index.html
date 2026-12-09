@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070a12">
+<title>Phone PC Monitor</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: #070a12; color: #e9eef8; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; padding: 24px;
+    padding-top: calc(24px + env(safe-area-inset-top));
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  }
+  .logo { width: 64px; height: 64px; border-radius: 18px; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(145deg, #5eead4, #38bdf8 55%, #818cf8); color: #05121a; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin-bottom: 8px; text-align: center; }
+  p { font-size: 13px; color: #8b98ad; line-height: 1.8; text-align: center; max-width: 320px; margin-bottom: 20px; }
+  label { align-self: stretch; max-width: 340px; width: 100%; font-size: 12px; color: #8b98ad; margin-bottom: 6px; }
+  input { width: 100%; max-width: 340px; min-height: 48px; padding: 12px 14px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,.16); background: rgba(4,8,15,.6); color: #e9eef8; font-size: 15px; margin-bottom: 12px; }
+  input:focus { outline: none; border-color: rgba(94,234,212,.5); }
+  button { width: 100%; max-width: 340px; min-height: 52px; border: none; border-radius: 14px;
+    background: linear-gradient(135deg, #5eead4, #7dd3fc); color: #04121a; font-size: 15px; font-weight: 700; }
+  button:active { transform: scale(.97); }
+  button.ghost { background: transparent; color: #8b98ad; border: 1px solid rgba(255,255,255,.16); margin-top: 10px; min-height: 44px; font-size: 13px; }
+  .hint { margin-top: 18px; font-size: 11px; color: #5d6a80; max-width: 320px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <div class="logo"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></div>
+  <h1>Phone PC Monitor</h1>
+  <p id="intro">第一次打开，先填电脑端的地址。地址在电脑程序窗口里，形如 http://192.168.137.1:8000，手机和电脑要在同一个热点 / 局域网。</p>
+  <div id="form">
+    <label for="addr">电脑端地址</label>
+    <input id="addr" type="text" inputmode="url" placeholder="http://192.168.137.1:8000" autocomplete="off">
+    <label for="token">访问令牌（可选，填了自动登录）</label>
+    <input id="token" type="password" placeholder="访问令牌" autocomplete="off">
+    <button id="go">进入控制台</button>
+    <button id="clear" class="ghost hidden">清除已保存的地址</button>
+  </div>
+  <p class="hint">地址和令牌只保存在这台手机上。电脑端没启动、或手机没连同一热点时，进不去是正常的，先检查电脑端程序和热点。</p>
+<script>
+(function () {
+  var addrEl = document.getElementById('addr');
+  var tokenEl = document.getElementById('token');
+  var goBtn = document.getElementById('go');
+  var clearBtn = document.getElementById('clear');
+  var savedAddr = '', savedToken = '';
+  try {
+    savedAddr = localStorage.getItem('pcm_server_addr') || '';
+    savedToken = localStorage.getItem('mt_token') || '';
+  } catch (e) {}
+  function go(addr, token) {
+    addr = (addr || '').trim().replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(addr)) addr = 'http://' + addr;
+    try {
+      localStorage.setItem('pcm_server_addr', addr);
+      if (token) localStorage.setItem('mt_token', token);
+    } catch (e) {}
+    // 控制台页面由电脑端提供，带着令牌直接打开即自动登录。
+    var url = addr + (token ? ('/?token=' + encodeURIComponent(token)) : '/');
+    location.href = url;
+  }
+  if (savedAddr) {
+    addrEl.value = savedAddr;
+    tokenEl.value = savedToken;
+    clearBtn.classList.remove('hidden');
+    document.getElementById('intro').textContent = '正在打开上次保存的电脑端地址…';
+    setTimeout(function () { go(savedAddr, savedToken); }, 400);
+  }
+  goBtn.onclick = function () {
+    var addr = addrEl.value.trim();
+    if (!addr) { alert('先填电脑端地址'); return; }
+    go(addr, tokenEl.value.trim());
+  };
+  addrEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') goBtn.click(); });
+  clearBtn.onclick = function () {
+    try { localStorage.removeItem('pcm_server_addr'); } catch (e) {}
+    addrEl.value = '';
+    clearBtn.classList.add('hidden');
+    document.getElementById('intro').textContent = '已清除，重新填电脑端地址。';
+  };
+})();
+</script>
+</body>
+</html>

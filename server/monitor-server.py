@@ -13,9 +13,11 @@ monitor-server.py — 手机监控电脑 · 服务器端
 配置：同目录 config.json（可从 config.example.json 复制修改）
 """
 import asyncio
+import datetime
 import json
 import logging
 import os
+import secrets
 import time
 
 import aiohttp
@@ -45,9 +47,27 @@ def load_config():
     if os.path.exists(path):
         try:
             with open(path, encoding="utf-8") as f:
-                cfg.update(json.load(f))
+                user = json.load(f)
+                for key in user:
+                    if key not in DEFAULT_CONFIG:
+                        log.warning("配置校验: config.json 里有未知配置项 %r，已忽略", key)
+                cfg.update(user)
         except Exception as e:
             log.error("读取 config.json 失败: %s", e)
+    # 端口越界就报错并夹到合法范围，而不是静默用默认值。
+    try:
+        port = int(cfg.get("port"))
+    except Exception:
+        log.warning("配置校验: port=%r 不是整数，已改回默认值 %s",
+                    cfg.get("port"), DEFAULT_CONFIG["port"])
+        cfg["port"] = DEFAULT_CONFIG["port"]
+    else:
+        if not 1 <= port <= 65535:
+            log.warning("配置校验: port=%s 超出合法范围 1-65535，已夹到 %d",
+                        port, min(max(port, 1), 65535))
+            cfg["port"] = min(max(port, 1), 65535)
+        else:
+            cfg["port"] = port
     env = os.environ.get("MONITOR_TOKEN")
     if env:
         cfg["token"] = env
@@ -77,6 +97,73 @@ hub = Hub()
 
 def send_json(ws, obj):
     return ws.send_str(json.dumps(obj, ensure_ascii=False))
+
+
+# 与 lan 版同一套超时发送逻辑（3 秒）：一个慢手机卡住时只丢弃它，
+# 不阻塞整条转发循环。返回 True/False，不直接删 viewer，由调用方决定。
+SEND_TIMEOUT = 3.0
+
+
+async def try_send_json(ws, obj, timeout=SEND_TIMEOUT):
+    try:
+        await asyncio.wait_for(send_json(ws, obj), timeout)
+        return True
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        log.warning("发送失败，已丢弃这个连接（%s）", e)
+        return False
+
+
+async def try_send_bytes(ws, data, timeout=SEND_TIMEOUT):
+    try:
+        await asyncio.wait_for(ws.send_bytes(data), timeout)
+        return True
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        log.warning("收画面卡住（超过 %.1f 秒），已丢弃这个连接（%s）", timeout, e)
+        return False
+
+
+# ---------- 存证保留清理：默认只留最近 7 天，当天的不删 ----------
+PROOF_RETENTION_DAYS = 7
+
+
+def cleanup_old_proof(retention_days=PROOF_RETENTION_DAYS):
+    """删掉 proof/ 下超过保留天数的文件，返回 (个数, 字节数)。"""
+    root = os.path.join(BASE_DIR, "proof")
+    if retention_days <= 0 or not os.path.isdir(root):
+        return 0, 0
+    today = datetime.date.today()
+    cutoff = time.time() - retention_days * 86400
+    deleted, freed = 0, 0
+    for dirpath, dirnames, filenames in os.walk(root, topdown=False):
+        for fn in filenames:
+            path = os.path.join(dirpath, fn)
+            try:
+                st = os.stat(path)
+            except Exception:
+                continue
+            if datetime.date.fromtimestamp(st.st_mtime) == today:
+                continue
+            if st.st_mtime >= cutoff:
+                continue
+            try:
+                freed += st.st_size
+                os.remove(path)
+                deleted += 1
+            except Exception as e:
+                log.warning("清理旧存证失败 %s: %s", path, e)
+        if dirpath != root:
+            try:
+                os.rmdir(dirpath)
+            except Exception:
+                pass
+    if deleted:
+        log.info("保留清理：删掉 %d 个超过 %d 天的存证，释放 %.1f MB",
+                 deleted, retention_days, freed / 1048576)
+    return deleted, freed
 
 
 def device_list():
@@ -138,22 +225,19 @@ async def recompute_streams():
         if count == prev:
             continue
         hub.agent_stream[name] = count
-        try:
-            await send_json(hub.agents[name]["ws"],
-                            {"type": "stream_ctrl", "on": count > 0})
+        if not await try_send_json(hub.agents[name]["ws"],
+                                   {"type": "stream_ctrl", "on": count > 0}):
+            log.error("下发推流控制失败 %s: 发送超时", name)
+        else:
             log.info("设备 %s 观看人数 %s -> %s，推流%s", name, prev, count,
                      "恢复" if count > 0 else "暂停(节能)")
-        except Exception as e:
-            log.error("下发推流控制失败 %s: %s", name, e)
 
 
 async def broadcast_devices():
     """把当前在线设备列表发给所有 viewer"""
     devs = device_list()
     for v in list(hub.viewers):
-        try:
-            await send_json(v, {"type": "devices", "list": devs})
-        except Exception:
+        if not await try_send_json(v, {"type": "devices", "list": devs}):
             hub.viewers.discard(v)
 
 
@@ -186,21 +270,16 @@ async def agent_session(request, ws):
                     for v in list(hub.viewers):
                         if not viewer_wants(v, name):
                             continue
-                        try:
-                            await send_json(
+                        if not await try_send_json(
                                 v,
-                                {"type": "frame", "source": data.get("source"), "agent": name},
-                            )
-                        except Exception:
+                                {"type": "frame", "source": data.get("source"), "agent": name}):
                             hub.viewers.discard(v)
                 elif t in ("stats", "motion", "dir_list", "file_data", "chat", "process_list"):
                     # 转发给正在看这台设备的 viewer
                     for v in list(hub.viewers):
                         if not viewer_wants(v, name):
                             continue
-                        try:
-                            await send_json(v, data)
-                        except Exception:
+                        if not await try_send_json(v, data):
                             hub.viewers.discard(v)
                 elif t == "proof":
                     # 下一帧二进制是存证截图，暂存时间戳
@@ -226,9 +305,7 @@ async def agent_session(request, ws):
                 for v in list(hub.viewers):
                     if not viewer_wants(v, name):
                         continue
-                    try:
-                        await v.send_bytes(msg.data)
-                    except Exception:
+                    if not await try_send_bytes(v, msg.data):
                         hub.viewers.discard(v)
             elif msg.type == WSMsgType.ERROR:
                 break
@@ -253,15 +330,17 @@ async def send_cached_frame(ws):
         fr = hub.frames.get(target, {})
         for src, data in fr.items():
             if data:
-                await send_json(ws, {"type": "frame", "source": src, "agent": target})
-                await ws.send_bytes(data)
+                if not await try_send_json(ws, {"type": "frame", "source": src, "agent": target}):
+                    return
+                if not await try_send_bytes(ws, data):
+                    return
 
 
 async def viewer_session(request, ws):
     """处理手机端连接：选择设备、接收画面、转发控制指令、触发通知"""
     hub.viewers.add(ws)
     try:
-        await send_json(ws, {"type": "devices", "list": device_list()})
+        await try_send_json(ws, {"type": "devices", "list": device_list()})
         await send_cached_frame(ws)
         await recompute_streams()
         async for msg in ws:
@@ -271,15 +350,17 @@ async def viewer_session(request, ws):
                 except Exception:
                     continue
                 t = data.get("type")
-                if t == "select":
+                if t == "ping":
+                    await try_send_json(ws, {"type": "pong", "ts": data.get("ts")})
+                elif t == "select":
                     target = data.get("name")
                     if target in hub.agents:
                         hub.viewer_choice[ws] = target
-                        await send_json(ws, {"type": "selected", "name": target})
+                        await try_send_json(ws, {"type": "selected", "name": target})
                         await send_cached_frame(ws)
                         await recompute_streams()
                     else:
-                        await send_json(ws, {"type": "toast", "text": f"设备 {target} 不在线"})
+                        await try_send_json(ws, {"type": "toast", "text": f"设备 {target} 不在线"})
                 elif t == "set_source":
                     target = data.get("source", "screen")
                     choice = hub.viewer_choice.get(ws)
@@ -287,24 +368,22 @@ async def viewer_session(request, ws):
                         choice = list(hub.agents)[0]
                     if choice in hub.agents:
                         a = hub.agents[choice]
-                        try:
-                            await send_json(a["ws"], {"type": "set_source", "source": target})
-                        except Exception:
-                            pass
+                        await try_send_json(a["ws"], {"type": "set_source", "source": target})
                 elif t == "notify":
                     result = await push_notify(data.get("text", "手机端手动测试通知"))
-                    await send_json(ws, {"type": "toast", "text": result})
+                    await try_send_json(ws, {"type": "toast", "text": result})
                 elif t in ("overlay", "exec", "open_path", "clipboard", "blackout",
                            "mouse", "list_dir", "download", "chat", "wallpaper", "snapshot", "key",
                            "brightness", "process_list", "kill_process", "proof_interval",
-                           "tts", "popup", "alarm", "draw", "draw_clear"):
+                           "tts", "popup", "alarm", "draw", "draw_clear",
+                           "stream_mode", "stream_feedback"):
                     choice = hub.viewer_choice.get(ws)
                     if choice not in hub.agents and hub.agents:
                         choice = list(hub.agents)[0]
                     if choice in hub.agents:
-                        await send_json(hub.agents[choice]["ws"], data)
+                        await try_send_json(hub.agents[choice]["ws"], data)
                     else:
-                        await send_json(ws, {"type": "toast", "text": "没有在线电脑"})
+                        await try_send_json(ws, {"type": "toast", "text": "没有在线电脑"})
             elif msg.type == WSMsgType.ERROR:
                 break
     finally:
@@ -367,6 +446,21 @@ async def proof_file(request):
     return web.FileResponse(path)
 
 
+async def proof_cleanup(request):
+    """一键清空旧存证：只删超过保留天数的文件，当天的不删。"""
+    token = request.query.get("token", "")
+    if not secrets.compare_digest(token, str(CONFIG["token"])):
+        return web.Response(status=401, text="unauthorized")
+    try:
+        n, b = await asyncio.get_running_loop().run_in_executor(
+            None, cleanup_old_proof)
+    except Exception as e:
+        return web.json_response({"error": "清理失败: %s" % e}, status=500)
+    return web.json_response({"ok": True, "deleted": n,
+                              "freed_mb": round(b / 1048576, 1),
+                              "retention_days": PROOF_RETENTION_DAYS})
+
+
 async def main():
     app = web.Application()
     app.router.add_get("/", index)
@@ -374,6 +468,12 @@ async def main():
     app.router.add_get("/health", health)
     app.router.add_get("/proof_list", proof_list)
     app.router.add_get("/proof_file", proof_file)
+    app.router.add_post("/proof_cleanup", proof_cleanup)
+    # 启动时按保留天数清一次旧存证（当天的不删）
+    try:
+        cleanup_old_proof()
+    except Exception as e:
+        log.error("启动保留清理失败: %s", e)
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, CONFIG["host"], CONFIG["port"])

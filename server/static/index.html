@@ -247,6 +247,7 @@
     <span class="stat"><svg class="ic-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg><b id="st-down">--</b></span>
     <span class="stat" id="st-presence">离开</span>
     <span class="stat"><svg class="ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><b id="st-time">--</b></span>
+    <span class="stat">延迟 <b id="st-ping">--</b></span>
   </div>
 
   <!-- ===== 设备选择 ===== -->
@@ -271,6 +272,12 @@
     <button id="btn-ov" class="base"><svg class="ic" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><line x1="6" y1="9" x2="13" y2="9"/><line x1="6" y1="13" x2="18" y2="13"/></svg>字幕</button>
     <button id="btn-more" class="base"><svg class="ic" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>更多</button>
   </nav>
+
+  <div class="row" style="padding:8px 12px 0">
+    <button id="qm-smooth" class="base">流畅</button>
+    <button id="qm-balanced" class="base">均衡</button>
+    <button id="qm-saver" class="base">省流</button>
+  </div>
 
   <div id="toast"></div>
 
@@ -416,6 +423,7 @@
     <div class="section">
       <div class="section-title">截图存证</div>
       <div class="row"><button id="btn-proof" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>截一张存到服务器</button></div>
+      <div class="row"><button id="btn-proof-clean" class="base">清理旧存证（只留最近7天）</button></div>
       <div id="proof-grid"></div>
     </div>
 
@@ -554,6 +562,13 @@
           p.style.color = m.active ? '' : 'var(--text2)';
         }
         else if (m.type === 'motion') toast('⚠ ' + m.text);
+        else if (m.type === 'pong') {
+          var rtt = Date.now() - m.ts;
+          var pingEl = $('st-ping');
+          if (pingEl) pingEl.textContent = (rtt >= 0 ? rtt : 0) + 'ms';
+          // 把往返延迟回传给电脑端：延迟高时自动降画质/帧率，恢复后升回。
+          if (rtt >= 0) send({type:'stream_feedback', rtt: rtt});
+        }
         else if (m.type === 'chat') { addChatMsg('电脑', m.text); toast('电脑: ' + m.text); }
         else if (m.type === 'dir_list') renderDir(m);
         else if (m.type === 'file_data') downloadFile(m);
@@ -596,6 +611,24 @@
   $('token-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('btn-token').click(); });
 
   $('btn-screen').onclick = function () { send({type:'set_source', source:'screen'}); };
+  // 画质档位：流畅 5fps/画质60、均衡 默认、省流 1fps/画质50，切换立即生效不用重启。
+  function setStreamMode(mode, label) {
+    send({type:'stream_mode', mode: mode});
+    ['qm-smooth', 'qm-balanced', 'qm-saver'].forEach(function (id) {
+      var b = $(id); if (b) b.classList.remove('primary');
+    });
+    var btn = $('qm-' + mode); if (btn) btn.classList.add('primary');
+    toast('画质已切换为' + label);
+  }
+  $('qm-smooth').onclick = function () { setStreamMode('smooth', '流畅'); };
+  $('qm-balanced').onclick = function () { setStreamMode('balanced', '均衡'); };
+  $('qm-saver').onclick = function () { setStreamMode('saver', '省流'); };
+  (function () { var b = $('qm-balanced'); if (b) b.classList.add('primary'); })();
+
+  // 延迟测量（每 5 秒一次，pong 回来后顺带回传延迟做自适应）
+  setInterval(function () {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping', ts: Date.now() }));
+  }, 5000);
   $('btn-cam').onclick = function () { send({type:'set_source', source:'camera'}); };
   $('btn-full').onclick = function () {
     var el = document.documentElement;
@@ -663,6 +696,18 @@
     toast('正在截图...');
     setTimeout(loadProof, 1500);
   };
+  // 一键清理旧存证：只删超过保留天数（默认 7 天）的文件，当天的不删。
+  // server 版的 proof_cleanup 接口用 query 里的 token 校验（与其它接口同一套）。
+  $('btn-proof-clean').onclick = function () {
+    if (!confirm('清理超过 7 天的旧存证吗？当天的不会删。')) return;
+    fetch('/proof_cleanup?token=' + encodeURIComponent(token), {method: 'POST'})
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) {
+        toast('已清理 ' + (d.deleted || 0) + ' 张旧存证，释放 ' + (d.freed_mb || 0) + 'MB');
+        loadProof();
+      })
+      .catch(function (e) { toast('清理失败：' + e.message); });
+  };
 
   $('wp-file').onchange = function () {
     var f = this.files[0];
@@ -722,6 +767,7 @@
     if (drawOn) { drawLast = {x: px, y: py}; return; }
     send({type:'mouse', x: px, y: py, click:'left'});
   }, {passive: false});
+  var lastMoveSent = 0;
   imgEl.addEventListener('touchmove', function(e) {
     if (!touchOn && !drawOn) return;
     e.preventDefault();
@@ -735,6 +781,9 @@
       drawLast = {x: px, y: py};
       return;
     }
+    var now = Date.now();
+    if (now - lastMoveSent < 45) return;   // 约 22 次/秒，别把网络打满（与 lan 版一致）
+    lastMoveSent = now;
     send({type:'mouse', x: px, y: py});
   }, {passive: false});
   var lastTapT = 0;
@@ -843,7 +892,7 @@
     }
   });
 
-  var lastTouch = null;
+  var lastTouch = null, lastPadSent = 0;
   var tp = $('touchpad');
   tp.addEventListener('touchstart', function (e) {
     var t = e.touches[0]; lastTouch = {x: t.clientX, y: t.clientY};
@@ -851,6 +900,9 @@
   tp.addEventListener('touchmove', function (e) {
     e.preventDefault();
     if (!lastTouch) return;
+    var now = Date.now();
+    if (now - lastPadSent < 45) return;   // 约 22 次/秒（与 lan 版一致）
+    lastPadSent = now;
     var t = e.touches[0];
     send({type:'mouse', dx: (t.clientX - lastTouch.x) * 2, dy: (t.clientY - lastTouch.y) * 2, click: 'none'});
     lastTouch = {x: t.clientX, y: t.clientY};

@@ -24,6 +24,7 @@ monitor-lan.py — 手机监控电脑 · 局域网一体版
 import argparse
 import asyncio
 import base64
+import concurrent.futures
 import io
 import datetime
 import hashlib
@@ -83,13 +84,15 @@ EXAMPLE_CONFIG = os.path.join(RESOURCE_DIR, "config.example.json")
 STATIC_DIR = os.path.join(RESOURCE_DIR, "static")
 PROOF_DIR = os.path.join(BASE_DIR, "proof")
 AUDIO_DIR = os.path.join(BASE_DIR, "audio")
+RECORDINGS_DIR_DEFAULT = os.path.join(BASE_DIR, "recordings")
+SYNC_DIR_DEFAULT = os.path.join(BASE_DIR, "sync")
 ACCESS_FILE = os.path.join(BASE_DIR, "访问地址.txt")
 LOG_FILE = os.path.join(BASE_DIR, "monitor-lan.log")
 GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.2"
+APP_VERSION = "4.3"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -136,6 +139,19 @@ DEFAULT_CONFIG = {
     "camera_index": 0,
     "jpeg_quality": 70,
     "motion_threshold": 8.0,
+    "proof_retention_days": 7,   # 存证/音频/更新文件保留天数（0=不自动清理）
+    "recordings_dir": "",     # 屏幕录制保存目录（留空=程序目录/recordings）
+    "record_max_minutes": 60,  # 单次录制最长分钟数（0=不限，建议别超 120）
+    "sync_dir": "",           # 文件双向同步的电脑端基准目录（留空=程序目录/sync）
+    "sync_delete": False,     # 同步时是否允许删对方文件（默认 False，只同步新增和修改）
+    "audio_loopback": False,  # 电脑系统声音推流总开关（默认关，手机端手动打开才推）
+    "audio_loopback_volume": 80,  # 声音推流默认音量 0-100（手机端可调）
+    "quick_apps": {           # 快捷指令：打开常用软件（名字 -> 网址或程序路径/命令）
+        "浏览器": "https://www.bing.com",
+        "记事本": "notepad.exe",
+        "文件资源管理器": "explorer.exe",
+        "计算器": "calc.exe",
+    },
     "demo": False,            # 合成画面（调试用）
     "https": False,           # 自签 HTTPS（手机麦克风/按住说话需要）
     "upload_dir": "",          # 手机上传文件默认保存目录（留空=用户下载/桌面等）
@@ -165,10 +181,71 @@ def save_config(cfg):
         log.error("写入 config.json 失败: %s", e)
 
 
+def _validate_config(cfg, user_keys=()):
+    """校验数值型配置：越界值报错并夹到合法范围，而不是静默用默认值。
+
+    未知键只警告不断言（给以后加配置留口子）。token/host 等字符串型配置不在此校验。
+    返回 (修正后的 cfg, 警告列表)，调用方负责把警告记日志。
+    """
+    warnings = []
+    for key in user_keys:
+        if key not in DEFAULT_CONFIG and key != "notify":
+            warnings.append("config.json 里有未知配置项 %r，已忽略" % key)
+    int_ranges = {
+        "port": (1, 65535),
+        "fps": (1, 10),
+        "jpeg_quality": (10, 95),
+        "camera_index": (-1, 9),
+        "proof_retention_days": (0, 365),
+        "record_max_minutes": (0, 600),
+        "audio_loopback_volume": (0, 100),
+    }
+    for key, (lo, hi) in int_ranges.items():
+        try:
+            v = int(cfg.get(key))
+        except Exception:
+            warnings.append("配置 %s=%r 不是整数，已改回默认值 %s"
+                            % (key, cfg.get(key), DEFAULT_CONFIG[key]))
+            cfg[key] = DEFAULT_CONFIG[key]
+            continue
+        if v < lo or v > hi:
+            warnings.append("配置 %s=%s 超出合法范围 %d-%d，已夹到 %d"
+                            % (key, v, lo, hi, min(max(v, lo), hi)))
+            cfg[key] = min(max(v, lo), hi)
+        else:
+            cfg[key] = v
+    try:
+        v = float(cfg.get("motion_threshold"))
+    except Exception:
+        warnings.append("配置 motion_threshold=%r 不是数字，已改回默认值 %s"
+                        % (cfg.get("motion_threshold"), DEFAULT_CONFIG["motion_threshold"]))
+        cfg["motion_threshold"] = DEFAULT_CONFIG["motion_threshold"]
+    else:
+        if v < 0 or v > 100:
+            warnings.append("配置 motion_threshold=%s 超出合法范围 0-100，已夹到 %s"
+                            % (v, min(max(v, 0.0), 100.0)))
+            cfg["motion_threshold"] = min(max(v, 0.0), 100.0)
+        else:
+            cfg["motion_threshold"] = v
+    # 布尔型：sync_delete 写成字符串 "true"/"false" 也认；quick_apps 必须是
+    # 名字->目标 的字典，不是字典就回退默认（打开软件的路径在里面配）。
+    if isinstance(cfg.get("sync_delete"), str):
+        cfg["sync_delete"] = cfg["sync_delete"].strip().lower() in ("1", "true", "yes", "on")
+    if not isinstance(cfg.get("sync_delete"), bool):
+        cfg["sync_delete"] = bool(DEFAULT_CONFIG["sync_delete"])
+    qa = cfg.get("quick_apps")
+    if not isinstance(qa, dict) or not qa:
+        cfg["quick_apps"] = dict(DEFAULT_CONFIG["quick_apps"])
+    else:
+        cfg["quick_apps"] = {str(k): str(v) for k, v in qa.items() if str(v).strip()}
+    return cfg, warnings
+
+
 def load_config():
     """读取/创建 config.json；token 缺失时自动生成并落盘。"""
     cfg = json.loads(json.dumps(DEFAULT_CONFIG))  # 深拷贝
     created = not os.path.exists(CONFIG_PATH)
+    user_keys = ()
     if created:
         # 首次运行：优先用 exe 旁的 config.default.json（可预设端口/token），
         # 没有再用 config.example.json / 内置默认值
@@ -177,13 +254,16 @@ def load_config():
             EXAMPLE_CONFIG if os.path.exists(EXAMPLE_CONFIG) else None)
         if src:
             try:
-                cfg.update(_load_json_file(src))
+                preset_cfg = _load_json_file(src)
+                user_keys = tuple(preset_cfg.keys())
+                cfg.update(preset_cfg)
                 log.info("未找到 config.json，已按 %s 创建", os.path.basename(src))
             except Exception as e:
                 log.error("读取预设配置 %s 失败: %s", src, e)
     elif os.path.exists(CONFIG_PATH):
         try:
             user = _load_json_file(CONFIG_PATH)
+            user_keys = tuple(user.keys())
             notify = user.pop("notify", None)
             if isinstance(notify, dict):
                 cfg["notify"].update(notify)
@@ -196,6 +276,9 @@ def load_config():
             except Exception:
                 pass
 
+    cfg, _cfg_warnings = _validate_config(cfg, user_keys)
+    for _w in _cfg_warnings:
+        log.warning("配置校验: %s", _w)
     need_save = created
     if str(cfg.get("token") or "").strip() in _PLACEHOLDER_TOKENS:
         cfg["token"] = secrets.token_urlsafe(18)
@@ -230,9 +313,12 @@ ARGS = parse_args()
 if ARGS.host:
     CONFIG["host"] = ARGS.host
 if ARGS.port and ARGS.port != CONFIG["port"]:
-    CONFIG["port"] = ARGS.port
-    save_config(CONFIG)   # 写回 config.json，防火墙脚本/访问地址才对得上
-    log.info("端口已改为 %s 并写入 config.json（防火墙规则请重新运行 开放防火墙.bat）", ARGS.port)
+    if not 1 <= ARGS.port <= 65535:
+        log.warning("命令行端口 %s 超出合法范围 1-65535，已忽略", ARGS.port)
+    else:
+        CONFIG["port"] = ARGS.port
+        save_config(CONFIG)   # 写回 config.json，防火墙脚本/访问地址才对得上
+        log.info("端口已改为 %s 并写入 config.json（防火墙规则请重新运行 开放防火墙.bat）", ARGS.port)
 if ARGS.demo:
     CONFIG["demo"] = True
 if ARGS.https:
@@ -256,6 +342,106 @@ async def run_blocking(func, *args):
     """把会阻塞的同步操作丢到线程池，别卡住推流/控制通道（兼容 Python 3.8）"""
     loop = asyncio.get_running_loop()
     return await loop.run_in_executor(None, func, *args)
+
+
+# 采集专用单线程池：截屏/摄像头采集都在这一个线程里跑。
+# mss / cv2 的采集对象不是线程安全的，单线程能保证每次调用都在同一线程，
+# 且不会和事件循环抢时间；事件循环只负责转发帧。
+_CAPTURE_EXECUTOR = concurrent.futures.ThreadPoolExecutor(
+    max_workers=1, thread_name_prefix="capture")
+
+
+async def run_capture(func, *args):
+    """在采集线程里跑一次截屏/摄像头采集，事件循环不阻塞。"""
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(_CAPTURE_EXECUTOR, func, *args)
+
+
+# ---------- 推流自适应（画质/帧率档位 + 按延迟升降） ----------
+# 默认档位就是 config.json 的默认值（fps 3、画质 70），不改配置、不落盘。
+STREAM_MODES = {
+    "smooth": {"fps": 5, "quality": 60},     # 流畅：帧率高，画质稍降
+    "balanced": {"fps": 3, "quality": 70},   # 均衡：默认
+    "saver": {"fps": 1, "quality": 50},      # 省流：帧率低、画质低
+}
+# 自适应降级阶梯（相对当前档位）：每级 fps -1、画质 -15，最多降 2 级。
+_ADAPT_DOWN_FPS = (0, 1, 2)
+_ADAPT_DOWN_QUALITY = (0, 15, 30)
+
+
+def _apply_adaptive_level(state):
+    """按当前自适应级别，把 fps/画质写到运行态（只改内存，不写 config.json）。"""
+    level = state.get("adaptive_level", 0)
+    fps = max(1, int(state.get("base_fps", CFG.get("fps", 3))) - _ADAPT_DOWN_FPS[level])
+    quality = max(30, int(state.get("base_quality", CFG.get("jpeg_quality", 70))) - _ADAPT_DOWN_QUALITY[level])
+    state["stream_fps"] = fps
+    CFG["jpeg_quality"] = quality
+    return fps, quality
+
+
+def apply_stream_mode(state, mode):
+    """手机端切画质档位：重置自适应级别，立刻按新档位跑。
+    balanced 档用 config.json 里的 fps/画质（默认 3 / 70）。"""
+    if mode not in STREAM_MODES:
+        return False
+    state["stream_mode"] = mode
+    if mode == "balanced":
+        state["base_fps"] = int(CFG.get("fps", 3))
+        state["base_quality"] = int(CFG.get("jpeg_quality", 70))
+    else:
+        state["base_fps"] = STREAM_MODES[mode]["fps"]
+        state["base_quality"] = STREAM_MODES[mode]["quality"]
+    state["adaptive_level"] = 0
+    state["adaptive_bad"] = 0
+    state["adaptive_good"] = 0
+    fps, quality = _apply_adaptive_level(state)
+    log.info("推流档位已切换为 %s（fps=%s，画质=%s）", mode, fps, quality)
+    return True
+
+
+def apply_stream_feedback(state, rtt_ms):
+    """按手机端回传的往返延迟升降档：延迟连续 3 次 >800ms 降一级，
+    连续 10 次 <250ms 升一级；中间值不动作，避免来回抖动。"""
+    try:
+        rtt = float(rtt_ms)
+    except Exception:
+        return
+    if rtt > 800:
+        state["adaptive_bad"] = state.get("adaptive_bad", 0) + 1
+        state["adaptive_good"] = 0
+        if state["adaptive_bad"] >= 3 and state.get("adaptive_level", 0) < 2:
+            state["adaptive_level"] += 1
+            state["adaptive_bad"] = 0
+            fps, quality = _apply_adaptive_level(state)
+            log.info("网络延迟高（rtt=%.0fms），推流自适应降级：fps=%s，画质=%s",
+                     rtt, fps, quality)
+    elif rtt < 250:
+        state["adaptive_good"] = state.get("adaptive_good", 0) + 1
+        state["adaptive_bad"] = 0
+        if state["adaptive_good"] >= 10 and state.get("adaptive_level", 0) > 0:
+            state["adaptive_level"] -= 1
+            state["adaptive_good"] = 0
+            fps, quality = _apply_adaptive_level(state)
+            log.info("网络延迟恢复（rtt=%.0fms），推流自适应升级：fps=%s，画质=%s",
+                     rtt, fps, quality)
+    else:
+        state["adaptive_bad"] = 0
+        state["adaptive_good"] = 0
+
+
+def new_stream_state():
+    """推流运行态：档位/自适应级别只在内存里，不写 config.json。
+    balanced 档的基准就是 config.json 的 fps/画质（默认 3 / 70）。"""
+    return {
+        "stream_mode": "balanced",
+        "base_fps": int(CFG.get("fps", 3)),
+        "base_quality": int(CFG.get("jpeg_quality", 70)),
+        "adaptive_level": 0,
+        "adaptive_bad": 0,
+        "adaptive_good": 0,
+        "stream_fps": int(CFG.get("fps", 3)),
+    }
+
 
 
 class NetLink:
@@ -541,7 +727,8 @@ async def agent_loop(link):
                 elif name is not None and t in (
                         "stats", "motion", "dir_list", "file_data", "chat",
                         "process_list", "toast", "audio_state", "camera_probe",
-                        "input_lock_state"):
+                        "input_lock_state", "recording_state",
+                        "audio_loopback_state", "audio_chunk", "quick_result"):
                     if t == "audio_state":
                         hub.audio_state[name] = data
                     dropped = False
@@ -665,6 +852,26 @@ async def viewer_session(request, ws):
                                 {"type": "set_source", "source": target})
                         except Exception:
                             pass
+                elif t == "stream_mode":
+                    # 手机端切画质档位：转给正在看的电脑端采集引擎
+                    choice = hub.viewer_choice.get(ws)
+                    if choice not in hub.agents and hub.agents:
+                        choice = list(hub.agents)[0]
+                    if choice in hub.agents:
+                        try:
+                            await hub.agents[choice]["link"].server_send_json(data)
+                        except Exception:
+                            pass
+                elif t == "stream_feedback":
+                    # 手机端回传的往返延迟：转给电脑端做自适应升降档
+                    choice = hub.viewer_choice.get(ws)
+                    if choice not in hub.agents and hub.agents:
+                        choice = list(hub.agents)[0]
+                    if choice in hub.agents:
+                        try:
+                            await hub.agents[choice]["link"].server_send_json(data)
+                        except Exception:
+                            pass
                 elif t == "notify":
                     result = await push_notify(data.get("text", "手机端手动测试通知"))
                     await try_send_json(ws, {"type": "toast", "text": result})
@@ -675,7 +882,10 @@ async def viewer_session(request, ws):
                            "alarm", "draw", "draw_clear", "audio_play", "audio_pause",
                            "audio_resume", "audio_stop", "audio_volume", "audio_loop",
                            "audio_force_stop", "camera_probe", "input_lock",
-                           "wallpaper_restore",
+                           "wallpaper_restore", "record_start", "record_stop",
+                           "record_status", "audio_loopback_start",
+                           "audio_loopback_stop", "audio_loopback_volume",
+                           "audio_loopback_status", "quick",
                            "input_lock_query"):
                     choice = hub.viewer_choice.get(ws)
                     if choice not in hub.agents and hub.agents:
@@ -789,10 +999,15 @@ def make_screen_grabber():
     except ImportError:
         log.error("缺少依赖，请执行: pip install mss Pillow")
         return None
-    sct = mss.MSS() if hasattr(mss, "MSS") else mss.mss()
+    # mss 对象不是线程安全的：不要在主线程创建、采集线程使用。
+    # 改为第一次采集时（已在采集线程里）再创建，之后都在同一线程复用。
+    holder = {"sct": None}
 
     def grab():
         try:
+            if holder["sct"] is None:
+                holder["sct"] = mss.MSS() if hasattr(mss, "MSS") else mss.mss()
+            sct = holder["sct"]
             shot = sct.grab(sct.monitors[1])
             from PIL import Image
             img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
@@ -815,6 +1030,9 @@ class Camera:
         self.fail_reason = ""
         self.black_frames = 0
         self.black_warned = False
+        # 最近一帧的 80x60 灰度小图（移动侦测用）：编码前直接从原始帧算出，
+        # 推流侧不再把 JPEG 解码一遍来比较。
+        self.last_small = None
 
     def _open(self):
         idx = int(CFG.get("camera_index", 0))
@@ -938,6 +1156,14 @@ class Camera:
                     self.black_frames = 0
             except Exception:
                 pass
+            # 移动侦测用的小图：编码前从原始帧直接缩到 80x60 灰度，避免推流侧二次解码 JPEG。
+            try:
+                small = self.cv2.resize(frame, (80, 60))
+                if len(small.shape) == 3:
+                    small = self.cv2.cvtColor(small, self.cv2.COLOR_BGR2GRAY)
+                self.last_small = small.flatten().tolist()
+            except Exception:
+                self.last_small = None
             ok, buf = self.cv2.imencode(".jpg", frame, [self.cv2.IMWRITE_JPEG_QUALITY, CFG["jpeg_quality"]])
             return buf.tobytes() if ok else None
         except Exception as e:
@@ -1653,14 +1879,23 @@ def list_dir(path):
 
 
 def read_file_b64(path, max_bytes=8 * 1024 * 1024):
+    """下载文件（走 WebSocket 的 file_data）：分块读、分块 base64 编码，
+    内存占用只跟块大小有关，不随文件变大而涨。接口和返回值不变。"""
     try:
         size = os.path.getsize(path)
         if size > max_bytes:
             return {"error": f"文件过大 {size//1024//1024}MB，超过 {max_bytes//1024//1024}MB"}
+        # 块大小必须是 3 的倍数，base64 分块编码后直接拼接才正确。
+        chunk_size = 3 * 256 * 1024
+        parts = []
         with open(path, "rb") as f:
-            data = f.read()
+            while True:
+                chunk = f.read(chunk_size)
+                if not chunk:
+                    break
+                parts.append(base64.b64encode(chunk).decode())
         return {"name": os.path.basename(path), "size": size,
-                "data": base64.b64encode(data).decode()}
+                "data": "".join(parts)}
     except Exception as e:
         return {"error": str(e)}
 
@@ -2192,6 +2427,55 @@ async def dispatch(link, state, screen_grab, cam, data):
                                        "text": cam.fail_reason or "摄像头不可用"})
         elif src == "screen":
             cam.release()   # 无人观看处于暂停状态时切换，也要把摄像头放掉
+    elif t == "stream_mode":
+        # 手机端切画质档位（流畅/均衡/省流）
+        if apply_stream_mode(state, str(data.get("mode", ""))):
+            await link_send(link, {"type": "toast",
+                                   "text": "画质已切换为 %s" % data.get("mode")})
+    elif t == "stream_feedback":
+        # 手机端回传的往返延迟：自适应升降 fps/画质
+        apply_stream_feedback(state, data.get("rtt"))
+    elif t == "record_start":
+        # 屏幕录制：只录屏幕源；切到摄像头时先提示，不启动。
+        if state.get("source") != "screen":
+            await link_send(link, {"type": "toast", "text": "录制只支持屏幕画面，先切回屏幕再录"})
+            await link_send(link, RECORDER.status())
+        else:
+            ok, msg = await run_blocking(
+                RECORDER.start, int(state.get("stream_fps", CFG.get("fps", 3))))
+            await link_send(link, {"type": "toast", "text": msg})
+            await link_send(link, RECORDER.status())
+    elif t == "record_stop":
+        ok, msg = await run_blocking(RECORDER.stop)
+        await link_send(link, {"type": "toast", "text": msg})
+        await link_send(link, RECORDER.status())
+    elif t == "record_status":
+        await link_send(link, RECORDER.status())
+    elif t == "audio_loopback_start":
+        # 声音推流：默认关闭，手机端手动打开才推；声卡不支持时报原因不崩溃。
+        try:
+            _LOOPBACK["volume"] = int(data.get("volume", _LOOPBACK["volume"]))
+        except Exception:
+            pass
+        loopback_start(link)
+        await link_send(link, _loopback_status())
+    elif t == "audio_loopback_stop":
+        loopback_stop()
+        await link_send(link, _loopback_status())
+    elif t == "audio_loopback_volume":
+        try:
+            _LOOPBACK["volume"] = max(0, min(100, int(data.get("level", 80))))
+        except Exception:
+            pass
+        await link_send(link, _loopback_status())
+    elif t == "audio_loopback_status":
+        await link_send(link, _loopback_status())
+    elif t == "quick":
+        # 快捷指令：锁屏/息屏/关机/重启/打开软件，执行结果回显到手机端。
+        ok, msg = await run_blocking(run_quick, str(data.get("action", "")),
+                                     str(data.get("name", "")))
+        await link_send(link, {"type": "quick_result", "ok": bool(ok), "text": msg})
+        await link_send(link, {"type": "toast", "text": msg})
     elif t == "overlay":
         show_overlay(
             text=data.get("text", ""),
@@ -2367,14 +2651,20 @@ async def report_stats(link, state):
 
 
 async def stream(link, state, screen_grab, cam):
-    """推流 + 移动侦测；切到屏幕时自动释放摄像头"""
-    interval = 1.0 / max(1, int(CFG.get("fps", 3)))
+    """推流 + 移动侦测；切到屏幕时自动释放摄像头。
+
+    采集（截屏/摄像头编码）在采集线程里跑，事件循环只负责转发；
+    屏幕画面无变化时跳过编码发送（约每 5 秒补发一帧保活）；
+    fps/画质由 stream_mode 档位和 stream_feedback 自适应决定。
+    """
     prev_small = None
     frame_count = 0
     motion_cooldown = 0
     last_src = state["source"]
     last_restart = state.get("restart_at", 0)
     last_proof = time.time()
+    last_jpg_hash = None
+    unchanged_frames = 0
     while True:
         if state.get("restart_at", 0) != last_restart:
             last_restart = state.get("restart_at", 0)
@@ -2383,9 +2673,11 @@ async def stream(link, state, screen_grab, cam):
             except Exception:
                 pass
             if state["source"] == "camera":
-                cam._ensure()
+                await run_capture(cam._ensure)
             prev_small = None
             frame_count = 0
+            last_jpg_hash = None
+            unchanged_frames = 0
             log.info("推流已按看门狗要求重新开始")
         if not state.get("stream_on", True):
             # 无人观看：完全静默，阻塞等待有人观看（零 CPU 占用）
@@ -2396,27 +2688,52 @@ async def stream(link, state, screen_grab, cam):
             if src == "screen":
                 cam.release()
             last_src = src
-        jpg = screen_grab() if src == "screen" else cam.grab()
+            last_jpg_hash = None
+            unchanged_frames = 0
+        # 采集在采集线程里做，不阻塞事件循环里的控制指令和状态上报。
+        jpg = await run_capture(screen_grab) if src == "screen" else await run_capture(cam.grab)
         if jpg:
+            # 录制用的是原始帧，不受“无变化跳帧”影响：每帧都喂给录制器，
+            # 录制器自己在线程里解码写 mp4，队列满了丢旧帧，不卡推流。
+            if src == "screen":
+                RECORDER.feed(jpg)
+                # 单次录制到上限就自动停（config.json 的 record_max_minutes，
+                # 0=不限），别让一个 mp4 无限长下去。
+                max_min = int(CFG.get("record_max_minutes", 60) or 0)
+                if (RECORDER.recording and max_min > 0 and RECORDER.started_at
+                        and time.time() - RECORDER.started_at > max_min * 60):
+                    ok, msg = await run_blocking(RECORDER.stop)
+                    await link_send(link, {"type": "toast",
+                                           "text": "录制已到 %s 分钟上限，自动停止：%s" % (max_min, msg)})
+                    await link_send(link, RECORDER.status())
+            # 屏幕画面无变化时跳过发送：JPEG 编码是确定性的，同一画面字节相同。
+            # 每 15 帧（约 5 秒）仍补发一帧，避免手机端误判为卡死；摄像头不跳帧。
+            if src == "screen":
+                digest = hashlib.sha256(jpg).digest()
+                if digest == last_jpg_hash:
+                    unchanged_frames += 1
+                    if unchanged_frames < 15:
+                        await asyncio.sleep(1.0 / max(1, int(state.get("stream_fps", CFG.get("fps", 3)))))
+                        continue
+                    unchanged_frames = 0
+                else:
+                    last_jpg_hash = digest
+                    unchanged_frames = 0
             try:
                 await link.agent_send_frame({"type": "frame", "source": src}, jpg)
-                # 移动检测（每 15 帧一次，只对摄像头）
+                # 移动检测（每 15 帧一次，只对摄像头）：用采集侧编码前算好的
+                # 80x60 灰度小图比较，不再把 JPEG 解码一遍。
                 frame_count += 1
                 if frame_count % 15 == 0 and src == "camera":
-                    try:
-                        from PIL import Image
-                        import io as _io
-                        img = Image.open(_io.BytesIO(jpg)).convert("L").resize((80, 60))
-                        small = list(img.getdata())
-                        if prev_small:
-                            diff = sum(abs(a - b) for a, b in zip(small, prev_small)) / len(small)
-                            if diff > CFG.get("motion_threshold", 8.0) and motion_cooldown == 0:
-                                await link_send(link, {"type": "motion",
-                                                       "text": "摄像头检测到画面变化"})
-                                motion_cooldown = 10  # 约 3 秒冷却（按帧数算，3fps）
+                    small = getattr(cam, "last_small", None)
+                    if small and prev_small and len(small) == len(prev_small):
+                        diff = sum(abs(a - b) for a, b in zip(small, prev_small)) / len(small)
+                        if diff > CFG.get("motion_threshold", 8.0) and motion_cooldown == 0:
+                            await link_send(link, {"type": "motion",
+                                                   "text": "摄像头检测到画面变化"})
+                            motion_cooldown = 10  # 约 3 秒冷却（按帧数算，3fps）
+                    if small:
                         prev_small = small
-                    except Exception:
-                        pass
                 if motion_cooldown > 0:
                     motion_cooldown -= 1
             except Exception as e:
@@ -2428,14 +2745,419 @@ async def stream(link, state, screen_grab, cam):
         if proof_sec > 0 and time.time() - last_proof > proof_sec:
             last_proof = time.time()
             await take_snapshot(link, screen_grab, cam, state["source"])
-        await asyncio.sleep(interval)
+        await asyncio.sleep(1.0 / max(1, int(state.get("stream_fps", CFG.get("fps", 3)))))
 
 
 async def take_snapshot(link, screen_grab, cam, source):
     """手机点「存证截图」时，截一张当前画面交给 Hub 保存"""
-    jpg = screen_grab() if source == "screen" else cam.grab()
+    jpg = await run_capture(screen_grab) if source == "screen" else await run_capture(cam.grab)
     if jpg:
         await link.agent_send_frame({"type": "proof", "ts": int(time.time())}, jpg, important=True)
+
+
+# ======================================================================
+# ---------- 屏幕录制 / 声音推流 / 文件同步 / 快捷指令（v4.3 新增） ----------
+# 只在 lan（本机一体版）实现；server/agent 端暂不支持，见 README 说明。
+# 录制、同步、快捷指令都不改鉴权和已有接口；声音推流默认关闭。
+
+def _recordings_dir():
+    """录制保存目录：config.json 的 recordings_dir，留空=程序目录/recordings"""
+    cfg = str(CONFIG.get("recordings_dir") or "").strip()
+    p = os.path.abspath(os.path.expanduser(cfg)) if cfg else RECORDINGS_DIR_DEFAULT
+    os.makedirs(p, exist_ok=True)
+    return p
+
+
+def _sync_dir():
+    """同步基准目录：config.json 的 sync_dir，留空=程序目录/sync"""
+    cfg = str(CONFIG.get("sync_dir") or "").strip()
+    p = os.path.abspath(os.path.expanduser(cfg)) if cfg else SYNC_DIR_DEFAULT
+    os.makedirs(p, exist_ok=True)
+    return p
+
+
+def _safe_rel_path(rel):
+    """同步用的相对路径：只允许在同步目录内部，拦住 ../ 和绝对路径。
+    返回清理后的相对路径，不合法返回 None。"""
+    rel = str(rel or "").replace("\\", "/").strip().strip("/")
+    if not rel or rel in (".", ".."):
+        return None
+    parts = []
+    for part in rel.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            return None
+        parts.append(part)
+    if not parts:
+        return None
+    return "/".join(parts)
+
+
+def _file_sha256(path):
+    """流式算文件 sha256（大文件也不整块进内存），读失败返回 ''"""
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            while True:
+                chunk = f.read(1024 * 1024)
+                if not chunk:
+                    break
+                h.update(chunk)
+        return h.hexdigest()
+    except Exception:
+        return ""
+
+
+def _sync_list_files():
+    """电脑端同步目录的文件清单：相对路径、大小、修改时间、sha256。"""
+    root = _sync_dir()
+    items = []
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for fn in filenames:
+            path = os.path.join(dirpath, fn)
+            rel = os.path.relpath(path, root).replace("\\", "/")
+            try:
+                st = os.stat(path)
+            except Exception:
+                continue
+            items.append({"rel": rel, "size": st.st_size,
+                          "mtime": st.st_mtime, "sha256": _file_sha256(path)})
+    items.sort(key=lambda x: x["rel"])
+    return items
+
+
+# ---------- 屏幕录制 ----------
+# 复用已有 mss 截屏管线：推流循环每帧把 JPEG 交给录制器，录制器在自己
+# 的线程里解码、写入 mp4（cv2.VideoWriter，mp4v 编码），不阻塞推流；
+# 队列满了就丢最旧的帧，保证画面不卡。只录屏幕源，不录摄像头。
+
+class ScreenRecorder:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._thread = None
+        self._queue = None
+        self._stop = None
+        self._writer = None
+        self.recording = False
+        self.filename = ""
+        self.path = ""
+        self.started_at = 0.0
+        self.frames = 0
+        self.error = ""
+
+    def status(self):
+        size = 0
+        if self.path:
+            try:
+                size = os.path.getsize(self.path)
+            except Exception:
+                size = 0
+        return {"type": "recording_state", "recording": bool(self.recording),
+                "filename": self.filename, "seconds": int(time.time() - self.started_at)
+                if self.recording and self.started_at else 0,
+                "frames": self.frames, "size": size, "error": self.error}
+
+    def start(self, fps):
+        """开始录制。返回 (ok, message)。已在录就直接返回当前状态。"""
+        with self._lock:
+            if self.recording:
+                return True, "正在录制：%s" % self.filename
+            try:
+                import cv2
+            except ImportError:
+                return False, "录制不可用：缺少 opencv（pip install opencv-python-headless）"
+            self.error = ""
+            root = _recordings_dir()
+            name = time.strftime("rec-%Y%m%d-%H%M%S.mp4", time.localtime())
+            path = os.path.join(root, name)
+            self._queue = _queue.Queue(maxsize=30)
+            self._stop = threading.Event()
+            self._writer = None
+            self.filename, self.path = name, path
+            self.started_at, self.frames = time.time(), 0
+            self.recording = True
+            t = threading.Thread(target=self._writer_loop, args=(cv2, path, max(1, int(fps))),
+                                 daemon=True, name="pcm-recorder")
+            self._thread = t
+            t.start()
+            log.info("开始屏幕录制: %s（fps=%s）", path, fps)
+            return True, "开始录制：%s" % name
+
+    def feed(self, jpg_bytes):
+        """推流循环每帧调用：把 JPEG 交给录制线程（不阻塞，队列满丢旧帧）。"""
+        if not self.recording or self._queue is None:
+            return
+        try:
+            self._queue.put_nowait(jpg_bytes)
+        except _queue.Full:
+            try:
+                self._queue.get_nowait()
+                self._queue.put_nowait(jpg_bytes)
+            except Exception:
+                pass
+
+    def _writer_loop(self, cv2, path, fps):
+        writer = None
+        size = None
+        try:
+            import numpy as np
+            while not self._stop.is_set() or not self._queue.empty():
+                try:
+                    jpg = self._queue.get(timeout=0.2)
+                except _queue.Empty:
+                    continue
+                try:
+                    arr = np.frombuffer(jpg, dtype=np.uint8)
+                    frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+                    if frame is None:
+                        continue
+                    h, w = frame.shape[:2]
+                    if size is None:
+                        size = (w, h)
+                        fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+                        writer = cv2.VideoWriter(path, fourcc, float(fps), size)
+                        if not writer.isOpened():
+                            self.error = "打不开 mp4 编码器（mp4v），录制失败"
+                            self.recording = False
+                            log.error(self.error)
+                            break
+                    if (w, h) != size:
+                        frame = cv2.resize(frame, size)
+                    writer.write(frame)
+                    self.frames += 1
+                except Exception as e:
+                    log.warning("录制写帧失败: %s", e)
+        except Exception as e:
+            self.error = "录制失败: %s" % e
+            log.error(self.error)
+        finally:
+            try:
+                if writer is not None:
+                    writer.release()
+            except Exception:
+                pass
+            # 0 帧或编码器没打开：删掉空文件，别留个打不开的 mp4
+            if self.frames == 0 and os.path.exists(path):
+                try:
+                    os.remove(path)
+                except Exception:
+                    pass
+            log.info("屏幕录制结束: %s（%s 帧）", path, self.frames)
+
+    def stop(self):
+        """停止录制并等写盘线程收尾。返回 (ok, message)。"""
+        with self._lock:
+            if not self.recording:
+                return False, "现在没有在录制"
+            self.recording = False
+            if self._stop is not None:
+                self._stop.set()
+            thread = self._thread
+        if thread is not None:
+            thread.join(timeout=5)
+        name, frames = self.filename, self.frames
+        size = 0
+        try:
+            size = os.path.getsize(self.path)
+        except Exception:
+            pass
+        log.info("屏幕录制已保存: %s（%s 帧，%.1f MB）", self.path, frames, size / 1048576)
+        return True, "录制已保存：%s（%s 帧）" % (name, frames)
+
+
+RECORDER = ScreenRecorder()
+
+
+def _recordings_list():
+    root = _recordings_dir()
+    items = []
+    try:
+        for fn in sorted(os.listdir(root), reverse=True):
+            if not fn.lower().endswith(".mp4"):
+                continue
+            p = os.path.join(root, fn)
+            if not os.path.isfile(p):
+                continue
+            try:
+                items.append({"name": fn, "size": os.path.getsize(p),
+                              "mtime": os.path.getmtime(p)})
+            except Exception:
+                pass
+    except Exception as e:
+        log.error("录制列表失败: %s", e)
+    return items
+
+
+# ---------- 声音推流（电脑系统声音 -> 手机） ----------
+# 方案：Windows 上用 sounddevice 的 WASAPI loopback 抓系统输出（不是麦克风），
+# 100ms 一块 PCM（48kHz 双声道 16bit），base64 后走已有 WebSocket 文本通道
+# 发给手机，手机用 Web Audio API 排队播放。默认关闭，手机端手动打开才推。
+# 前置条件：Windows + sounddevice（已进 requirements）；声卡不支持 loopback、
+# 没有默认播放设备、或不是 Windows 时，状态会报 unavailable 并给原因，
+# 不会崩溃，也不会偷偷改用麦克风。
+
+_LOOPBACK = {"on": False, "status": "off", "reason": "",
+             "volume": 80, "link": None, "task": None, "thread": None,
+             "queue": None, "stop": None}
+
+
+def _loopback_status():
+    return {"type": "audio_loopback_state", "on": bool(_LOOPBACK["on"]),
+            "status": _LOOPBACK["status"], "reason": _LOOPBACK["reason"],
+            "volume": int(_LOOPBACK["volume"])}
+
+
+def _loopback_capture():
+    """采集线程：WASAPI loopback 抓系统声音，100ms 一块放进队列。"""
+    try:
+        import sounddevice as sd
+    except ImportError:
+        _LOOPBACK["reason"] = "未安装 sounddevice（pip install sounddevice）"
+        _LOOPBACK["status"] = "unavailable"
+        return
+    if sys.platform != "win32":
+        _LOOPBACK["reason"] = "声音推流只支持 Windows（WASAPI loopback）"
+        _LOOPBACK["status"] = "unavailable"
+        return
+    try:
+        # 默认输出设备开 loopback；个别声卡没有 loopback 时这里会直接报错，
+        # 状态报 unavailable，不崩溃。
+        stream = sd.InputStream(samplerate=48000, channels=2, dtype="int16",
+                                blocksize=4800,
+                                extra_settings=sd.WasapiSettings(loopback=True),
+                                callback=lambda indata, frames, time_info, status:
+                                _LOOPBACK["queue"].put_nowait(bytes(indata))
+                                if _LOOPBACK["queue"] is not None and
+                                not _LOOPBACK["queue"].full() else None)
+    except Exception as e:
+        _LOOPBACK["reason"] = "声卡不支持 loopback：%s" % e
+        _LOOPBACK["status"] = "unavailable"
+        log.warning("声音推流打不开 loopback: %s", e)
+        return
+    try:
+        with stream:
+            _LOOPBACK["status"] = "on"
+            while not _LOOPBACK["stop"].is_set():
+                time.sleep(0.05)
+    except Exception as e:
+        _LOOPBACK["reason"] = "声音推流中断: %s" % e
+        _LOOPBACK["status"] = "unavailable"
+        log.warning("声音推流中断: %s", e)
+    finally:
+        _LOOPBACK["status"] = "off"
+
+
+async def _loopback_sender(link):
+    """发送协程：队列里取 PCM 块，base64 后发给手机（100ms 一块）。
+    采集线程 1.5 秒内若报 unavailable（声卡不支持等），再补发一次状态，
+    手机端才不会一直显示“正在推”却没声音。"""
+    await asyncio.sleep(1.5)
+    if _LOOPBACK["status"] == "unavailable":
+        try:
+            await link_send(link, _loopback_status())
+        except Exception:
+            return
+    while _LOOPBACK["on"]:
+        try:
+            chunk = _LOOPBACK["queue"].get_nowait()
+        except Exception:
+            await asyncio.sleep(0.05)
+            continue
+        try:
+            await link_send(link, {"type": "audio_chunk", "sr": 48000, "ch": 2,
+                                   "data": base64.b64encode(chunk).decode("ascii")})
+        except Exception:
+            return
+
+
+def loopback_start(link):
+    """手机点开声音推流。返回 True/False，状态由 _loopback_status() 回传。"""
+    if _LOOPBACK["on"]:
+        return True
+    _LOOPBACK["queue"] = _queue.Queue(maxsize=50)
+    _LOOPBACK["stop"] = threading.Event()
+    _LOOPBACK["link"] = link
+    _LOOPBACK["on"] = True
+    _LOOPBACK["status"] = "starting"
+    _LOOPBACK["reason"] = ""
+    t = threading.Thread(target=_loopback_capture, daemon=True, name="pcm-loopback")
+    _LOOPBACK["thread"] = t
+    t.start()
+    try:
+        loop = asyncio.get_running_loop()
+        _LOOPBACK["task"] = loop.create_task(_loopback_sender(link))
+    except Exception as e:
+        _LOOPBACK["reason"] = "启动发送失败: %s" % e
+        _LOOPBACK["status"] = "unavailable"
+        return False
+    return True
+
+
+def loopback_stop():
+    if not _LOOPBACK["on"]:
+        return
+    _LOOPBACK["on"] = False
+    try:
+        if _LOOPBACK["stop"] is not None:
+            _LOOPBACK["stop"].set()
+    except Exception:
+        pass
+    task = _LOOPBACK.get("task")
+    if task is not None:
+        try:
+            task.cancel()
+        except Exception:
+            pass
+    _LOOPBACK["task"] = None
+    _LOOPBACK["status"] = "off"
+    _LOOPBACK["reason"] = ""
+
+
+# ---------- 快捷指令 ----------
+# 锁屏/关机/重启沿用已有的 run_action；息屏是新加的（Windows 下发
+# SC_MONITORPOWER 关显示器，不锁屏）。打开软件走 open_path，路径在
+# config.json 的 quick_apps 里配（名字 -> 网址或程序路径/命令）。
+
+def do_display_off():
+    """息屏：只关显示器，不锁屏、不关机。非 Windows 返回 False。"""
+    if sys.platform != "win32":
+        log.warning("息屏只支持 Windows")
+        return False
+    try:
+        import ctypes
+        HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER = 0xFFFF, 0x0112, 0xF170
+        ctypes.windll.user32.SendMessageW(HWND_BROADCAST, WM_SYSCOMMAND,
+                                          SC_MONITORPOWER, 2)
+        return True
+    except Exception as e:
+        log.error("息屏失败: %s", e)
+        return False
+
+
+def run_quick(action, name=""):
+    """执行一条快捷指令，返回 (ok, message)，手机端回显用。
+    action: lock / display_off / shutdown / reboot / cancel_shutdown / app。"""
+    try:
+        if action == "display_off":
+            ok = do_display_off()
+            return ok, "已息屏" if ok else "息屏失败：只支持 Windows"
+        if action == "app":
+            apps = CONFIG.get("quick_apps") or {}
+            target = apps.get(name)
+            if not target:
+                return False, "没有这个快捷软件：%s（在 config.json 的 quick_apps 里配）" % name
+            open_path(target)
+            return True, "已打开：%s" % name
+        if action in ("lock", "shutdown", "reboot", "cancel_shutdown"):
+            run_action(action)
+            msgs = {"lock": "已锁屏", "shutdown": "电脑 5 秒后关机",
+                    "reboot": "电脑 5 秒后重启", "cancel_shutdown": "已取消关机"}
+            return True, msgs[action]
+        return False, "没有这个快捷指令：%s" % action
+    except Exception as e:
+        log.error("快捷指令 %s 失败: %s", action, e)
+        return False, "执行失败: %s" % e
 
 
 # ---------- 本机地址 / 访问提示 ----------
@@ -2714,6 +3436,7 @@ async def start_engine():
         "stats_event": asyncio.Event(),
         "proof_interval": 0,
     }
+    state.update(new_stream_state())
     state["stream_event"].set()
     if state["source"] == "camera":
         cam._ensure()
@@ -2755,6 +3478,10 @@ AUDIO_EXTS = {".wav", ".mp3", ".wma", ".m4a", ".ogg", ".flac", ".aac"}
 AUDIO_MAX_BYTES = 30 * 1024 * 1024
 
 
+class _UploadTooLarge(Exception):
+    """流式上传时累计大小超过上限：调用方删掉已写的部分文件后返回 413。"""
+
+
 def _safe_audio_name(filename):
     # 浏览器/ multipart 可能把中文文件名做百分号编码，先还原
     base = os.path.basename(unquote(str(filename or "")))
@@ -2781,27 +3508,44 @@ async def upload_audio(request):
     if not name:
         return web.json_response({"error": "格式不支持，请用 mp3 / wav / wma / m4a"}, status=400)
     try:
-        raw = f.file.read()
+        # 分块流式读/写：文件不再整块进内存，边读边写边累计大小。
+        total = 0
+        os.makedirs(AUDIO_DIR, exist_ok=True)
+        stem, ext = os.path.splitext(name)
+        path = os.path.join(AUDIO_DIR, name)
+        n = 1
+        while os.path.exists(path):
+            path = os.path.join(AUDIO_DIR, "%s-%d%s" % (stem, n, ext))
+            n += 1
+        try:
+            with open(path, "wb") as fp:
+                while True:
+                    chunk = f.file.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > AUDIO_MAX_BYTES:
+                        raise _UploadTooLarge("文件太大（最大 30MB）")
+                    fp.write(chunk)
+                    # 让出事件循环，避免大文件上传期间画面/控制全卡住
+                    await asyncio.sleep(0)
+        except _UploadTooLarge:
+            try:
+                os.remove(path)
+            except Exception:
+                pass
+            return web.json_response({"error": "文件太大（最大 30MB）"}, status=413)
     except Exception as e:
         return web.json_response({"error": "读取上传内容失败: %s" % e}, status=400)
-    if not raw:
+    if not total:
+        try:
+            os.remove(path)
+        except Exception:
+            pass
         return web.json_response({"error": "文件是空的"}, status=400)
-    if len(raw) > AUDIO_MAX_BYTES:
-        return web.json_response({"error": "文件太大（最大 30MB）"}, status=413)
     os.makedirs(AUDIO_DIR, exist_ok=True)
-    stem, ext = os.path.splitext(name)
-    path = os.path.join(AUDIO_DIR, name)
-    n = 1
-    while os.path.exists(path):
-        path = os.path.join(AUDIO_DIR, "%s-%d%s" % (stem, n, ext))
-        n += 1
-    try:
-        with open(path, "wb") as fp:
-            fp.write(raw)
-    except Exception as e:
-        return web.json_response({"error": "保存失败: %s" % e}, status=500)
-    log.info("收到音频: %s（%.1f KB）", os.path.basename(path), len(raw) / 1024)
-    return web.json_response({"ok": True, "name": os.path.basename(path), "size": len(raw)})
+    log.info("收到音频: %s（%.1f KB）", os.path.basename(path), total / 1024)
+    return web.json_response({"ok": True, "name": os.path.basename(path), "size": total})
 
 
 async def audio_list(request):
@@ -2824,6 +3568,251 @@ async def audio_list(request):
     items.sort(key=lambda x: -x["mtime"])
     return web.json_response({"files": items[:50],
                               "state": dict(_audio_state)})
+
+
+# ---------- 存证/音频/更新文件保留清理 ----------
+# 默认只保留最近 7 天（config.json 的 proof_retention_days 可改，0=不自动清理），
+# 当天的内容永远不删；清理按文件修改时间算，超限的按时间删。
+
+def cleanup_old_files(root, retention_days, *, skip_names=()):
+    """删掉 root 下超过保留天数的文件，返回 (删掉个数, 释放字节数)。
+    当天修改过的文件不删；skip_names 里的文件名不删；空子目录顺手清掉。"""
+    if retention_days <= 0 or not os.path.isdir(root):
+        return 0, 0
+    today = datetime.date.today()
+    cutoff = time.time() - retention_days * 86400
+    deleted = 0
+    freed = 0
+    for dirpath, dirnames, filenames in os.walk(root, topdown=False):
+        for fn in filenames:
+            if fn in skip_names:
+                continue
+            path = os.path.join(dirpath, fn)
+            try:
+                st = os.stat(path)
+            except Exception:
+                continue
+            if datetime.date.fromtimestamp(st.st_mtime) == today:
+                continue
+            if st.st_mtime >= cutoff:
+                continue
+            try:
+                freed += st.st_size
+                os.remove(path)
+                deleted += 1
+            except Exception as e:
+                log.warning("清理旧文件失败 %s: %s", path, e)
+        # 顺手清掉空子目录（不删 root 本身）
+        if dirpath != root:
+            try:
+                os.rmdir(dirpath)
+            except Exception:
+                pass
+    return deleted, freed
+
+
+def cleanup_retention():
+    """按保留天数清理 proof/、audio/、updates/，返回 (个数, 字节数)。
+    updates/ 里的 pending.json / payload.bin 是待应用的更新，不删。"""
+    days = int(CFG.get("proof_retention_days", 7))
+    if days <= 0:
+        return 0, 0
+    total_n, total_b = 0, 0
+    for root, skip in ((PROOF_DIR, ()),
+                       (AUDIO_DIR, ()),
+                       (UPDATES_DIR, ("pending.json", "payload.bin"))):
+        n, b = cleanup_old_files(root, days, skip_names=skip)
+        total_n += n
+        total_b += b
+    if total_n:
+        log.info("保留清理：删掉 %d 个超过 %d 天的文件，释放 %.1f MB",
+                 total_n, days, total_b / 1048576)
+    return total_n, total_b
+
+
+async def retention_cleanup_loop():
+    """后台定期清理：启动时跑一次，之后每 6 小时跑一次。"""
+    while True:
+        try:
+            await run_blocking(cleanup_retention)
+        except Exception as e:
+            log.error("保留清理失败: %s", e)
+        await asyncio.sleep(6 * 3600)
+
+
+async def proof_cleanup(request):
+    """一键清空旧存证（token 校验）：只删超过保留天数的文件，当天的不删。"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    try:
+        n, b = await run_blocking(cleanup_retention)
+    except Exception as e:
+        return web.json_response({"error": "清理失败: %s" % e}, status=500)
+    return web.json_response({"ok": True, "deleted": n,
+                              "freed_mb": round(b / 1048576, 1),
+                              "retention_days": int(CFG.get("proof_retention_days", 7))})
+
+
+# ---------- 录制 / 同步 / 快捷指令 的 HTTP 接口（v4.3 新增） ----------
+# 录制文件和同步文件都不进 proof 保留清理：录制是用户主动保存的，
+# 同步目录是双向同步的基准，都只能在手机端列表里手动删除。
+
+def _safe_media_name(name):
+    """录制文件名：只允许 recordings/ 下的 .mp4，拦住路径穿越。"""
+    base = os.path.basename(unquote(str(name or "")))
+    if not base.lower().endswith(".mp4") or base in (".", ".."):
+        return None
+    return base
+
+
+async def recordings_list(request):
+    """录制列表（token 校验）：电脑 recordings/ 下的 mp4，按时间倒序。"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    return web.json_response({"files": _recordings_list(),
+                              "dir": _recordings_dir(),
+                              "recording": RECORDER.status()})
+
+
+async def recording_file(request):
+    """下载一个录制文件（token 校验，FileResponse 流式，不整块进内存）。"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    name = _safe_media_name(request.query.get("name", ""))
+    if not name:
+        return web.Response(status=400, text="文件名不对（只要 .mp4）")
+    path = os.path.join(_recordings_dir(), name)
+    if not os.path.isfile(path):
+        return web.Response(status=404, text="没有这个录制文件")
+    return web.FileResponse(path, headers={
+        "Content-Disposition": 'attachment; filename="%s"' % name})
+
+
+async def recording_delete(request):
+    """删除一个录制文件（token 校验，POST + JSON {"name": ...}）。"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    name = _safe_media_name(data.get("name", ""))
+    if not name:
+        return web.json_response({"error": "文件名不对（只要 .mp4）"}, status=400)
+    path = os.path.join(_recordings_dir(), name)
+    if RECORDER.recording and RECORDER.filename == name:
+        return web.json_response({"error": "正在录这个文件，先点停止再删"}, status=400)
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        return web.json_response({"error": "没有这个录制文件"}, status=404)
+    except Exception as e:
+        return web.json_response({"error": "删除失败: %s" % e}, status=500)
+    return web.json_response({"ok": True, "name": name})
+
+
+async def sync_list(request):
+    """同步清单（token 校验）：电脑端 sync/ 的文件（相对路径/大小/mtime/sha256）。"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    try:
+        items = await run_blocking(_sync_list_files)
+    except Exception as e:
+        return web.json_response({"error": "读取同步目录失败: %s" % e}, status=500)
+    return web.json_response({"dir": _sync_dir(), "files": items,
+                              "sync_delete": bool(CONFIG.get("sync_delete", False))})
+
+
+async def sync_download(request):
+    """下载同步目录里的一个文件（token 校验，FileResponse 流式）。"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    rel = _safe_rel_path(request.query.get("rel", ""))
+    if not rel:
+        return web.Response(status=400, text="路径不对")
+    path = os.path.join(_sync_dir(), *rel.split("/"))
+    if not os.path.isfile(path):
+        return web.Response(status=404, text="没有这个文件")
+    return web.FileResponse(path, headers={
+        "Content-Disposition": 'attachment; filename="%s"' % os.path.basename(path)})
+
+
+async def sync_upload(request):
+    """手机上传一个文件到同步目录（token 校验，分块流式写盘，单文件最多 200MB）。
+    表单：file=<文件>，rel=<同步目录里的相对路径，如 子目录/笔记.txt>。"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    try:
+        form = await request.post()
+    except Exception as e:
+        return web.json_response({"error": "上传解析失败: %s" % e}, status=400)
+    rel = _safe_rel_path(form.get("rel") or "")
+    f = form.get("file")
+    if not rel or f is None or not getattr(f, "filename", ""):
+        return web.json_response({"error": "需要 rel（相对路径）和 file（文件）"}, status=400)
+    dest = os.path.join(_sync_dir(), *rel.split("/"))
+    try:
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+    except Exception as e:
+        return web.json_response({"error": "创建文件夹失败: %s" % e}, status=400)
+    total = 0
+    try:
+        with open(dest, "wb") as fp:
+            while True:
+                chunk = f.file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > UPLOAD_MAX_BYTES:
+                    raise _UploadTooLarge()
+                fp.write(chunk)
+                await asyncio.sleep(0)
+    except _UploadTooLarge:
+        try:
+            os.remove(dest)
+        except Exception:
+            pass
+        return web.json_response({"error": "文件太大（单文件最多 200MB）"}, status=413)
+    except Exception as e:
+        return web.json_response({"error": "保存失败: %s" % e}, status=500)
+    return web.json_response({"ok": True, "rel": rel, "size": total,
+                              "sha256": await run_blocking(_file_sha256, dest)})
+
+
+async def sync_delete(request):
+    """删同步目录里的一个文件（token 校验，POST + JSON {"rel": ..., "confirm": true}）。
+    默认配置 sync_delete=False 时拒绝：同步默认只加、不删，除非用户在
+    config.json 里打开 sync_delete 并在手机端明确点了删除。"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    if not CONFIG.get("sync_delete", False):
+        return web.json_response(
+            {"error": "同步删除未开启：config.json 的 sync_delete 改成 true 才能删"},
+            status=403)
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    if not data.get("confirm"):
+        return web.json_response({"error": "删除需要 confirm=true"}, status=400)
+    rel = _safe_rel_path(data.get("rel", ""))
+    if not rel:
+        return web.json_response({"error": "路径不对"}, status=400)
+    path = os.path.join(_sync_dir(), *rel.split("/"))
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        return web.json_response({"error": "没有这个文件"}, status=404)
+    except Exception as e:
+        return web.json_response({"error": "删除失败: %s" % e}, status=500)
+    return web.json_response({"ok": True, "rel": rel})
+
+
+async def quick_apps(request):
+    """快捷软件列表（token 校验）：config.json 的 quick_apps，手机端画按钮用。"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    return web.json_response({"apps": dict(CONFIG.get("quick_apps") or {})})
 
 
 # ---------- 热更新：手机浏览器上传更新包，电脑端自己替换/重启 ----------
@@ -2967,22 +3956,38 @@ async def upload_update(request):
     f = form.get("file")
     if f is None or not getattr(f, "filename", ""):
         return web.json_response({"error": "没有收到更新包"}, status=400)
-    try:
-        raw = f.file.read()
-    except Exception as e:
-        return web.json_response({"error": "读取上传内容失败: %s" % e}, status=400)
-    if not raw:
-        return web.json_response({"error": "更新包是空的"}, status=400)
-    if len(raw) > UPDATE_MAX_BYTES:
-        return web.json_response({"error": "更新包太大（最大 %d MB）" % (UPDATE_MAX_BYTES // 1048576)},
-                                 status=413)
-    if not raw.startswith(b"PK"):
-        return web.json_response({"error": "更新包必须是 zip 文件（从 Releases 下载的 zip）"}, status=400)
-
     os.makedirs(UPDATES_DIR, exist_ok=True)
     tmp_zip = os.path.join(UPDATES_DIR, "upload-tmp.zip")
-    with open(tmp_zip, "wb") as fp:
-        fp.write(raw)
+    # 分块流式读/写：更新包不再整块进内存，边读边写边累计大小。
+    total = 0
+    first_chunk = None
+    try:
+        with open(tmp_zip, "wb") as fp:
+            while True:
+                chunk = f.file.read(1024 * 1024)
+                if not chunk:
+                    break
+                if first_chunk is None:
+                    first_chunk = chunk
+                total += len(chunk)
+                if total > UPDATE_MAX_BYTES:
+                    raise _UploadTooLarge()
+                fp.write(chunk)
+                await asyncio.sleep(0)
+    except _UploadTooLarge:
+        try:
+            os.remove(tmp_zip)
+        except Exception:
+            pass
+        return web.json_response({"error": "更新包太大（最大 %d MB）" % (UPDATE_MAX_BYTES // 1048576)},
+                                 status=413)
+    except Exception as e:
+        return web.json_response({"error": "读取上传内容失败: %s" % e}, status=400)
+    if not total:
+        return web.json_response({"error": "更新包是空的"}, status=400)
+    if not (first_chunk or b"").startswith(b"PK"):
+        return web.json_response({"error": "更新包必须是 zip 文件（从 Releases 下载的 zip）"}, status=400)
+
     try:
         with zipfile.ZipFile(tmp_zip) as zf:
             manifest = _zip_read_manifest(zf)
@@ -3032,7 +4037,11 @@ async def upload_update(request):
                 dst = os.path.join(UPDATES_DIR, "static", rel)
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 with zf.open(n) as src, open(dst, "wb") as out:
-                    out.write(src.read())
+                    while True:
+                        chunk = src.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        out.write(chunk)
                 static_files.append(rel)
 
             digest = _sha256_file(os.path.join(UPDATES_DIR, "payload.bin")) if has_payload else ""
@@ -3534,21 +4543,36 @@ async def upload_file(request):
     try:
         for f in files:
             name = _safe_upload_name(getattr(f, "filename", "upload.bin"))
-            raw = f.file.read()
-            total += len(raw)
-            if total > UPLOAD_MAX_BYTES:
-                return web.json_response({"error": "文件太大（单次最多 %dMB）" % (UPLOAD_MAX_BYTES // 1048576)},
-                                         status=413)
             stem, ext = os.path.splitext(name)
             path = os.path.join(dest, name)
             n = 1
             while os.path.exists(path):
                 path = os.path.join(dest, "%s-%d%s" % (stem, n, ext))
                 n += 1
-            with open(path, "wb") as fp:
-                fp.write(raw)
-            saved.append({"name": os.path.basename(path), "size": len(raw), "path": path})
-            log.info("收到手机上传文件: %s（%.1f KB）", path, len(raw) / 1024)
+            # 分块流式读/写：单个文件不再整块进内存，累计总量超限就删掉
+            # 当前这个没写完的文件并返回 413（之前已存好的文件保留）。
+            size = 0
+            try:
+                with open(path, "wb") as fp:
+                    while True:
+                        chunk = f.file.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        size += len(chunk)
+                        total += len(chunk)
+                        if total > UPLOAD_MAX_BYTES:
+                            raise _UploadTooLarge()
+                        fp.write(chunk)
+                        await asyncio.sleep(0)
+            except _UploadTooLarge:
+                try:
+                    os.remove(path)
+                except Exception:
+                    pass
+                return web.json_response({"error": "文件太大（单次最多 %dMB）" % (UPLOAD_MAX_BYTES // 1048576)},
+                                         status=413)
+            saved.append({"name": os.path.basename(path), "size": size, "path": path})
+            log.info("收到手机上传文件: %s（%.1f KB）", path, size / 1024)
     except Exception as e:
         log.error("保存上传文件失败: %s", e)
         return web.json_response({"error": "保存失败: %s" % e}, status=500)
@@ -3564,6 +4588,11 @@ async def main():
         os._exit(0)
     _cleanup_updates_on_start()
     _kill_orphan_tts()
+    # 启动时按保留天数清一次旧存证/音频/更新文件（当天的不删）
+    try:
+        cleanup_retention()
+    except Exception as e:
+        log.error("启动保留清理失败: %s", e)
 
     app = web.Application(client_max_size=max(UPDATE_MAX_BYTES, UPLOAD_MAX_BYTES) + 16 * 1024 * 1024)
     app.router.add_get("/", index)
@@ -3571,6 +4600,15 @@ async def main():
     app.router.add_get("/health", health)
     app.router.add_get("/proof_list", proof_list)
     app.router.add_get("/proof_file", proof_file)
+    app.router.add_post("/proof_cleanup", proof_cleanup)
+    app.router.add_get("/recordings_list", recordings_list)
+    app.router.add_get("/recording_file", recording_file)
+    app.router.add_post("/recording_delete", recording_delete)
+    app.router.add_get("/sync_list", sync_list)
+    app.router.add_get("/sync_download", sync_download)
+    app.router.add_post("/sync_upload", sync_upload)
+    app.router.add_post("/sync_delete", sync_delete)
+    app.router.add_get("/quick_apps", quick_apps)
     app.router.add_post("/upload_audio", upload_audio)
     app.router.add_get("/audio_list", audio_list)
     app.router.add_get("/upload_dirs", upload_dirs)
@@ -3618,10 +4656,20 @@ async def main():
     tasks.append(asyncio.create_task(network_watch(), name="net-watch"))
     tasks.append(asyncio.create_task(stream_watchdog(), name="stream-watchdog"))
     tasks.append(asyncio.create_task(heartbeat_loop(), name="heartbeat"))
+    tasks.append(asyncio.create_task(retention_cleanup_loop(), name="retention-cleanup"))
 
     try:
         await asyncio.Event().wait()
     finally:
+        try:
+            if RECORDER.recording:
+                RECORDER.stop()
+        except Exception:
+            pass
+        try:
+            loopback_stop()
+        except Exception:
+            pass
         try:
             audio_force_stop()
         except Exception:

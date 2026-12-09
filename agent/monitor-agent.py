@@ -17,6 +17,8 @@ monitor-agent.py — 手机监控电脑 · 电脑端采集程序 v4
 """
 import asyncio
 import base64
+import concurrent.futures
+import hashlib
 import io
 import json
 import logging
@@ -52,16 +54,154 @@ DEFAULT_CONFIG = {
 def load_config():
     cfg = dict(DEFAULT_CONFIG)
     path = os.path.join(BASE_DIR, "config.json")
+    user_keys = ()
     if os.path.exists(path):
         try:
             with open(path, encoding="utf-8-sig") as f:
-                cfg.update(json.load(f))
+                user = json.load(f)
+                user_keys = tuple(user.keys())
+                cfg.update(user)
         except Exception as e:
             log.error("读取 config.json 失败: %s", e)
+    cfg, _warnings = _validate_config(cfg, user_keys)
+    for _w in _warnings:
+        log.warning("配置校验: %s", _w)
     return cfg
 
 
+def _validate_config(cfg, user_keys=()):
+    """校验数值型配置：越界值报错并夹到合法范围，而不是静默用默认值。
+    未知键只警告不断言。返回 (修正后的 cfg, 警告列表)。"""
+    warnings = []
+    for key in user_keys:
+        if key not in DEFAULT_CONFIG:
+            warnings.append("config.json 里有未知配置项 %r，已忽略" % key)
+    int_ranges = {
+        "fps": (1, 10),
+        "jpeg_quality": (10, 95),
+        "camera_index": (-1, 9),
+    }
+    for key, (lo, hi) in int_ranges.items():
+        try:
+            v = int(cfg.get(key))
+        except Exception:
+            warnings.append("配置 %s=%r 不是整数，已改回默认值 %s"
+                            % (key, cfg.get(key), DEFAULT_CONFIG[key]))
+            cfg[key] = DEFAULT_CONFIG[key]
+            continue
+        if v < lo or v > hi:
+            warnings.append("配置 %s=%s 超出合法范围 %d-%d，已夹到 %d"
+                            % (key, v, lo, hi, min(max(v, lo), hi)))
+            cfg[key] = min(max(v, lo), hi)
+        else:
+            cfg[key] = v
+    try:
+        v = float(cfg.get("motion_threshold"))
+    except Exception:
+        warnings.append("配置 motion_threshold=%r 不是数字，已改回默认值 %s"
+                        % (cfg.get("motion_threshold"), DEFAULT_CONFIG["motion_threshold"]))
+        cfg["motion_threshold"] = DEFAULT_CONFIG["motion_threshold"]
+    else:
+        if v < 0 or v > 100:
+            warnings.append("配置 motion_threshold=%s 超出合法范围 0-100，已夹到 %s"
+                            % (v, min(max(v, 0.0), 100.0)))
+            cfg["motion_threshold"] = min(max(v, 0.0), 100.0)
+        else:
+            cfg["motion_threshold"] = v
+    return cfg, warnings
+
+
 CFG = load_config()
+
+
+# 采集专用单线程池：截屏/摄像头采集都在这一个线程里跑（见 lan 版同名注释）。
+_CAPTURE_EXECUTOR = concurrent.futures.ThreadPoolExecutor(
+    max_workers=1, thread_name_prefix="capture")
+
+
+async def run_capture(func, *args):
+    """在采集线程里跑一次截屏/摄像头采集，事件循环不阻塞。"""
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(_CAPTURE_EXECUTOR, func, *args)
+
+
+# ---------- 推流自适应（画质/帧率档位 + 按延迟升降） ----------
+# 与 lan 版同一套规则：balanced 档用 config.json 的 fps/画质（默认 3 / 70）。
+STREAM_MODES = {
+    "smooth": {"fps": 5, "quality": 60},
+    "balanced": {"fps": 3, "quality": 70},
+    "saver": {"fps": 1, "quality": 50},
+}
+_ADAPT_DOWN_FPS = (0, 1, 2)
+_ADAPT_DOWN_QUALITY = (0, 15, 30)
+
+
+def _apply_adaptive_level(state):
+    level = state.get("adaptive_level", 0)
+    fps = max(1, int(state.get("base_fps", CFG.get("fps", 3))) - _ADAPT_DOWN_FPS[level])
+    quality = max(30, int(state.get("base_quality", CFG.get("jpeg_quality", 70))) - _ADAPT_DOWN_QUALITY[level])
+    state["stream_fps"] = fps
+    CFG["jpeg_quality"] = quality
+    return fps, quality
+
+
+def apply_stream_mode(state, mode):
+    if mode not in STREAM_MODES:
+        return False
+    state["stream_mode"] = mode
+    if mode == "balanced":
+        state["base_fps"] = int(CFG.get("fps", 3))
+        state["base_quality"] = int(CFG.get("jpeg_quality", 70))
+    else:
+        state["base_fps"] = STREAM_MODES[mode]["fps"]
+        state["base_quality"] = STREAM_MODES[mode]["quality"]
+    state["adaptive_level"] = 0
+    state["adaptive_bad"] = 0
+    state["adaptive_good"] = 0
+    fps, quality = _apply_adaptive_level(state)
+    log.info("推流档位已切换为 %s（fps=%s，画质=%s）", mode, fps, quality)
+    return True
+
+
+def apply_stream_feedback(state, rtt_ms):
+    """延迟连续 3 次 >800ms 降一级，连续 10 次 <250ms 升一级，中间值不动作。"""
+    try:
+        rtt = float(rtt_ms)
+    except Exception:
+        return
+    if rtt > 800:
+        state["adaptive_bad"] = state.get("adaptive_bad", 0) + 1
+        state["adaptive_good"] = 0
+        if state["adaptive_bad"] >= 3 and state.get("adaptive_level", 0) < 2:
+            state["adaptive_level"] += 1
+            state["adaptive_bad"] = 0
+            fps, quality = _apply_adaptive_level(state)
+            log.info("网络延迟高（rtt=%.0fms），推流自适应降级：fps=%s，画质=%s",
+                     rtt, fps, quality)
+    elif rtt < 250:
+        state["adaptive_good"] = state.get("adaptive_good", 0) + 1
+        state["adaptive_bad"] = 0
+        if state["adaptive_good"] >= 10 and state.get("adaptive_level", 0) > 0:
+            state["adaptive_level"] -= 1
+            state["adaptive_good"] = 0
+            fps, quality = _apply_adaptive_level(state)
+            log.info("网络延迟恢复（rtt=%.0fms），推流自适应升级：fps=%s，画质=%s",
+                     rtt, fps, quality)
+    else:
+        state["adaptive_bad"] = 0
+        state["adaptive_good"] = 0
+
+
+def new_stream_state():
+    return {
+        "stream_mode": "balanced",
+        "base_fps": int(CFG.get("fps", 3)),
+        "base_quality": int(CFG.get("jpeg_quality", 70)),
+        "adaptive_level": 0,
+        "adaptive_bad": 0,
+        "adaptive_good": 0,
+        "stream_fps": int(CFG.get("fps", 3)),
+    }
 
 
 # ---------- 截屏/摄像头 ----------
@@ -73,10 +213,14 @@ def make_screen_grabber():
     except ImportError:
         log.error("缺少依赖，请执行: pip install mss Pillow")
         return None
-    sct = mss.MSS() if hasattr(mss, "MSS") else mss.mss()
+    # mss 对象不是线程安全的：第一次采集时（已在采集线程里）再创建，之后同一线程复用。
+    holder = {"sct": None}
 
     def grab():
         try:
+            if holder["sct"] is None:
+                holder["sct"] = mss.MSS() if hasattr(mss, "MSS") else mss.mss()
+            sct = holder["sct"]
             shot = sct.grab(sct.monitors[1])
             from PIL import Image
             img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
@@ -94,6 +238,9 @@ class Camera:
     def __init__(self):
         self.cap = None
         self.cv2 = None
+        # 最近一帧的 80x60 灰度小图（移动侦测用）：编码前从原始帧算出，
+        # 推流侧不再把 JPEG 解码一遍来比较。
+        self.last_small = None
 
     def _ensure(self):
         if self.cap is not None:
@@ -132,6 +279,14 @@ class Camera:
                 if ok: break
             if not ok:
                 return None
+            # 移动侦测用的小图：编码前从原始帧直接缩到 80x60 灰度。
+            try:
+                small = self.cv2.resize(frame, (80, 60))
+                if len(small.shape) == 3:
+                    small = self.cv2.cvtColor(small, self.cv2.COLOR_BGR2GRAY)
+                self.last_small = small.flatten().tolist()
+            except Exception:
+                self.last_small = None
             ok, buf = self.cv2.imencode(".jpg", frame, [self.cv2.IMWRITE_JPEG_QUALITY, CFG["jpeg_quality"]])
             return buf.tobytes() if ok else None
         except Exception as e:
@@ -687,14 +842,23 @@ def list_dir(path):
 
 
 def read_file_b64(path, max_bytes=8 * 1024 * 1024):
+    """下载文件（走 WebSocket 的 file_data）：分块读、分块 base64 编码，
+    内存占用只跟块大小有关，不随文件变大而涨。接口和返回值不变。"""
     try:
         size = os.path.getsize(path)
         if size > max_bytes:
             return {"error": f"文件过大 {size//1024//1024}MB，超过 {max_bytes//1024//1024}MB"}
+        # 块大小必须是 3 的倍数，base64 分块编码后直接拼接才正确。
+        chunk_size = 3 * 256 * 1024
+        parts = []
         with open(path, "rb") as f:
-            data = f.read()
+            while True:
+                chunk = f.read(chunk_size)
+                if not chunk:
+                    break
+                parts.append(base64.b64encode(chunk).decode())
         return {"name": os.path.basename(path), "size": size,
-                "data": base64.b64encode(data).decode()}
+                "data": "".join(parts)}
     except Exception as e:
         return {"error": str(e)}
 
@@ -782,6 +946,10 @@ async def listen(ws, state, screen_grab, cam):
             t = data.get("type")
             if t == "set_source":
                 state["source"] = data.get("source", "screen")
+            elif t == "stream_mode":
+                apply_stream_mode(state, str(data.get("mode", "")))
+            elif t == "stream_feedback":
+                apply_stream_feedback(state, data.get("rtt"))
             elif t == "overlay":
                 show_overlay(
                     text=data.get("text", ""),
@@ -881,8 +1049,9 @@ async def report_stats(ws, state):
 
 
 async def stream(ws, state, screen_grab, cam):
-    """推流 + 移动侦测；切到屏幕时自动释放摄像头"""
-    interval = 1.0 / max(1, CFG["fps"])
+    """推流 + 移动侦测；切到屏幕时自动释放摄像头。
+    采集在采集线程里跑，事件循环只负责转发；屏幕画面无变化时跳过发送；
+    fps/画质由 stream_mode 档位和 stream_feedback 自适应决定。"""
     from PIL import Image
     import io as _io
     prev_small = None
@@ -890,6 +1059,8 @@ async def stream(ws, state, screen_grab, cam):
     motion_cooldown = 0
     last_src = state["source"]
     last_proof = time.time()
+    last_jpg_hash = None
+    unchanged_frames = 0
     while True:
         if not state.get("stream_on", True):
             # 无人观看：完全静默，阻塞等待有人观看（零 CPU 占用）
@@ -900,25 +1071,36 @@ async def stream(ws, state, screen_grab, cam):
             if src == "screen":
                 cam.release()
             last_src = src
-        jpg = screen_grab() if src == "screen" else cam.grab()
+            last_jpg_hash = None
+            unchanged_frames = 0
+        jpg = await run_capture(screen_grab) if src == "screen" else await run_capture(cam.grab)
         if jpg:
+            if src == "screen":
+                digest = hashlib.sha256(jpg).digest()
+                if digest == last_jpg_hash:
+                    unchanged_frames += 1
+                    if unchanged_frames < 15:
+                        await asyncio.sleep(1.0 / max(1, int(state.get("stream_fps", CFG["fps"]))))
+                        continue
+                    unchanged_frames = 0
+                else:
+                    last_jpg_hash = digest
+                    unchanged_frames = 0
             try:
                 await send_json(ws, {"type": "frame", "source": src})
                 await ws.send(jpg)
-                # 移动检测（每 15 帧一次）
+                # 移动检测（每 15 帧一次）：用采集侧编码前算好的 80x60 灰度小图，
+                # 不再把 JPEG 解码一遍。
                 frame_count += 1
                 if frame_count % 15 == 0 and src == "camera":
-                    try:
-                        img = Image.open(_io.BytesIO(jpg)).convert("L").resize((80, 60))
-                        small = list(img.getdata())
-                        if prev_small:
-                            diff = sum(abs(a - b) for a, b in zip(small, prev_small)) / len(small)
-                            if diff > CFG["motion_threshold"] and motion_cooldown == 0:
-                                await send_json(ws, {"type": "motion", "text": "摄像头检测到画面变化"})
-                                motion_cooldown = 10  # 30 秒冷却
+                    small = getattr(cam, "last_small", None)
+                    if small and prev_small and len(small) == len(prev_small):
+                        diff = sum(abs(a - b) for a, b in zip(small, prev_small)) / len(small)
+                        if diff > CFG["motion_threshold"] and motion_cooldown == 0:
+                            await send_json(ws, {"type": "motion", "text": "摄像头检测到画面变化"})
+                            motion_cooldown = 10  # 30 秒冷却
+                    if small:
                         prev_small = small
-                    except Exception:
-                        pass
                 if motion_cooldown > 0:
                     motion_cooldown -= 1
             except Exception:
@@ -928,12 +1110,12 @@ async def stream(ws, state, screen_grab, cam):
         if proof_sec > 0 and time.time() - last_proof > proof_sec:
             last_proof = time.time()
             await take_snapshot(ws, screen_grab, cam, state["source"])
-        await asyncio.sleep(interval)
+        await asyncio.sleep(1.0 / max(1, int(state.get("stream_fps", CFG["fps"]))))
 
 
 async def take_snapshot(ws, screen_grab, cam, source):
     """手机点'存证截图'时，截一张当前画面发给服务器保存"""
-    jpg = screen_grab() if source == "screen" else cam.grab()
+    jpg = await run_capture(screen_grab) if source == "screen" else await run_capture(cam.grab)
     if jpg:
         await send_json(ws, {"type": "proof", "ts": int(time.time())})
         await ws.send(jpg)
@@ -951,6 +1133,7 @@ async def run_agent():
     stream_ev = asyncio.Event()
     stream_ev.set()
     state = {"source": start_source, "stream_on": True, "stream_event": stream_ev}
+    state.update(new_stream_state())
 
     uri = CFG["server"]
     sep = "&" if "?" in uri else "?"

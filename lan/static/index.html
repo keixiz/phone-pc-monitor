@@ -3,6 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#070a12">
 <title>Monitor Console</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070a12'/%3E%3Crect x='10' y='14' width='44' height='30' rx='6' fill='none' stroke='%236d8dff' stroke-width='5'/%3E%3Cline x1='24' y1='54' x2='40' y2='54' stroke='%236d8dff' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
@@ -16,7 +19,8 @@
     --sans: -apple-system, BlinkMacSystemFont, "SF Pro SC", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-  html, body { height: 100dvh; }
+  html, body { height: 100dvh; overflow-x: hidden; }
+  img, input, select, textarea { max-width: 100%; }
   body {
     display: flex; flex-direction: column; overflow: hidden; color: var(--txt);
     font-family: var(--sans); -webkit-font-smoothing: antialiased;
@@ -46,8 +50,8 @@
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
   .dot.on { background: var(--green); box-shadow: 0 0 10px var(--green); }
   .dot.err { background: var(--red); box-shadow: 0 0 10px var(--red); }
-  .icon-btn { width: 32px; height: 32px; border-radius: 10px; border: 1px solid var(--line);
-    background: var(--card); color: var(--mut); display: flex; align-items: center; justify-content: center; }
+  .icon-btn { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--card); color: var(--mut); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
   .icon-btn:active { transform: scale(.94); }
   .icon-btn.on { color: var(--acc); border-color: rgba(94,234,212,.45); }
   @media (max-width: 400px) { #conn #status { display: none; } #conn { padding: 7px 8px; } }
@@ -93,14 +97,50 @@
   .quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 10px 0 4px; }
   .quick .base { min-height: 46px; }
 
-  /* 标签栏 */
-  #tabbar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
-    background: rgba(7,10,17,.92); border-top: 1px solid var(--line); backdrop-filter: blur(18px); z-index: 10; }
-  .tab { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0; border-radius: 12px;
-    border: none; background: transparent; color: var(--dim); font-size: 10.5px; font-weight: 650; }
-  .tab .ic { width: 20px; height: 20px; }
-  .tab.active { color: var(--acc); background: rgba(94,234,212,.08); }
+  /* 底部导航：App 式，拇指区，触摸目标不小于 56px */
+  #tabbar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 6px 10px calc(8px + env(safe-area-inset-bottom));
+    background: rgba(7,10,17,.95); border-top: 1px solid var(--line); backdrop-filter: blur(18px); z-index: 10; }
+  .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 56px; padding: 6px 0; border-radius: 14px;
+    border: none; background: transparent; color: var(--dim); font-size: 11px; font-weight: 650; }
+  .tab .ic { width: 22px; height: 22px; }
+  .tab.active { color: var(--acc); background: rgba(94,234,212,.1); }
   .tab:active { transform: scale(.95); }
+
+  /* 画质分段选择：流畅 / 均衡 / 省流 */
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; margin: 10px 0 8px;
+    background: rgba(255,255,255,.04); border: 1px solid var(--line); border-radius: 14px; }
+  .seg .base { min-height: 44px; border: none; background: transparent; color: var(--mut); }
+  .seg .base.primary { background: linear-gradient(135deg, var(--acc), #7dd3fc); color: #04121a; }
+
+  /* 拇指操作栏：画面页底部，常用操作都在拇指够得着的位置 */
+  #thumbbar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 4px 0 calc(4px + env(safe-area-inset-bottom)); }
+  .thumb { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    min-height: 60px; border-radius: 16px; border: 1px solid var(--line); background: var(--card);
+    color: var(--txt); font-size: 11.5px; font-weight: 650; font-family: var(--sans); }
+  .thumb .ic { width: 22px; height: 22px; color: var(--acc); }
+  .thumb:active { transform: scale(.95); }
+  .thumb.on { color: #04121a; background: linear-gradient(135deg, var(--acc), #7dd3fc); border-color: transparent; }
+  .thumb.on .ic { color: #04121a; }
+  .thumb.danger .ic { color: var(--red); }
+
+  /* 系统页分组导航：横向滑动，点一下跳到对应分组 */
+  .subnav { position: sticky; top: 0; z-index: 5; display: flex; gap: 7px; padding: 4px 0 10px; overflow-x: auto; scrollbar-width: none;
+    background: linear-gradient(180deg, var(--bg) 82%, transparent); }
+  .subnav::-webkit-scrollbar { display: none; }
+  .subnav button { flex-shrink: 0; min-height: 40px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line);
+    background: var(--card); color: var(--mut); font-size: 12.5px; font-weight: 650; font-family: var(--sans); }
+  .subnav button:active { transform: scale(.95); }
+  .subnav button.on { color: #04121a; background: linear-gradient(135deg, var(--acc), #7dd3fc); border-color: transparent; }
+
+  /* App 套壳里全屏按钮没用，隐藏它 */
+  body.capacitor #btn-full { display: none; }
+
+  /* 画面页在竖屏时让画面占主要面积 */
+  #view-screen .quick { padding-top: 8px; }
+  @media (max-height: 640px) {
+    #thumbbar .thumb { min-height: 52px; }
+    .tab { min-height: 50px; }
+  }
 
   /* 卡片与控件 */
   .section { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; margin-bottom: 10px; }
@@ -235,12 +275,26 @@
     </div>
   </div>
 
-    <!-- ===== 底部工具栏 ===== -->
+    <!-- ===== 底部工具栏：画面源切换 ===== -->
       <div class="quick">
         <button id="btn-screen" class="base"><svg class="ic" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/></svg>屏幕</button>
         <button id="btn-cam" class="base"><svg class="ic" viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3"/></svg>摄像头</button>
         <button id="act-snap" class="base"><svg class="ic" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>存图</button>
         <button id="btn-ov" class="base"><svg class="ic" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><line x1="6" y1="9" x2="13" y2="9"/><line x1="6" y1="13" x2="18" y2="13"/></svg>字幕</button>
+      </div>
+      <!-- ===== 画质分段选择：流畅 / 均衡 / 省流 ===== -->
+      <div class="seg" role="group" aria-label="画质">
+        <button id="qm-smooth" class="base">流畅</button>
+        <button id="qm-balanced" class="base">均衡</button>
+        <button id="qm-saver" class="base">省流</button>
+      </div>
+      <!-- ===== 拇指操作栏：常用操作都在拇指够得着的位置 ===== -->
+      <div id="thumbbar">
+        <button id="thumb-touch" class="thumb"><svg class="ic" viewBox="0 0 24 24"><path d="M9 11.5a3 3 0 1 1 6 0V16a3 3 0 0 1-6 0z"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>触控</button>
+        <button id="thumb-kb" class="thumb"><svg class="ic" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>键盘</button>
+        <button id="thumb-rec" class="thumb danger"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="10"/></svg>录制</button>
+        <button id="thumb-sound" class="thumb"><svg class="ic" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>声音</button>
+        <button id="thumb-quick" class="thumb"><svg class="ic" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>快捷</button>
       </div>
     </section>
 
@@ -319,6 +373,16 @@
       <div class="label">已上传（点一下播放）</div>
       <div id="audio-list" style="display:flex;flex-direction:column;gap:6px;"></div>
     </div><div class="section">
+      <div class="section-title">电脑声音推流</div>
+      <div class="label" style="font-size:11px;color:var(--dim);line-height:1.6">把电脑正在放的声音推到手机上。默认关闭，点开才推；需要 Windows + 声卡支持 loopback，不支持时会显示原因，不会崩溃，也不会改用麦克风。</div>
+      <div class="row">
+        <button id="lb-toggle" class="base primary">打开声音推流</button>
+        <button id="lb-mute" class="base">静音</button>
+      </div>
+      <div class="label">推流音量 <span id="lb-vol-val">80</span>%</div>
+      <input type="range" id="lb-vol" min="0" max="100" value="80">
+      <div class="label" id="lb-status">声音推流：关闭</div>
+    </div><div class="section">
       <div class="section-title">音量与亮度</div>
       <div class="row">
         <button id="vol-up" class="base"><svg class="ic" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><line x1="17" y1="10" x2="22" y2="10"/><line x1="19.5" y1="7.5" x2="19.5" y2="12.5"/></svg>音量+</button>
@@ -344,7 +408,18 @@
     </section>
 
     <section id="view-system" class="view">
-<div class="section">
+    <!-- 分组导航：点一下跳到对应分组，不用一屏屏往下翻 -->
+    <div class="subnav" id="sys-subnav">
+      <button data-scroll="sec-power">电源</button>
+      <button data-scroll="sec-files">文件</button>
+      <button data-scroll="sec-sync">同步</button>
+      <button data-scroll="sec-rec">录制</button>
+      <button data-scroll="sec-quick">快捷</button>
+      <button data-scroll="sec-proof">存证</button>
+      <button data-scroll="sec-wallpaper">壁纸</button>
+      <button data-scroll="sec-chat">聊天</button>
+    </div>
+<div class="section" id="sec-power">
       <div class="section-title">电源与画面</div>
       <div class="row">
         <button id="act-lock" class="base warn"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>锁屏</button>
@@ -373,11 +448,44 @@
         <button id="proof-15" class="base">15分钟</button>
         <button id="proof-30" class="base">30分钟</button>
       </div>
-    </div><div class="section">
+    </div><div class="section" id="sec-proof">
       <div class="section-title">存证相册</div>
       <div class="row"><button id="btn-proof" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>截一张存到服务器</button></div>
+      <div class="row"><button id="btn-proof-clean" class="base">清理旧存证（只留最近7天）</button></div>
       <div id="proof-grid"></div>
-    </div><div class="section">
+    </div><div class="section" id="sec-rec">
+      <div class="section-title">屏幕录制</div>
+      <div class="row">
+        <button id="rec-start" class="base primary">开始录制</button>
+        <button id="rec-stop" class="base danger">停止录制</button>
+      </div>
+      <div class="label" id="rec-status">未在录制（只录屏幕画面，保存为 mp4 到电脑 recordings/）</div>
+      <div class="row"><button id="rec-refresh" class="base">刷新录制列表</button></div>
+      <div id="rec-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+    </div><div class="section" id="sec-sync">
+      <div class="section-title">文件同步</div>
+      <div class="label" style="font-size:11px;color:var(--dim);line-height:1.6">电脑端 sync/ 是同步基准。手机浏览器不能后台自动同步本地文件夹，所以同步是手动的：点「同步」时，手机把选中的文件夹里新增/改过的文件上传，下载电脑端新增/改过的文件；默认只加不删。</div>
+      <div class="row"><button id="sync-now" class="base primary">同步</button></div>
+      <div class="label" id="sync-status">还没同步过</div>
+      <label style="font-size:12px;color:var(--text2);">从手机选一个文件夹上传（新增/改过的文件才会上传）</label>
+      <input type="file" id="sync-folder" webkitdirectory style="width:100%;font-size:12px;color:var(--mut);margin:8px 0">
+      <div id="sync-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+    </div><div class="section" id="sec-quick">
+      <div class="section-title">快捷指令</div>
+      <div class="label" style="font-size:11px;color:var(--dim);line-height:1.6">每条指令执行前都会弹一次确认，关机/重启尤其要确认；执行结果会回显在这里。</div>
+      <div class="row">
+        <button id="quick-lock" class="base warn">锁屏</button>
+        <button id="quick-display-off" class="base">息屏</button>
+        <button id="quick-cancel" class="base">取消关机</button>
+      </div>
+      <div class="row">
+        <button id="quick-reboot" class="base warn">重启</button>
+        <button id="quick-shutdown" class="base danger">关机</button>
+      </div>
+      <div class="label">打开常用软件</div>
+      <div class="row" id="quick-apps" style="flex-wrap:wrap;"></div>
+      <div class="label" id="quick-status">还没执行过快捷指令（软件列表在 config.json 的 quick_apps 里配）</div>
+    </div><div class="section" id="sec-files">
       <div class="section-title">文件</div>
       <input type="text" id="file-path" placeholder="路径，如 C:\Users\35722\Desktop" />
       <div class="row"><button id="act-list" class="base"><svg class="ic" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>浏览目录</button></div>
@@ -409,7 +517,7 @@
       <div class="label" id="cam-probe-result" style="font-size:11px;color:var(--dim);line-height:1.6"></div>
     </div>
 
-    <div class="section">
+    <div class="section" id="sec-wallpaper">
       <div class="section-title">换壁纸</div>
       <input type="file" id="wp-file" accept="image/*" style="font-size:12px;color:var(--text2);margin-bottom:8px;">
       <div class="row">
@@ -419,7 +527,7 @@
       <div class="label" id="wp-status" style="font-size:11px;color:var(--dim);line-height:1.6">选一张图片（≤15MB），点「设为电脑壁纸」</div>
     </div>
 
-    <div class="section">
+    <div class="section" id="sec-chat">
       <div class="section-title">聊天</div>
       <div class="row">
         <button id="act-chat" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>打开聊天</button>
@@ -633,9 +741,19 @@
           updateInputLockUI();
           if (!inputLockOn) toast('输入锁已解除');
         }
+        else if (m.type === 'recording_state') { updateRecUI(m); }
+        else if (m.type === 'audio_loopback_state') { updateLbUI(m); }
+        else if (m.type === 'audio_chunk') { playLbChunk(m); }
+        else if (m.type === 'quick_result') {
+          var qs = $('quick-status');
+          if (qs) qs.textContent = (m.ok ? '已执行：' : '执行失败：') + (m.text || '');
+        }
         else if (m.type === 'pong') {
           var rtt = Date.now() - m.ts;
           $('st-ping').textContent = (rtt >= 0 ? rtt : 0) + 'ms';
+          // 把往返延迟回传给电脑端：延迟高时自动降画质/帧率，恢复后升回。
+          // pong 每 5 秒一次，回传频率与之一致，不会多发消息。
+          if (rtt >= 0) send({type:'stream_feedback', rtt: rtt});
         }
         return;
       }
@@ -674,10 +792,27 @@
     connFails = 0;
     loggedOut = false;
     connect();
+    loadRecordings();
+    loadQuickApps();
   };
   $('token-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('btn-token').click(); });
 
   $('btn-screen').onclick = function () { send({type:'set_source', source:'screen'}); };
+  // 画质档位：流畅 5fps/画质60、均衡 默认、省流 1fps/画质50，切换立即生效不用重启。
+  var streamMode = 'balanced';
+  function setStreamMode(mode, label) {
+    streamMode = mode;
+    send({type:'stream_mode', mode: mode});
+    ['qm-smooth', 'qm-balanced', 'qm-saver'].forEach(function (id) {
+      var b = $(id); if (b) b.classList.remove('primary');
+    });
+    var btn = $('qm-' + mode); if (btn) btn.classList.add('primary');
+    toast('画质已切换为' + label);
+  }
+  $('qm-smooth').onclick = function () { setStreamMode('smooth', '流畅'); };
+  $('qm-balanced').onclick = function () { setStreamMode('balanced', '均衡'); };
+  $('qm-saver').onclick = function () { setStreamMode('saver', '省流'); };
+  (function () { var b = $('qm-balanced'); if (b) b.classList.add('primary'); })();
   $('btn-cam').onclick = function () { send({type:'set_source', source:'camera'}); };
   $('btn-full').onclick = function () {
     var el = document.documentElement;
@@ -788,6 +923,17 @@
     send({type:'snapshot'});
     toast('正在截图...');
     setTimeout(loadProof, 1500);
+  };
+  // 一键清理旧存证：只删超过保留天数（默认 7 天）的文件，当天的不删。
+  $('btn-proof-clean').onclick = function () {
+    if (!confirm('清理超过 7 天的旧存证吗？当天的不会删。')) return;
+    fetch('/proof_cleanup?token=' + encodeURIComponent(token), {method: 'POST'})
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) {
+        toast('已清理 ' + (d.deleted || 0) + ' 张旧存证，释放 ' + (d.freed_mb || 0) + 'MB');
+        loadProof();
+      })
+      .catch(function (e) { toast('清理失败：' + e.message); });
   };
 
   // ---------- 换壁纸 ----------
@@ -1524,6 +1670,304 @@
   }
   $('update-refresh').onclick = function () { toast('正在强制刷新…'); setTimeout(hardRefresh, 300); };
 
+  // ---------- 屏幕录制（v4.3） ----------
+  var recState = null;
+  function fmtRecSize(n) {
+    if (!n && n !== 0) return '';
+    return n > 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.round(n / 1024) + 'KB';
+  }
+  function updateRecUI(m) {
+    recState = m;
+    var el = $('rec-status');
+    if (!el) return;
+    if (m.recording) {
+      el.textContent = '正在录：' + (m.filename || '') + ' · ' + (m.seconds || 0) + ' 秒 · ' + fmtRecSize(m.size) + '（画面正常推流，不中断）';
+    } else if (m.error) {
+      el.textContent = '录制不可用：' + m.error;
+    } else {
+      el.textContent = '未在录制（只录屏幕画面，保存为 mp4 到电脑 recordings/）';
+    }
+    var s = $('rec-start'), t = $('rec-stop');
+    if (s) s.disabled = !!m.recording;
+    if (t) t.disabled = !m.recording;
+  }
+  $('rec-start').onclick = function () { send({type:'record_start'}); toast('正在开始录制…'); };
+  $('rec-stop').onclick = function () { send({type:'record_stop'}); toast('正在停止录制…'); };
+  function loadRecordings() {
+    fetch('/recordings_list?token=' + encodeURIComponent(token))
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) {
+        if (d.recording) updateRecUI(d.recording);
+        var box = $('rec-list'); box.innerHTML = '';
+        if (!d.files || !d.files.length) {
+          box.innerHTML = '<div style="color:var(--text2);font-size:12px">还没有录制文件</div>';
+          return;
+        }
+        d.files.forEach(function (f) {
+          var row = document.createElement('div');
+          row.style.cssText = 'display:flex;gap:8px;align-items:center;';
+          var a = document.createElement('a');
+          a.className = 'base'; a.style.cssText = 'flex:1;text-align:left;justify-content:flex-start;min-height:38px;text-decoration:none;';
+          a.href = '/recording_file?token=' + encodeURIComponent(token) + '&name=' + encodeURIComponent(f.name);
+          a.textContent = '▶ ' + f.name + '  (' + fmtRecSize(f.size) + ')';
+          var del = document.createElement('button');
+          del.className = 'base danger'; del.textContent = '删除';
+          del.onclick = function () {
+            if (!confirm('删除录制文件 ' + f.name + '？')) return;
+            fetch('/recording_delete?token=' + encodeURIComponent(token), {
+              method: 'POST', headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({name: f.name})
+            }).then(function (r) { return r.json(); }).then(function (x) {
+              if (x.ok) { toast('已删除：' + f.name); loadRecordings(); }
+              else toast('删除失败：' + (x.error || ''));
+            }).catch(function (e) { toast('删除失败：' + e.message); });
+          };
+          row.appendChild(a); row.appendChild(del);
+          box.appendChild(row);
+        });
+      })
+      .catch(function (e) { toast('读取录制列表失败：' + e.message); });
+  }
+  $('rec-refresh').onclick = function () { loadRecordings(); send({type:'record_status'}); };
+  // 正在录的时候每 5 秒问一次状态，更新时长和文件大小。
+  setInterval(function () {
+    if (recState && recState.recording && ws && ws.readyState === 1) send({type:'record_status'});
+  }, 5000);
+
+  // ---------- 电脑声音推流（v4.3） ----------
+  // 手机端用 Web Audio API 排队播放电脑发来的 PCM（48kHz 双声道 16bit，
+  // 100ms 一块）。默认关闭，点开才推；静音只是本地不出声，不停推流。
+  var lbCtx = null, lbGain = null, lbNext = 0, lbOn = false, lbMuted = false, lbVol = 80;
+  function ensureLbAudio() {
+    if (lbCtx) return true;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { toast('这个浏览器不支持声音播放'); return false; }
+    lbCtx = new AC();
+    lbGain = lbCtx.createGain();
+    lbGain.gain.value = lbMuted ? 0 : lbVol / 100;
+    lbGain.connect(lbCtx.destination);
+    lbNext = 0;
+    return true;
+  }
+  function playLbChunk(m) {
+    if (!lbOn || lbMuted || !m.data) return;
+    if (!ensureLbAudio()) return;
+    try {
+      if (lbCtx.state === 'suspended') lbCtx.resume();
+      var bin = atob(m.data);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var pcm = new Int16Array(bytes.buffer);
+      var sr = m.sr || 48000, ch = m.ch || 2;
+      var frames = Math.floor(pcm.length / ch);
+      var buf = lbCtx.createBuffer(ch, frames, sr);
+      for (var c = 0; c < ch; c++) {
+        var out = buf.getChannelData(c);
+        for (var j = 0; j < frames; j++) out[j] = pcm[j * ch + c] / 32768;
+      }
+      var src = lbCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(lbGain);
+      var now = lbCtx.currentTime;
+      // 掉队太多就追上来，别越攒越晚；否则按顺序排队，避免断断续续。
+      if (lbNext < now - 0.5 || lbNext < now) lbNext = now + 0.05;
+      src.start(lbNext);
+      lbNext += frames / sr;
+    } catch (e) {}
+  }
+  function updateLbUI(m) {
+    lbOn = !!m.on;
+    if (typeof m.volume === 'number') {
+      lbVol = m.volume;
+      var v = $('lb-vol'); if (v) v.value = lbVol;
+      var vv = $('lb-vol-val'); if (vv) vv.textContent = lbVol;
+    }
+    if (lbGain) lbGain.gain.value = lbMuted ? 0 : lbVol / 100;
+    var b = $('lb-toggle');
+    if (b) b.textContent = lbOn ? '关闭声音推流' : '打开声音推流';
+    var el = $('lb-status');
+    if (!el) return;
+    if (m.status === 'unavailable') el.textContent = '声音推流不可用：' + (m.reason || '声卡不支持');
+    else if (lbOn) el.textContent = '声音推流：正在推（音量 ' + lbVol + '%，点静音只关手机这边）';
+    else el.textContent = '声音推流：关闭';
+  }
+  $('lb-toggle').onclick = function () {
+    if (!lbOn) {
+      if (!ensureLbAudio()) return;
+      if (lbCtx.state === 'suspended') lbCtx.resume();
+      send({type:'audio_loopback_start', volume: lbVol});
+      toast('正在打开声音推流…');
+    } else {
+      send({type:'audio_loopback_stop'});
+      lbOn = false; lbNext = 0;
+      updateLbUI({on:false, status:'off', volume: lbVol});
+    }
+  };
+  $('lb-mute').onclick = function () {
+    lbMuted = !lbMuted;
+    this.textContent = lbMuted ? '取消静音' : '静音';
+    if (lbGain) lbGain.gain.value = lbMuted ? 0 : lbVol / 100;
+  };
+  $('lb-vol').oninput = function () { $('lb-vol-val').textContent = this.value; };
+  $('lb-vol').onchange = function () {
+    lbVol = +this.value;
+    if (lbGain) lbGain.gain.value = lbMuted ? 0 : lbVol / 100;
+    if (lbOn) send({type:'audio_loopback_volume', level: lbVol});
+  };
+
+  // ---------- 文件同步（v4.3） ----------
+  // 手机浏览器不能后台自动同步本地文件夹，所以同步是手动的：
+  // 点「同步」下载电脑端新增/改过的文件；从手机选文件夹，上传其中新增/改过
+  // 的文件。比对只用大小+修改时间（手机端不算 hash），默认只加不删。
+  function syncManifest() {
+    try { return JSON.parse(localStorage.getItem('pcm_sync_manifest') || '{}'); } catch (e) { return {}; }
+  }
+  function saveSyncManifest(m) {
+    try { localStorage.setItem('pcm_sync_manifest', JSON.stringify(m)); } catch (e) {}
+  }
+  function syncSetStatus(t) {
+    var el = $('sync-status'); if (el) el.textContent = t;
+    try { localStorage.setItem('pcm_sync_last', t); } catch (e) {}
+  }
+  function renderSyncList(files, syncDelete) {
+    var box = $('sync-list'); box.innerHTML = '';
+    if (!files || !files.length) {
+      box.innerHTML = '<div style="color:var(--text2);font-size:12px">电脑端同步目录还是空的</div>';
+      return;
+    }
+    files.forEach(function (f) {
+      var row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:8px;align-items:center;';
+      var a = document.createElement('a');
+      a.className = 'base'; a.style.cssText = 'flex:1;text-align:left;justify-content:flex-start;min-height:38px;text-decoration:none;';
+      a.href = '/sync_download?token=' + encodeURIComponent(token) + '&rel=' + encodeURIComponent(f.rel);
+      a.textContent = f.rel + '  (' + fmtRecSize(f.size) + ')';
+      row.appendChild(a);
+      var del = document.createElement('button');
+      del.className = 'base danger'; del.textContent = '删除';
+      del.onclick = function () {
+        if (!syncDelete) { toast('同步删除未开启：config.json 的 sync_delete 改成 true 才能删'); return; }
+        if (!confirm('从电脑端同步目录删除 ' + f.rel + '？')) return;
+        fetch('/sync_delete?token=' + encodeURIComponent(token), {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({rel: f.rel, confirm: true})
+        }).then(function (r) { return r.json(); }).then(function (x) {
+          if (x.ok) { toast('已删除：' + f.rel); doSync(true); }
+          else toast('删除失败：' + (x.error || ''));
+        }).catch(function (e) { toast('删除失败：' + e.message); });
+      };
+      row.appendChild(del);
+      box.appendChild(row);
+    });
+  }
+  function doSync(quiet) {
+    fetch('/sync_list?token=' + encodeURIComponent(token))
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) {
+        var manifest = syncManifest();
+        var added = 0, updated = 0, failed = 0;
+        var jobs = [];
+        (d.files || []).forEach(function (f) {
+          var old = manifest[f.rel];
+          var changed = !old || old.size !== f.size || Math.abs(old.mtime - f.mtime) > 1;
+          if (!changed) return;
+          if (!old) added++; else updated++;
+          jobs.push(fetch('/sync_download?token=' + encodeURIComponent(token) + '&rel=' + encodeURIComponent(f.rel))
+            .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+            .then(function (blob) {
+              var a = document.createElement('a');
+              a.href = URL.createObjectURL(blob);
+              a.download = f.rel.split('/').pop();
+              a.click();
+              setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+              manifest[f.rel] = {size: f.size, mtime: f.mtime};
+            })
+            .catch(function () { failed++; }));
+        });
+        return Promise.all(jobs).then(function () {
+          saveSyncManifest(manifest);
+          renderSyncList(d.files || [], !!d.sync_delete);
+          var t = '上次同步：' + new Date().toLocaleString() + ' · 电脑端新增 ' + added + ' 个、更新 ' + updated + ' 个、失败 ' + failed + ' 个';
+          if (!quiet) syncSetStatus(t + '（下载的文件存在手机下载目录里，浏览器不能直接写回同步文件夹）');
+          else syncSetStatus(t);
+        });
+      })
+      .catch(function (e) { syncSetStatus('同步失败：' + e.message); toast('同步失败：' + e.message); });
+  }
+  $('sync-now').onclick = function () { syncSetStatus('正在同步…'); doSync(false); };
+  $('sync-folder').onchange = function () {
+    var files = this.files;
+    if (!files || !files.length) return;
+    fetch('/sync_list?token=' + encodeURIComponent(token))
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) {
+        var server = {};
+        (d.files || []).forEach(function (f) { server[f.rel] = f; });
+        var up = 0, skip = 0, failed = 0, done = 0;
+        var list = Array.prototype.slice.call(files);
+        syncSetStatus('正在上传 ' + list.length + ' 个文件里改过的…');
+        list.forEach(function (f) {
+          var rel = f.webkitRelativePath || f.name;
+          // webkitdirectory 选文件夹时，第一段是文件夹名，去掉它再同步。
+          var parts = rel.split('/');
+          if (parts.length > 1) rel = parts.slice(1).join('/');
+          var old = server[rel];
+          if (old && old.size === f.size && Math.abs(old.mtime / 1000 - f.lastModified / 1000) <= 1) {
+            skip++; done++;
+            if (done === list.length) finishSyncUpload(up, skip, failed);
+            return;
+          }
+          var fd = new FormData();
+          fd.append('rel', rel);
+          fd.append('file', f, f.name);
+          fetch('/sync_upload?token=' + encodeURIComponent(token), { method: 'POST', body: fd })
+            .then(function (r) { return r.json().then(function (x) { return {ok: r.ok, x: x}; }); })
+            .then(function (res) { if (res.ok && res.x.ok) up++; else failed++; })
+            .catch(function () { failed++; })
+            .then(function () {
+              done++;
+              if (done === list.length) finishSyncUpload(up, skip, failed);
+            });
+        });
+        function finishSyncUpload(u, s, fa) {
+          syncSetStatus('上次同步：' + new Date().toLocaleString() + ' · 上传新增/更新 ' + u + ' 个、跳过没变的 ' + s + ' 个、失败 ' + fa + ' 个');
+          toast('上传完成：新增/更新 ' + u + ' 个，失败 ' + fa + ' 个');
+          doSync(true);
+        }
+      })
+      .catch(function (e) { syncSetStatus('上传前读取清单失败：' + e.message); });
+  };
+
+  // ---------- 快捷指令（v4.3） ----------
+  // 每条指令执行前都弹一次确认（关机/重启尤其要确认），结果回显到 quick-status。
+  function runQuick(action, name, label) {
+    if (!confirm('确定执行「' + label + '」吗？')) return;
+    send({type:'quick', action: action, name: name || ''});
+    var el = $('quick-status');
+    if (el) el.textContent = '已发送：' + label + '…';
+  }
+  $('quick-lock').onclick = function () { runQuick('lock', '', '锁屏'); };
+  $('quick-display-off').onclick = function () { runQuick('display_off', '', '息屏'); };
+  $('quick-cancel').onclick = function () { runQuick('cancel_shutdown', '', '取消关机'); };
+  $('quick-reboot').onclick = function () { runQuick('reboot', '', '重启（电脑 5 秒后重启）'); };
+  $('quick-shutdown').onclick = function () { runQuick('shutdown', '', '关机（电脑 5 秒后关机）'); };
+  function loadQuickApps() {
+    fetch('/quick_apps?token=' + encodeURIComponent(token))
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) {
+        var box = $('quick-apps'); box.innerHTML = '';
+        var apps = d.apps || {};
+        Object.keys(apps).forEach(function (name) {
+          var b = document.createElement('button');
+          b.className = 'base'; b.textContent = name;
+          b.onclick = function () { runQuick('app', name, '打开' + name); };
+          box.appendChild(b);
+        });
+        if (!Object.keys(apps).length) box.innerHTML = '<div style="color:var(--text2);font-size:12px">没有配置快捷软件</div>';
+      })
+      .catch(function (e) { toast('读取快捷软件失败：' + e.message); });
+  }
+
   // 延迟测量
   setInterval(function () {
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping', ts: Date.now() }));
@@ -1531,7 +1975,72 @@
 
   showView('view-screen');
   loadVersion();
+  if (token) {
+    loadRecordings();
+    loadQuickApps();
+  }
+  send({type:'record_status'});
+  send({type:'audio_loopback_status'});
+  try {
+    var lastSync = localStorage.getItem('pcm_sync_last');
+    if (lastSync) $('sync-status').textContent = lastSync;
+  } catch (e) {}
   connect();
+})();
+</script>
+
+<script>
+/* App 式 UI 补充 wiring（v4.3）：只复用已有按钮/标签页，不改主脚本。
+ * 拇指栏和系统页分组导航都调已有的入口，所以功能和原来完全一致。 */
+(function () {
+  function $(id) { return document.getElementById(id); }
+  function clickTab(view) {
+    var tab = document.querySelector('.tab[data-view="' + view + '"]');
+    if (tab) tab.click();
+  }
+  function clickBtn(id) { var b = $(id); if (b) b.click(); }
+
+  // 拇指栏：触控 / 键盘 / 录制 / 声音 / 快捷
+  var thumbTouch = $('thumb-touch');
+  if (thumbTouch) thumbTouch.onclick = function () {
+    clickBtn('touch-toggle');
+    this.classList.toggle('on', $('touch-toggle') && $('touch-toggle').classList.contains('on'));
+  };
+  var thumbKb = $('thumb-kb');
+  if (thumbKb) thumbKb.onclick = function () { clickTab('view-control'); };
+  var thumbRec = $('thumb-rec');
+  if (thumbRec) thumbRec.onclick = function () {
+    // 录制在系统页，但按钮本身随时能用；点一下开始，再点一下停止。
+    // 以录制状态文字为准（不只看本按钮自己的状态），避免在系统页点了
+    // 开始录制后，拇指按钮的状态对不上。
+    var st = $('rec-status');
+    var recording = st && st.textContent.indexOf('正在录') === 0;
+    if (recording) { clickBtn('rec-stop'); this.classList.remove('on'); }
+    else { clickBtn('rec-start'); this.classList.add('on'); }
+  };
+  var thumbSound = $('thumb-sound');
+  if (thumbSound) thumbSound.onclick = function () { clickTab('view-sound'); };
+  var thumbQuick = $('thumb-quick');
+  if (thumbQuick) thumbQuick.onclick = function () {
+    clickTab('view-system');
+    setTimeout(function () {
+      var sec = $('sec-quick');
+      if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
+  // 系统页分组导航：点一下滚动到对应分组
+  document.querySelectorAll('#sys-subnav button').forEach(function (b) {
+    b.onclick = function () {
+      document.querySelectorAll('#sys-subnav button').forEach(function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      var sec = $(b.getAttribute('data-scroll'));
+      if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
+
+  // 在 Capacitor App 里运行时隐藏全屏按钮（App 本来就是全屏的）
+  if (window.Capacitor || window.capacitor) document.body.classList.add('capacitor');
 })();
 </script>
 </body>

@@ -1,1 +1,4 @@
-aiohttp
+# 服务器端依赖
+# 锁定版本：2026-12-09 在干净 Python 3.12 venv 里按原清单装最新版后 pip freeze 得到，
+# aiohttp 已在该环境 import 通过。在服务器上请再跑一次 pip freeze 核对。
+aiohttp==3.14.5

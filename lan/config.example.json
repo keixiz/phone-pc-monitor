@@ -8,6 +8,19 @@
   "jpeg_quality": 70,
   "camera_index": 0,
   "motion_threshold": 8.0,
+  "proof_retention_days": 7,
+  "recordings_dir": "",
+  "record_max_minutes": 60,
+  "sync_dir": "",
+  "sync_delete": false,
+  "audio_loopback": false,
+  "audio_loopback_volume": 80,
+  "quick_apps": {
+    "浏览器": "https://www.bing.com",
+    "记事本": "notepad.exe",
+    "文件资源管理器": "explorer.exe",
+    "计算器": "calc.exe"
+  },
   "demo": false,
   "https": false,
   "notify": {

@@ -1,7 +1,12 @@
-mss
-Pillow
-websockets
-psutil
-pynput
-opencv-python
-numpy
+# 电脑端采集程序依赖
+# 锁定版本：2026-12-09 在干净 Python 3.12 venv 里按原清单装最新版后 pip freeze 得到，
+# 除 pynput 外均已在该环境 import 通过（pynput 需图形界面，在无界面的 Linux 上无法
+# import 属预期情况，Windows 目标机上可用）。opencv-python 与 lan 版的 headless 包
+# 同一版本号线。在 Windows 工作机上请再跑一次 pip freeze 核对。
+mss==10.2.0
+Pillow==13.0.0
+websockets==17.4
+psutil==7.2.2
+pynput==1.8.2
+opencv-python==5.1.0.95
+numpy==2.5.5
