@@ -43,7 +43,7 @@
     background: var(--acc); color: var(--acc-ink); flex-shrink: 0;
     box-shadow: 0 4px 16px rgba(0,0,0,.35); }
   .logo-badge svg { width: 17px; height: 17px; }
-  .brand b { font-size: 14.5px; font-weight: 750; letter-spacing: .2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .brand b { font-size: 14.5px; font-weight: 750; letter-spacing: .2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .ver-chip { flex-shrink: 0; font-size: 10px; font-weight: 700; color: var(--acc); border: 1px solid rgba(201,168,106,.35);
     background: rgba(201,168,106,.08); padding: 2px 7px; border-radius: 999px; letter-spacing: .3px; }
   .tb-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
@@ -56,7 +56,11 @@
     background: var(--card); color: var(--mut); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
   .icon-btn:active { transform: scale(.94); }
   .icon-btn.on { color: var(--acc); border-color: rgba(201,168,106,.45); }
-  @media (max-width: 400px) { #conn #status { display: none; } #conn { padding: 7px 8px; } }
+  @media (max-width: 400px) { #conn #status { display: none; } #conn { padding: 7px 8px; }
+    /* 小屏顶栏拥挤：标题字号收小、状态条改两行排布，数字不再被截断 */
+    .brand b { font-size: 12.5px; letter-spacing: 0; }
+    #stats { flex-wrap: wrap; overflow-x: visible; }
+    .stat { padding: 4px 8px; } }
 
   /* 状态条 */
   #stats { display: flex; gap: 7px; padding: 2px 16px 10px; overflow-x: auto; scrollbar-width: none; }
@@ -162,6 +166,29 @@
   .base.primary { background: var(--acc); color: var(--acc-ink); border-color: transparent; }
   .base.primary .ic { color: var(--acc-ink); }
   .label { font-size: 11.5px; color: var(--mut); margin: 8px 0 6px; display: flex; align-items: center; gap: 4px; }
+  /* 页面头：每页一句话说清它是干什么的 */
+  .view-head { padding: 6px 2px 12px; }
+  .view-head h2 { font-size: 17px; font-weight: 750; letter-spacing: .2px; }
+  .view-head p { font-size: 12px; color: var(--mut); line-height: 1.6; margin-top: 4px; }
+  /* 分组说明：标题下一行小字，直接说这个分组是干什么的 */
+  .section-sub { font-size: 11px; color: var(--dim); line-height: 1.6; margin: -6px 0 10px; }
+  /* 更新页：版本对比卡片 + 状态徽标 */
+  .upd-compare { display: grid; grid-template-columns: 1fr 28px 1fr; align-items: center; gap: 4px;
+    background: rgba(4,8,15,.55); border: 1px solid var(--line); border-radius: 12px; padding: 14px 12px; margin-bottom: 10px; }
+  .upd-ver { text-align: center; min-width: 0; }
+  .upd-ver-label { font-size: 10.5px; color: var(--dim); letter-spacing: .12em; margin-bottom: 5px; }
+  .upd-ver-num { font-size: 20px; font-weight: 750; color: var(--txt); font-variant-numeric: tabular-nums; }
+  .upd-ver-num.dim { color: var(--dim); font-size: 16px; }
+  .upd-ver-sub { font-size: 11px; color: var(--mut); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .upd-arrow { text-align: center; color: var(--acc); font-size: 18px; font-weight: 700; }
+  .upd-badge { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 5px 11px; border-radius: 999px; margin-bottom: 4px; }
+  .upd-badge.ok { color: var(--green); border: 1px solid rgba(74,222,128,.35); background: rgba(74,222,128,.08); }
+  .upd-badge.new { color: var(--acc-ink); background: var(--acc); }
+  .upd-badge.bad { color: var(--red); border: 1px solid rgba(248,113,113,.35); background: rgba(248,113,113,.08); }
+  .upd-badge.idle { color: var(--mut); border: 1px solid var(--line); background: var(--card); }
+  .upd-notes { background: rgba(4,8,15,.55); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 10px 0;
+    font-size: 12.5px; line-height: 1.7; color: var(--txt); white-space: pre-wrap; word-break: break-word; }
+  .upd-notes-title { font-size: 11px; font-weight: 700; color: var(--mut); letter-spacing: .14em; margin-bottom: 6px; }
   input[type=text], input[type=password] { width: 100%; padding: 11px 13px; border-radius: 11px; border: 1px solid var(--line);
     background: rgba(4,8,15,.6); color: var(--txt); font-size: 13px; font-family: var(--sans); }
   input[type=text]:focus, input[type=password]:focus { outline: none; border-color: rgba(201,168,106,.5); }
@@ -256,8 +283,8 @@
 <div id="stats">
     <span class="stat"><svg class="ic-sm" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg>CPU <b id="st-cpu">--</b></span>
     <span class="stat"><svg class="ic-sm" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/></svg>内存 <b id="st-mem">--</b></span>
-    <span class="stat"><svg class="ic-sm" viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg><b id="st-up">--</b></span>
-    <span class="stat"><svg class="ic-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg><b id="st-down">--</b></span>
+    <span class="stat"><svg class="ic-sm" viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>上行 <b id="st-up">--</b></span>
+    <span class="stat"><svg class="ic-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>下行 <b id="st-down">--</b></span>
     <span class="stat" id="st-presence">离开</span>
     <span class="stat"><svg class="ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><b id="st-time">--</b></span>
     <span class="stat">延迟 <b id="st-ping">--</b></span>
@@ -266,6 +293,7 @@
 
   <main id="views">
     <section id="view-screen" class="view active">
+  <div class="view-head"><h2>实时画面</h2><p>看电脑屏幕，点画面直接操作电脑</p></div>
   <div id="devices"><div class="chip empty">等待设备…</div></div>
 
     <!-- ===== 画面 ===== -->
@@ -286,7 +314,8 @@
         <button id="act-snap" class="base"><svg class="ic" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>存图</button>
         <button id="btn-ov" class="base"><svg class="ic" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><line x1="6" y1="9" x2="13" y2="9"/><line x1="6" y1="13" x2="18" y2="13"/></svg>字幕</button>
       </div>
-      <!-- ===== 画质分段选择：流畅 / 均衡 / 省流 ===== -->
+      <!-- ===== 画质：流畅省流量 / 均衡默认 / 省流最省 ===== -->
+      <div class="label" style="margin-top:10px">画质</div>
       <div class="seg" role="group" aria-label="画质">
         <button id="qm-smooth" class="base">流畅</button>
         <button id="qm-balanced" class="base">均衡</button>
@@ -303,14 +332,22 @@
     </section>
 
     <section id="view-control" class="view">
+  <div class="view-head"><h2>远程控制</h2><p>用手机当鼠标、键盘和翻页器</p></div>
 <div class="section">
       <div class="section-title">鼠标触控板</div>
       <div id="touchpad">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/></svg>
         滑动移动 · 单击=左键 · 双击=右键
       </div>
-    </div><div class="section">
+    </div>
+<div class="section">
+      <div class="section-title">远程键盘（打字到电脑）</div>
+      <input type="text" id="kb-input" placeholder="在这里打字，实时发送到电脑" autocomplete="off">
+      <div class="kb-hint">回车发送 · 退格删除 · 支持特殊键</div>
+    </div>
+<div class="section">
       <div class="section-title">快捷键</div>
+      <div class="section-sub">一键发送常用组合键到电脑</div>
       <div class="row">
         <button id="sc-cc" class="base">Ctrl+C</button>
         <button id="sc-cv" class="base">Ctrl+V</button>
@@ -326,12 +363,10 @@
         <button id="sc-back" class="base">退格</button>
         <button id="sc-esc" class="base">Esc</button>
       </div>
-    </div><div class="section">
-      <div class="section-title">远程键盘（打字到电脑）</div>
-      <input type="text" id="kb-input" placeholder="在这里打字，实时发送到电脑" autocomplete="off">
-      <div class="kb-hint">回车发送 · 退格删除 · 支持特殊键</div>
-    </div><div class="section">
+    </div>
+<div class="section">
       <div class="section-title">演示 / PPT</div>
+      <div class="section-sub">放映时翻页、开始 / 退出放映</div>
       <div class="row">
         <button id="key-left" class="base primary"><svg class="ic" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>上一页</button>
         <button id="key-right" class="base primary">下一页<svg class="ic" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></button>
@@ -340,27 +375,51 @@
         <button id="key-f5" class="base">开始放映</button>
         <button id="key-esc" class="base">退出</button>
       </div>
-    </div><div class="section">
+    </div>
+<div class="section">
       <div class="section-title">涂鸦（在屏幕上画）</div>
+      <div class="section-sub">在电脑屏幕上画画、圈重点</div>
       <div class="row">
         <button id="draw-mode" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>开始画</button>
         <button id="draw-clear" class="base"><svg class="ic" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>清空</button>
       </div>
       <div class="label">颜色</div>
       <div id="draw-colors" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;"></div>
-    </div><div class="section">
+    </div>
+<div class="section">
       <div class="section-title">画面卡住</div>
+      <div class="section-sub">画面不动或卡住时，点这里重新拉取</div>
       <div class="row"><button id="act-resync" class="base">重新拉画面</button></div>
     </div>
     </section>
 
     <section id="view-sound" class="view">
+  <div class="view-head"><h2>声音</h2><p>电脑的声音、朗读、喊话和提醒都在这里</p></div>
 <div class="section">
-      <div class="section-title">朗读 / 喊话</div>
-      <input type="text" id="tts-text" placeholder="电脑会念这段话">
-      <div class="row"><button id="tts-send" class="base primary"><svg class="ic" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>播放</button></div>
-    </div><div class="section">
+      <div class="section-title">电脑声音推流</div>
+      <div class="label" style="font-size:11px;color:var(--dim);line-height:1.6">把电脑正在放的声音推到手机上。默认关闭，点开才推；需要 Windows + 声卡支持 loopback，不支持时会显示原因，不会崩溃，也不会改用麦克风。</div>
+      <div class="row">
+        <button id="lb-toggle" class="base primary">打开声音推流</button>
+        <button id="lb-mute" class="base">静音</button>
+      </div>
+      <div class="label">推流音量 <span id="lb-vol-val">80</span>%</div>
+      <input type="range" id="lb-vol" min="0" max="100" value="80">
+      <div class="label" id="lb-status">声音推流：关闭</div>
+    </div>
+<div class="section">
+      <div class="section-title">音量与亮度</div>
+      <div class="section-sub">调电脑的音量和屏幕亮度</div>
+      <div class="row">
+        <button id="vol-up" class="base"><svg class="ic" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><line x1="17" y1="10" x2="22" y2="10"/><line x1="19.5" y1="7.5" x2="19.5" y2="12.5"/></svg>音量+</button>
+        <button id="vol-down" class="base"><svg class="ic" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><line x1="17" y1="10" x2="22" y2="10"/></svg>音量-</button>
+        <button id="vol-mute" class="base"><svg class="ic" viewBox="0 0 24 24"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/></svg>静音</button>
+      </div>
+      <div class="label">亮度 <span id="br-val">70</span>%</div>
+      <input type="range" id="br-slider" min="10" max="100" value="70">
+    </div>
+<div class="section">
       <div class="section-title">放音 / 按住说话</div>
+      <div class="section-sub">把手机上的音频发到电脑播放，或按住说话</div>
       <input type="file" id="audio-file" accept="audio/*" style="width:100%;margin-bottom:8px;font-size:12px;color:var(--text2);">
       <div class="row"><button id="audio-upload" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>上传并播放</button></div>
       <div class="row"><button id="talk-btn" class="base primary" style="touch-action:none;user-select:none;-webkit-user-select:none;">按住说话（松开发送到电脑）</button></div>
@@ -376,31 +435,22 @@
       <input type="range" id="audio-vol" min="0" max="100" value="80">
       <div class="label">已上传（点一下播放）</div>
       <div id="audio-list" style="display:flex;flex-direction:column;gap:6px;"></div>
-    </div><div class="section">
-      <div class="section-title">电脑声音推流</div>
-      <div class="label" style="font-size:11px;color:var(--dim);line-height:1.6">把电脑正在放的声音推到手机上。默认关闭，点开才推；需要 Windows + 声卡支持 loopback，不支持时会显示原因，不会崩溃，也不会改用麦克风。</div>
-      <div class="row">
-        <button id="lb-toggle" class="base primary">打开声音推流</button>
-        <button id="lb-mute" class="base">静音</button>
-      </div>
-      <div class="label">推流音量 <span id="lb-vol-val">80</span>%</div>
-      <input type="range" id="lb-vol" min="0" max="100" value="80">
-      <div class="label" id="lb-status">声音推流：关闭</div>
-    </div><div class="section">
-      <div class="section-title">音量与亮度</div>
-      <div class="row">
-        <button id="vol-up" class="base"><svg class="ic" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><line x1="17" y1="10" x2="22" y2="10"/><line x1="19.5" y1="7.5" x2="19.5" y2="12.5"/></svg>音量+</button>
-        <button id="vol-down" class="base"><svg class="ic" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><line x1="17" y1="10" x2="22" y2="10"/></svg>音量-</button>
-        <button id="vol-mute" class="base"><svg class="ic" viewBox="0 0 24 24"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/></svg>静音</button>
-      </div>
-      <div class="label">亮度 <span id="br-val">70</span>%</div>
-      <input type="range" id="br-slider" min="10" max="100" value="70">
-    </div><div class="section">
+    </div>
+<div class="section">
+      <div class="section-title">朗读 / 喊话</div>
+      <div class="section-sub">让电脑念出你输入的文字</div>
+      <input type="text" id="tts-text" placeholder="电脑会念这段话">
+      <div class="row"><button id="tts-send" class="base primary"><svg class="ic" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>播放</button></div>
+    </div>
+<div class="section">
       <div class="section-title">弹窗</div>
+      <div class="section-sub">在电脑屏幕角落弹一条气泡消息</div>
       <input type="text" id="popup-text" placeholder="屏幕角落弹个气泡">
       <div class="row"><button id="popup-send" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>弹出</button></div>
-    </div><div class="section">
+    </div>
+<div class="section">
       <div class="section-title">提醒</div>
+      <div class="section-sub">到时间在电脑上弹出提醒</div>
       <input type="text" id="alarm-text" placeholder="提醒内容，如：该休息了">
       <div class="row">
         <button id="alarm-1" class="base">1分钟</button>
@@ -412,13 +462,14 @@
     </section>
 
     <section id="view-system" class="view">
+  <div class="view-head"><h2>系统</h2><p>电源、文件、录制、同步等电脑端管理</p></div>
     <!-- 分组导航：点一下跳到对应分组，不用一屏屏往下翻 -->
     <div class="subnav" id="sys-subnav">
       <button data-scroll="sec-power">电源</button>
+      <button data-scroll="sec-quick">快捷</button>
       <button data-scroll="sec-files">文件</button>
       <button data-scroll="sec-sync">同步</button>
       <button data-scroll="sec-rec">录制</button>
-      <button data-scroll="sec-quick">快捷</button>
       <button data-scroll="sec-proof">存证</button>
       <button data-scroll="sec-wallpaper">壁纸</button>
       <button data-scroll="sec-chat">聊天</button>
@@ -438,59 +489,31 @@
         <button id="act-display-off" class="base">息屏</button>
       </div>
       <div class="label" style="font-size:11px;color:var(--dim);line-height:1.6">电源操作只在这里：锁屏、息屏、重启、关机、取消关机、黑屏。快捷指令里不再重复这些，只负责打开软件。</div>
-    </div><div class="section">
-      <div class="section-title">打开与剪贴板</div>
-      <input type="text" id="open-target" placeholder="打开网址或路径" />
-      <div class="row"><button id="act-open" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>打开</button></div>
-      <input type="text" id="clip-text" placeholder="复制文字到电脑剪贴板" />
-      <div class="row"><button id="act-clip" class="base primary"><svg class="ic" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>发送到剪贴板</button></div>
-    </div><div class="section">
-      <div class="section-title">进程</div>
-      <div class="row"><button id="btn-proc" class="base primary"><svg class="ic" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.2"/><circle cx="4" cy="12" r="1.2"/><circle cx="4" cy="18" r="1.2"/></svg>刷新进程列表</button></div>
-      <div id="proc-list" class="list-box"></div>
-    </div><div class="section">
-      <div class="section-title">定时存证</div>
-      <div class="row">
-        <button id="proof-off" class="base">关闭</button>
-        <button id="proof-5" class="base">5分钟</button>
-        <button id="proof-15" class="base">15分钟</button>
-        <button id="proof-30" class="base">30分钟</button>
-      </div>
-    </div><div class="section" id="sec-proof">
-      <div class="section-title">存证相册</div>
-      <div class="row"><button id="btn-proof" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>截一张存到服务器</button></div>
-      <div class="row"><button id="btn-proof-clean" class="base">清理旧存证（只留最近7天）</button></div>
-      <div id="proof-grid"></div>
-    </div><div class="section" id="sec-rec">
-      <div class="section-title">屏幕录制</div>
-      <div class="row">
-        <button id="rec-start" class="base primary">开始录制</button>
-        <button id="rec-stop" class="base danger">停止录制</button>
-      </div>
-      <div class="label" id="rec-status">未在录制（只录屏幕画面，保存为 mp4 到电脑 recordings/）</div>
-      <div class="row"><button id="rec-refresh" class="base">刷新录制列表</button></div>
-      <div id="rec-list" style="display:flex;flex-direction:column;gap:6px;"></div>
-    </div><div class="section" id="sec-sync">
-      <div class="section-title">文件同步</div>
-      <div class="label" style="font-size:11px;color:var(--dim);line-height:1.6">电脑端 sync/ 是同步基准。手机浏览器不能后台自动同步本地文件夹，所以同步是手动的：点「同步」时，手机把选中的文件夹里新增/改过的文件上传，下载电脑端新增/改过的文件；默认只加不删。</div>
-      <div class="row"><button id="sync-now" class="base primary">同步</button></div>
-      <div class="label" id="sync-status">还没同步过</div>
-      <label style="font-size:12px;color:var(--text2);">从手机选一个文件夹上传（新增/改过的文件才会上传）</label>
-      <input type="file" id="sync-folder" webkitdirectory style="width:100%;font-size:12px;color:var(--mut);margin:8px 0">
-      <div id="sync-list" style="display:flex;flex-direction:column;gap:6px;"></div>
-    </div><div class="section" id="sec-quick">
+    </div>
+<div class="section" id="sec-quick">
       <div class="section-title">快捷打开</div>
       <div class="label" style="font-size:11px;color:var(--dim);line-height:1.6">只负责打开常用软件和自定义项。锁屏、息屏、重启、关机、取消关机请到上面「电源与画面」操作，这里不再重复。</div>
       <div class="row" id="quick-apps" style="flex-wrap:wrap;"></div>
       <div class="label" id="quick-status">还没打开过快捷软件（软件列表在 config.json 的 quick_apps 里配）</div>
-    </div><div class="section" id="sec-files">
+    </div>
+<div class="section" id="sec-open">
+      <div class="section-title">打开与剪贴板</div>
+      <div class="section-sub">打开网址或电脑上的路径，发文字到电脑剪贴板</div>
+      <input type="text" id="open-target" placeholder="打开网址或路径" />
+      <div class="row"><button id="act-open" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>打开</button></div>
+      <input type="text" id="clip-text" placeholder="复制文字到电脑剪贴板" />
+      <div class="row"><button id="act-clip" class="base primary"><svg class="ic" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>发送到剪贴板</button></div>
+    </div>
+<div class="section" id="sec-files">
       <div class="section-title">文件</div>
+      <div class="section-sub">查看电脑上的文件和文件夹</div>
       <input type="text" id="file-path" placeholder="路径，如 C:\Users\35722\Desktop" />
       <div class="row"><button id="act-list" class="base"><svg class="ic" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>浏览目录</button></div>
       <div id="file-list" class="list-box"></div>
     </div>
 
-    <div class="section">
+    
+<div class="section" id="sec-upload">
       <div class="section-title">手机 → 电脑 上传文件</div>
       <div class="label">保存文件夹</div>
       <select id="upload-dir-select" style="width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--line);background:rgba(4,8,15,.6);color:var(--txt);font-size:13px;margin-bottom:8px"></select>
@@ -502,20 +525,50 @@
       <div class="upload-track"><div id="upload-bar"></div></div>
     </div>
 
-    <div class="section">
-      <div class="section-title">输入锁（屏蔽本机鼠标键盘）</div>
-      <div class="label" id="input-lock-state">未开启</div>
-      <div class="row"><button id="input-lock-btn" class="base danger">屏蔽外置键鼠</button></div>
-      <div class="label" style="font-size:11px;color:var(--dim);line-height:1.6">开启后电脑本机鼠标键盘暂时失效，手机远程控制仍然可用；10 分钟后自动解除，避免手机掉线后锁死。</div>
+    
+<div class="section" id="sec-sync">
+      <div class="section-title">文件同步</div>
+      <div class="label" style="font-size:11px;color:var(--dim);line-height:1.6">电脑端 sync/ 是同步基准。手机浏览器不能后台自动同步本地文件夹，所以同步是手动的：点「同步」时，手机把选中的文件夹里新增/改过的文件上传，下载电脑端新增/改过的文件；默认只加不删。</div>
+      <div class="row"><button id="sync-now" class="base primary">同步</button></div>
+      <div class="label" id="sync-status">还没同步过</div>
+      <label style="font-size:12px;color:var(--text2);">从手机选一个文件夹上传（新增/改过的文件才会上传）</label>
+      <input type="file" id="sync-folder" webkitdirectory style="width:100%;font-size:12px;color:var(--mut);margin:8px 0">
+      <div id="sync-list" style="display:flex;flex-direction:column;gap:6px;"></div>
     </div>
-
-    <div class="section">
-      <div class="section-title">摄像头检测</div>
-      <div class="row"><button id="cam-probe-btn" class="base">检测摄像头</button></div>
-      <div class="label" id="cam-probe-result" style="font-size:11px;color:var(--dim);line-height:1.6"></div>
+<div class="section" id="sec-rec">
+      <div class="section-title">屏幕录制</div>
+      <div class="row">
+        <button id="rec-start" class="base primary">开始录制</button>
+        <button id="rec-stop" class="base danger">停止录制</button>
+      </div>
+      <div class="label" id="rec-status">未在录制（只录屏幕画面，保存为 mp4 到电脑 recordings/）</div>
+      <div class="row"><button id="rec-refresh" class="base">刷新录制列表</button></div>
+      <div id="rec-list" style="display:flex;flex-direction:column;gap:6px;"></div>
     </div>
-
-    <div class="section" id="sec-wallpaper">
+<div class="section" id="sec-proof-timer">
+      <div class="section-title">定时存证</div>
+      <div class="section-sub">每隔几分钟自动截一张存下来</div>
+      <div class="row">
+        <button id="proof-off" class="base">关闭</button>
+        <button id="proof-5" class="base">5分钟</button>
+        <button id="proof-15" class="base">15分钟</button>
+        <button id="proof-30" class="base">30分钟</button>
+      </div>
+    </div>
+<div class="section" id="sec-proof">
+      <div class="section-title">存证相册</div>
+      <div class="section-sub">把当前画面截下来，存在电脑上随时回看</div>
+      <div class="row"><button id="btn-proof" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>截一张存到服务器</button></div>
+      <div class="row"><button id="btn-proof-clean" class="base">清理旧存证（只留最近7天）</button></div>
+      <div id="proof-grid"></div>
+    </div>
+<div class="section" id="sec-proc">
+      <div class="section-title">进程</div>
+      <div class="section-sub">查看电脑正在运行的程序</div>
+      <div class="row"><button id="btn-proc" class="base primary"><svg class="ic" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.2"/><circle cx="4" cy="12" r="1.2"/><circle cx="4" cy="18" r="1.2"/></svg>刷新进程列表</button></div>
+      <div id="proc-list" class="list-box"></div>
+    </div>
+<div class="section" id="sec-wallpaper">
       <div class="section-title">换壁纸</div>
       <input type="file" id="wp-file" accept="image/*" style="font-size:12px;color:var(--text2);margin-bottom:8px;">
       <div class="row">
@@ -525,8 +578,26 @@
       <div class="label" id="wp-status" style="font-size:11px;color:var(--dim);line-height:1.6">选一张图片（≤15MB），点「设为电脑壁纸」</div>
     </div>
 
-    <div class="section" id="sec-chat">
+    
+<div class="section" id="sec-inputlock">
+      <div class="section-title">输入锁（屏蔽本机鼠标键盘）</div>
+      <div class="label" id="input-lock-state">未开启</div>
+      <div class="row"><button id="input-lock-btn" class="base danger">屏蔽外置键鼠</button></div>
+      <div class="label" style="font-size:11px;color:var(--dim);line-height:1.6">开启后电脑本机鼠标键盘暂时失效，手机远程控制仍然可用；10 分钟后自动解除，避免手机掉线后锁死。</div>
+    </div>
+
+    
+<div class="section" id="sec-cam">
+      <div class="section-title">摄像头检测</div>
+      <div class="section-sub">检查电脑摄像头能不能用</div>
+      <div class="row"><button id="cam-probe-btn" class="base">检测摄像头</button></div>
+      <div class="label" id="cam-probe-result" style="font-size:11px;color:var(--dim);line-height:1.6"></div>
+    </div>
+
+    
+<div class="section" id="sec-chat">
       <div class="section-title">聊天</div>
+      <div class="section-sub">给电脑前的人发消息</div>
       <div class="row">
         <button id="act-chat" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>打开聊天</button>
       </div>
@@ -534,17 +605,30 @@
     </section>
 
     <section id="view-update" class="view">
+  <div class="view-head"><h2>系统更新</h2><p>上传新版本更新包，电脑端自动替换并重启</p></div>
 <div class="section">
-      <div class="section-title">系统更新</div>
+      <div class="section-title">版本</div>
+      <div class="upd-compare">
+        <div class="upd-ver"><div class="upd-ver-label">当前版本</div><div class="upd-ver-num" id="upd-current">v…</div><div class="upd-ver-sub" id="upd-mode">…</div></div>
+        <div class="upd-arrow">→</div>
+        <div class="upd-ver"><div class="upd-ver-label">目标版本</div><div class="upd-ver-num dim" id="upd-target">—</div><div class="upd-ver-sub" id="upd-target-sub">未选择更新包</div></div>
+      </div>
+      <div class="upd-badge idle" id="upd-badge">检查中…</div>
       <div class="label" id="ver-line">当前版本：…</div>
+      <div class="upd-notes hidden" id="upd-notes-box"><div class="upd-notes-title">更新说明</div><div id="upd-notes"></div></div>
+      <div class="label" id="update-status">未选择更新包</div>
+    </div>
+<div class="section">
+      <div class="section-title">上传更新包</div>
+      <div class="section-sub">只接受比当前版本更新的正式版；同版本、旧版本、开发版（dev-…）会被拒绝，不会覆盖当前版本。</div>
       <input type="file" id="update-file" accept=".zip" style="width:100%;margin-bottom:8px;font-size:12px;color:var(--text2);">
       <div class="row"><button id="update-upload" class="base primary">上传更新包</button></div>
-      <div class="label" id="update-status">未选择更新包</div>
+      <div class="label" style="font-size:11px;color:var(--text3);line-height:1.6">从 Releases 下载的 phone-pc-monitor-win.zip 直接传；从 GitHub Actions 下载的 phone-pc-monitor-windows.zip 要先解压，传里面那个 phone-pc-monitor-win.zip。</div>
       <div class="row">
         <button id="update-apply" class="base warn" disabled>应用并重启</button>
         <button id="update-cancel" class="base" disabled>取消</button>
       </div>
-      <div class="label" style="font-size:11px;color:var(--text3);line-height:1.5">更新包用 GitHub Releases 里的 phone-pc-monitor-win.zip。上传后会校验 sha256；应用时页面立即生效，程序自动重启（手机断线几秒后自动重连）。</div>
+      <div class="label" style="font-size:11px;color:var(--text3);line-height:1.5">上传后会校验 sha256；应用时页面立即生效，程序自动重启（手机断线几秒后自动重连）。</div>
     </div>
       <div class="section">
         <div class="section-title">页面缓存</div>
@@ -1341,26 +1425,47 @@
     if (n > 1048576) return (n / 1048576).toFixed(1) + 'MB';
     return Math.round(n / 1024) + 'KB';
   }
+  function updBadge(text, cls) {
+    var b = $('upd-badge');
+    b.textContent = text;
+    b.className = 'upd-badge ' + (cls || 'idle');
+  }
   function loadVersion() {
     fetch('/version?token=' + encodeURIComponent(token))
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (d) {
-        var line = '当前版本：' + (d.version || '?') + '（' + (d.mode === 'exe' ? 'exe' : '源码') + '）';
+        var cur = d.version || '?';
+        $('upd-current').textContent = 'v' + cur;
+        $('upd-mode').textContent = (d.mode === 'exe' ? 'exe 版' : '源码版') + (d.can_update ? '' : ' · 程序目录不可写');
+        var line = '当前版本：v' + cur + '（' + (d.mode === 'exe' ? 'exe' : '源码') + '）';
         var p = d.pending;
-        if (p && p.version) line += ' · 待应用：' + p.version;
+        if (p && p.version) line += ' · 待应用：v' + p.version;
         $('ver-line').textContent = line;
-        $('ver-chip').textContent = 'v' + (d.version || '?');
+        $('ver-chip').textContent = 'v' + cur;
         var pending = !!(p && (p.has_payload || (p.static_files && p.static_files.length)));
         $('update-apply').disabled = !pending;
         $('update-cancel').disabled = !pending;
         if (pending) {
-          $('update-status').textContent = '待应用 ' + (p.version || '') +
-            '（' + (p.has_payload ? '程序 + 页面' : '仅页面') + '，' + fmtBytes(p.size || 0) + '）';
-        } else if (!$('update-status').dataset.uploaded) {
-          $('update-status').textContent = '未选择更新包';
+          $('upd-target').textContent = 'v' + p.version;
+          $('upd-target').classList.remove('dim');
+          $('upd-target-sub').textContent = (p.has_payload ? '程序 + 页面' : '仅页面') + ' · ' + fmtBytes(p.size || 0);
+          if (p.relation === 'newer') updBadge('可更新 · 比当前版本新', 'new');
+          else updBadge('待应用版本无效：' + (p.relation || '?') + '，不会应用', 'bad');
+          if (p.notes) { $('upd-notes').textContent = p.notes; $('upd-notes-box').classList.remove('hidden'); }
+          else $('upd-notes-box').classList.add('hidden');
+          $('update-status').textContent = '已就绪：v' + p.version + '（点「应用并重启」）';
+        } else {
+          $('upd-target').textContent = '—';
+          $('upd-target').classList.add('dim');
+          $('upd-target-sub').textContent = '未选择更新包';
+          $('upd-notes-box').classList.add('hidden');
+          updBadge('无待应用更新', 'idle');
+          if (!$('update-status').dataset.uploaded) {
+            $('update-status').textContent = '未选择更新包';
+          }
         }
       })
-      .catch(function (e) { $('ver-line').textContent = '版本读取失败：' + e.message; });
+      .catch(function (e) { $('ver-line').textContent = '版本读取失败：' + e.message; updBadge('版本读取失败', 'bad'); });
   }
   $('update-upload').onclick = function () {
     var f = $('update-file').files[0];
@@ -1368,40 +1473,47 @@
     if (f.size > 250 * 1024 * 1024) { toast('更新包超过 250MB'); return; }
     var fd = new FormData(); fd.append('file', f);
     $('update-status').textContent = '上传中…（' + fmtBytes(f.size) + '）';
+    updBadge('上传中…', 'idle');
     fetch('/upload_update?token=' + encodeURIComponent(token), { method: 'POST', body: fd })
       .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
       .then(function (x) {
         if (!x.ok || x.d.error) throw new Error(x.d.error || '上传失败');
         $('update-status').dataset.uploaded = '1';
-        $('update-status').textContent = '已就绪：' + (x.d.pending.version || '') + '（点「应用并重启」）';
+        $('update-status').textContent = '已就绪：v' + (x.d.pending.version || '') + '（点「应用并重启」）';
         toast('更新包已上传');
         loadVersion();
       })
       .catch(function (e) {
+        $('update-status').dataset.uploaded = '';
         $('update-status').textContent = '上传失败：' + e.message;
+        updBadge('上传被拒绝', 'bad');
         toast('上传失败：' + e.message);
       });
   };
   $('update-apply').onclick = function () {
-    if (!confirm('应用更新并重启电脑端程序？手机这边会断线几秒后自动重连。')) return;
+    var cur = $('upd-current').textContent || '', tgt = $('upd-target').textContent || '';
+    if (!confirm('确认把电脑端从 ' + cur + ' 更新到 ' + tgt + '？应用后程序会自动重启，手机会断线几秒后自动重连。')) return;
     $('update-status').textContent = '正在应用…';
+    updBadge('正在应用…', 'idle');
     fetch('/apply_update?token=' + encodeURIComponent(token), { method: 'POST' })
       .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
       .then(function (x) {
         if (!x.ok || x.d.error) throw new Error(x.d.error || '应用失败');
         $('update-status').textContent = x.d.message || '已应用';
+        updBadge('更新完成', 'ok');
         toast(x.d.message || '已应用');
         if (x.d.restart) setTimeout(function () { location.reload(); }, 7000);
         else setTimeout(hardRefresh, 1200);
       })
       .catch(function (e) {
         $('update-status').textContent = '应用失败：' + e.message;
+        updBadge('应用失败', 'bad');
         toast('应用失败：' + e.message);
       });
   };
   $('update-cancel').onclick = function () {
     fetch('/discard_update?token=' + encodeURIComponent(token), { method: 'POST' })
-      .then(function () { $('update-status').textContent = '已取消'; loadVersion(); });
+      .then(function () { $('update-status').dataset.uploaded = ''; $('update-status').textContent = '已取消'; loadVersion(); });
   };
   // 弹窗
   $('popup-send').onclick = function () {

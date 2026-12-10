@@ -3832,6 +3832,80 @@ def _runtime_mode():
     return "exe" if FROZEN else "source"
 
 
+# ---------- 版本号比较（语义化版本；开发版一律不算正式更新） ----------
+
+def _parse_version(raw):
+    """把版本号解析成 (数字元组, 是否开发版)；解析不出返回 None。
+    接受 "v4.3"、"4.3"、"4.3.0"、"dev-xxxx" 等形式；"4.3" 和 "4.3.0" 视为同一版本。"""
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    if s.lower() == "dev" or s.lower().startswith("dev-"):
+        return ((), True)
+    if s[:1] in ("v", "V"):
+        s = s[1:]
+    # 只比数字部分，去掉预发布/构建后缀（-beta、+build 之类）
+    s = re.split(r"[-+]", s, maxsplit=1)[0]
+    parts = s.split(".")
+    if not parts or any(not p.isdigit() for p in parts):
+        return None
+    return (tuple(int(p) for p in parts), False)
+
+
+def _compare_versions(a, b):
+    """比较两个版本号：1 = a 更新，0 = 相同，-1 = a 更旧。
+    解析不出的版本号一律按更旧处理（不敢把它当成更新）。"""
+    pa, pb = _parse_version(a), _parse_version(b)
+    if pa is None or pb is None:
+        return -1
+    (na, da), (nb, db) = pa, pb
+    if da and not db:
+        return -1          # 开发版永远不算比正式版新
+    if db and not da:
+        return 1           # 正式版比开发版新
+    if da and db:
+        return 0
+    n = max(len(na), len(nb))
+    ta = na + (0,) * (n - len(na))
+    tb = nb + (0,) * (n - len(nb))
+    return (ta > tb) - (ta < tb)
+
+
+def _version_relation(uploaded, current):
+    """上传版本相对当前版本的关系：newer / same / older / dev / invalid。
+    dev = 上传的是开发版；invalid = 版本号解析不出。"""
+    parsed = _parse_version(uploaded)
+    if parsed is None:
+        return "invalid"
+    if parsed[1]:
+        return "dev"
+    cmp = _compare_versions(uploaded, current)
+    return "newer" if cmp > 0 else ("same" if cmp == 0 else "older")
+
+
+_VERSION_REJECT_REASONS = {
+    "older": "上传的版本比当前版本旧",
+    "same": "上传的版本和当前版本相同",
+    "dev": "开发版（dev-…）不作为正式更新",
+    "invalid": "更新包里的版本号无法识别",
+}
+
+
+def _version_reject_response(uploaded):
+    """旧版/同版/dev 版上传被拒绝时统一的返回体（400）。"""
+    relation = _version_relation(uploaded, APP_VERSION)
+    return web.json_response({
+        "error": "%s：当前版本 %s，上传版本 %s；只有比当前版本更新的正式版才能覆盖" % (
+            _VERSION_REJECT_REASONS.get(relation, "版本不符合更新要求"),
+            APP_VERSION, uploaded),
+        "current_version": APP_VERSION,
+        "upload_version": str(uploaded),
+        "reason": relation,
+    }, status=400)
+
+
 def _read_pending_update():
     path = os.path.join(UPDATES_DIR, "pending.json")
     if not os.path.isfile(path):
@@ -3936,6 +4010,10 @@ async def update_info(request):
         pending = {k: pending.get(k) for k in
                    ("version", "file", "sha256", "size", "notes", "uploaded_at",
                     "has_payload", "static_files")}
+        # 待应用版本的相对关系：前端据此显示“可更新 / 已是最新 / 已拒绝”
+        relation = _version_relation(pending.get("version"), APP_VERSION)
+        pending["relation"] = relation
+        pending["is_newer"] = relation == "newer"
     return web.json_response({
         "version": APP_VERSION,
         "mode": _runtime_mode(),
@@ -3988,13 +4066,50 @@ async def upload_update(request):
     if not (first_chunk or b"").startswith(b"PK"):
         return web.json_response({"error": "更新包必须是 zip 文件（从 Releases 下载的 zip）"}, status=400)
 
+    # Actions 产物 phone-pc-monitor-windows.zip 里还包着一层
+    # phone-pc-monitor-win.zip，manifest 在内层 zip 里：先在外层找，
+    # 找不到就往内层一层 zip 里找（只处理一层嵌套）。
+    zip_path = tmp_zip
+    inner_zip = None
     try:
         with zipfile.ZipFile(tmp_zip) as zf:
+            if _zip_read_manifest(zf) is None:
+                nested = [n for n in zf.namelist()
+                          if not n.endswith("/") and n.lower().endswith(".zip")]
+                pick = None
+                for n in nested:
+                    if os.path.basename(n) == "phone-pc-monitor-win.zip":
+                        pick = n
+                        break
+                if pick is None and len(nested) == 1:
+                    pick = nested[0]
+                if pick:
+                    inner_zip = os.path.join(UPDATES_DIR, "upload-inner.zip")
+                    with zf.open(pick) as src, open(inner_zip, "wb") as dst:
+                        shutil.copyfileobj(src, dst, 1024 * 1024)
+                    zip_path = inner_zip
+                    log.info("更新包是嵌套 zip，使用内层：%s", pick)
+    except zipfile.BadZipFile:
+        try:
+            os.remove(tmp_zip)
+        except Exception:
+            pass
+        return web.json_response({"error": "zip 文件损坏"}, status=400)
+
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
             manifest = _zip_read_manifest(zf)
             if not isinstance(manifest, dict) or not manifest.get("version"):
                 return web.json_response(
-                    {"error": "更新包里缺少 update-manifest.json（或没有 version）"}, status=400)
+                    {"error": "更新包里找不到 update-manifest.json：请上传 phone-pc-monitor-win.zip"
+                              "（Releases 里那个）；如果下载的是 GitHub Actions 产物"
+                              " phone-pc-monitor-windows.zip，请先解压，再传里面那个"
+                              " phone-pc-monitor-win.zip"}, status=400)
             version = str(manifest.get("version"))[:64]
+            # 版本守门：只有比当前版本更新的正式版才能上传；旧版/同版/dev 版
+            # 直接拒绝，并且在拒绝之前不碰已有的待应用更新（不覆盖、不清空）。
+            if _version_relation(version, APP_VERSION) != "newer":
+                return _version_reject_response(version)
             wanted = str(manifest.get("file") or "")
             payload_name = _zip_find_payload(zf, wanted) if wanted else None
             if wanted and not payload_name:
@@ -4072,10 +4187,13 @@ async def upload_update(request):
         log.error("处理更新包失败: %s", e)
         return web.json_response({"error": "处理更新包失败: %s" % e}, status=500)
     finally:
-        try:
-            os.remove(tmp_zip)
-        except Exception:
-            pass
+        for _p in (tmp_zip, inner_zip):
+            if not _p:
+                continue
+            try:
+                os.remove(_p)
+            except Exception:
+                pass
 
 
 def _restart_after_update():
@@ -4191,6 +4309,11 @@ async def apply_update(request):
     pending = _read_pending_update()
     if not pending:
         return web.json_response({"error": "没有待应用的更新包，请先上传"}, status=400)
+    # 应用前再验一次版本：待应用记录可能是修复前上传的旧版/同版，
+    # 绝不能让它覆盖当前版本；拒绝时清掉这条无效记录。
+    if _version_relation(pending.get("version"), APP_VERSION) != "newer":
+        _clear_pending_update()
+        return _version_reject_response(pending.get("version"))
 
     applied_static = []
     defer_static = False
