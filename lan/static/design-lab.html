@@ -9,6 +9,61 @@
 #workbench{display:grid;grid-template-columns:220px minmax(0,1fr);gap:13px}#workbench .work-nav{padding:13px;display:grid;align-content:start;gap:6px}#workbench .work-nav button{text-align:left;border:0;background:transparent;color:var(--muted);padding:11px;border-radius:9px;font-size:11px}#workbench .work-nav button.active{background:#c9a86a18;color:var(--accent)}#workbench .work-main{padding:16px;min-height:650px}#workbench .work-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}#workbench .work-panel{display:none}#workbench .work-panel.active{display:block}#workbench .dashboard{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-bottom:12px}#workbench .tile{padding:13px;border:1px solid var(--line);background:var(--panel2);border-radius:12px}#workbench .tile small{color:var(--muted);font-size:9px}#workbench .tile strong{display:block;font-size:20px;margin-top:5px}#workbench .workspace-screen{height:280px;margin-bottom:12px}#workbench .workspace-screen .monitor{width:65%}
 @media(max-width:900px){.top,.intro,.modebar,.stage{padding-left:16px;padding-right:16px}#studio .studio-grid,#fleet .fleet-body,#command,#orbit{grid-template-columns:1fr}#studio .side{grid-template-columns:repeat(2,minmax(0,1fr))}#fleet{grid-template-columns:1fr}#fleet .rail{display:flex;overflow:auto}#fleet .device{min-width:170px}#fleet .module-grid{grid-template-columns:repeat(3,1fr)}#command .cmd-side{grid-template-columns:repeat(2,1fr)}#orbit .phone-shell{width:min(100%,440px)}#orbit .orbit-tools{grid-template-columns:repeat(2,1fr)}#workbench{grid-template-columns:1fr}#workbench .work-nav{display:flex;overflow:auto}#workbench .work-nav button{white-space:nowrap}}
 @media(max-width:600px){.top{padding:12px 12px 7px}.intro{padding:8px 12px 13px;display:block}.intro p{line-height:1.6}.modebar{padding:0 12px 12px}.stage{padding:0 10px 25px}.layout{min-height:0}#studio .studio-grid{display:flex;flex-direction:column}#studio .visual{padding:10px}#studio .visual .screen{height:280px;min-height:230px}#studio .side{grid-template-columns:1fr 1fr}#studio .side .boxpad:last-child{grid-column:1/-1}#studio .toolbar{grid-template-columns:repeat(2,1fr)}#studio .dock{grid-template-columns:repeat(2,1fr)}#fleet .fleet-head{align-items:flex-start;gap:8px;flex-direction:column}#fleet .fleet-body{display:flex;flex-direction:column}#fleet .fleet-screen .screen{height:240px;min-height:220px}#fleet .module-grid{grid-template-columns:repeat(2,1fr)}#command .terminal{min-height:520px}#command .cmd-side{grid-template-columns:1fr 1fr}#orbit{display:flex;flex-direction:column}#orbit .phone-shell{width:100%;padding:9px;border-width:5px}#orbit .phone-screen{height:205px;min-height:205px}#orbit .orbit-tools{grid-template-columns:1fr 1fr}#workbench .work-main{padding:11px}#workbench .dashboard{grid-template-columns:repeat(3,1fr)}#workbench .workspace-screen{height:210px;min-height:210px}.statgrid{gap:5px}.stat{padding:8px}.stat strong{font-size:17px}.top-right .online{display:none}}
+</style><style id="mobile-studio-overrides">
+
+/* Mobile-first Studio refinement: prioritize the live screen and thumb reach. */
+@media(max-width:600px){
+  body{padding-bottom:env(safe-area-inset-bottom)}
+  .top{align-items:center;gap:8px}
+  .logo{font-size:12px;gap:8px}
+  .logo i{width:32px;height:32px;flex:0 0 32px}
+  .logo small{font-size:8px;letter-spacing:.12em}
+  .top-right{font-size:9px}
+  .intro h1{font-size:24px;line-height:1.15;margin:7px 0}
+  .intro p{font-size:11px;max-width:34em}
+  .modebar{position:sticky;top:0;z-index:30;background:linear-gradient(var(--bg) 82%,transparent);padding-top:5px;padding-bottom:12px;scrollbar-width:none}
+  .modebar::-webkit-scrollbar{display:none}
+  .mode{min-height:42px;padding:10px 12px}
+  .stage{padding-left:9px;padding-right:9px;padding-bottom:calc(28px + env(safe-area-inset-bottom))}
+  #studio .studio-grid{display:flex;flex-direction:column;gap:10px}
+  #studio .visual{order:0;padding:10px;border-radius:15px}
+  #studio .visual .screen{height:auto;min-height:0;aspect-ratio:16/9;max-height:250px}
+  #studio .monitor{width:72%;border-width:5px;padding:9px}
+  #studio .screen-copy{margin-top:13%}
+  #studio .screen-copy i{height:4px}
+  #studio .hud{top:8px;left:8px;right:8px}
+  #studio .hud span{font-size:8px;padding:4px 6px}
+  #studio .toolbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:9px}
+  #studio .toolbar .btn{min-height:48px;padding:10px 8px;font-size:11px}
+  #studio .visual>.row{gap:7px}
+  #studio .visual>.row .tabs{flex-wrap:nowrap}
+  #studio .side{display:contents}
+  #studio .side>.boxpad{padding:13px;border-radius:14px}
+  #studio .side>.boxpad:nth-child(1){order:2}
+  #studio .side>.boxpad:nth-child(2){order:1}
+  #studio .side>.boxpad:nth-child(3){order:3}
+  #studio .side>.boxpad:nth-child(4){order:4}
+  #studio .dock{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  #studio .dock .btn{min-height:48px}
+  #studio .grid2 .btn{min-height:46px}
+  #studio .field{margin:12px 0}
+  #studio .field label{font-size:11px}
+  #studio .range{height:28px}
+  #studio .statgrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #studio .stat{min-width:0;padding:9px}
+  #studio .stat strong{font-size:18px}
+  #studio .section-title{font-size:11px;margin-bottom:10px}
+  .btn{min-height:44px}
+  .toast{bottom:calc(14px + env(safe-area-inset-bottom));max-width:calc(100vw - 28px);text-align:center}
+  .modal-bg{padding:12px;align-items:end}
+  .modal{border-radius:18px 18px 12px 12px;padding:18px;width:100%;margin-bottom:env(safe-area-inset-bottom)}
+}
+@media(min-width:601px) and (max-width:900px){
+  #studio .studio-grid{grid-template-columns:minmax(0,1.2fr) minmax(260px,.8fr)}
+  #studio .side{grid-template-columns:1fr}
+  #studio .visual .screen{height:300px}
+}
+
 </style></head><body>
 <header class="top"><div class="logo"><i>⌘</i><div>MONITOR / INTERACTION LAB<small>FIVE DIFFERENT PRODUCT LANGUAGES</small></div></div><div class="top-right"><span>STANDALONE FRONT-END DEMO</span><span class="online"><b>●</b> 模拟在线</span></div></header>
 <section class="intro"><div><div class="kicker">REDESIGN EXPLORATION / 02</div><h1>不是换皮，是换一种使用方式。</h1><p>五套独立的信息架构与操作模型。选择一个方向，体验它如何组织远程控制的日常任务。</p></div></section>
