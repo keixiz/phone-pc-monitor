@@ -89,7 +89,7 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.2"
+APP_VERSION = "4.3"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -1841,6 +1841,161 @@ def _input_lock_state():
     return {"type": "input_lock_state", "on": bool(_input_lock["on"]), "auto_unlock_sec": 600}
 
 
+# ---------- 电脑声音实时推流（Windows WASAPI loopback，soundcard） ----------
+
+def _audio_loopback_info():
+    """找到默认扬声器对应的 loopback 设备；找不到就给出明确原因"""
+    if sys.platform != "win32":
+        raise RuntimeError("系统声音推流目前仅支持 Windows")
+    try:
+        import soundcard as sc
+    except Exception as e:
+        raise RuntimeError("缺少音频组件 soundcard：%s" % e)
+    mic = None
+    try:
+        spk = sc.default_speaker()
+        if spk is not None:
+            mic = sc.get_microphone(id=str(spk.name), include_loopback=True)
+    except Exception:
+        mic = None
+    if mic is None:
+        try:
+            for m in sc.all_microphones(include_loopback=True):
+                if getattr(m, "isloopback", False):
+                    mic = m
+                    break
+        except Exception:
+            pass
+    if mic is None:
+        raise RuntimeError("声卡不支持 loopback（找不到扬声器回环设备）")
+    rate = 48000
+    try:
+        ch = int(getattr(mic, "channels", 0) or 2)
+    except Exception:
+        ch = 2
+    ch = 2 if ch >= 2 else 1
+    return {"mic": mic, "rate": rate, "channels": ch}
+
+
+def _audio_capture_thread(running, loop, queue, info):
+    """后台线程采集系统声音，转 16bit PCM 丢进 asyncio 队列"""
+    mic = info["mic"]
+    rate = info["rate"]
+    channels = info["channels"]
+    frames = max(480, rate // 50)     # 20ms 一块
+    try:
+        import numpy as np
+        with mic.recorder(samplerate=rate, channels=channels) as rec:
+            while running.is_set():
+                data = rec.record(numframes=frames)
+                if data is None or len(data) == 0:
+                    continue
+                pcm = (np.clip(np.asarray(data, dtype=np.float32), -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+
+                def put(chunk=pcm):
+                    try:
+                        if queue.full():
+                            try:
+                                queue.get_nowait()
+                            except Exception:
+                                pass
+                        queue.put_nowait(chunk)
+                    except Exception:
+                        pass
+
+                loop.call_soon_threadsafe(put)
+    except Exception as e:
+        msg = "声卡不支持 loopback 或采集失败: %s" % e
+        log.warning("系统声音推流失败: %s", e)
+
+        def put_err():
+            try:
+                queue.put_nowait(msg)
+                queue.put_nowait(None)
+            except Exception:
+                pass
+
+        try:
+            loop.call_soon_threadsafe(put_err)
+        except Exception:
+            pass
+
+
+async def audio_ws_handler(request):
+    """手机端监听系统声音：/ws_audio?token=xxx，二进制帧为 PCM16LE"""
+    token = request.query.get("token", "")
+    try:
+        ok = secrets.compare_digest(token, str(CONFIG["token"]))
+    except Exception:
+        ok = False
+    if not ok:
+        return web.Response(status=401, text="unauthorized")
+    ws = web.WebSocketResponse(heartbeat=30, max_msg_size=4 * 1024 * 1024)
+    await ws.prepare(request)
+    loop = asyncio.get_event_loop()
+    running = threading.Event()
+    queue = asyncio.Queue(maxsize=120)
+    sender = None
+
+    async def send_loop():
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                if isinstance(item, str):
+                    await ws.send_json({"type": "audio_error", "error": item})
+                    break
+                await ws.send_bytes(item)
+        except Exception:
+            pass
+
+    try:
+        async for msg in ws:
+            if msg.type != web.WSMsgType.TEXT:
+                continue
+            try:
+                data = json.loads(msg.data)
+            except Exception:
+                continue
+            t = data.get("type")
+            if t == "audio_start":
+                if sender is not None and not sender.done():
+                    continue
+                try:
+                    info = await run_blocking(_audio_loopback_info)
+                except Exception as e:
+                    await ws.send_json({"type": "audio_error", "error": str(e)})
+                    log.warning("电脑声音不可用: %s", e)
+                    continue
+                await ws.send_json({"type": "audio_info", "rate": info["rate"],
+                                    "channels": info["channels"]})
+                running.set()
+                sender = asyncio.create_task(send_loop())
+                threading.Thread(target=_audio_capture_thread,
+                                 args=(running, loop, queue, info), daemon=True,
+                                 name="pcm-audio-capture").start()
+                log.info("手机开始监听电脑声音（%dHz %d声道）", info["rate"], info["channels"])
+            elif t == "audio_stop":
+                running.clear()
+                try:
+                    await queue.put(None)
+                except Exception:
+                    pass
+    finally:
+        running.clear()
+        try:
+            await queue.put(None)
+        except Exception:
+            pass
+        if sender is not None:
+            try:
+                await asyncio.wait_for(sender, timeout=1.0)
+            except Exception:
+                sender.cancel()
+    return ws
+
+
 # ---------- 摄像头诊断 ----------
 
 def _camera_privacy():
@@ -3568,6 +3723,7 @@ async def main():
     app = web.Application(client_max_size=max(UPDATE_MAX_BYTES, UPLOAD_MAX_BYTES) + 16 * 1024 * 1024)
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)
+    app.router.add_get("/ws_audio", audio_ws_handler)
     app.router.add_get("/health", health)
     app.router.add_get("/proof_list", proof_list)
     app.router.add_get("/proof_file", proof_file)

@@ -11,3 +11,6 @@ numpy
 
 # 自签 HTTPS 证书（手机麦克风/按住说话需要）
 cryptography
+
+# 电脑系统声音实时推流（Windows WASAPI loopback）
+soundcard

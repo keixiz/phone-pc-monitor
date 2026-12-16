@@ -281,6 +281,14 @@ python monitor-agent.py
 - 加固：黑屏可再次点击解除，电脑按 Esc 或 30 分钟后自动解除；无窗口运行日志写到 `monitor-lan.log`
 - 附带 Windows 启动 / 热点 / 防火墙 / 自启 / 打包脚本
 
+**v4.3（2026-12）**
+- 新增「电脑声音（实时）」：声音标签里一键把电脑正在播放的声音实时传到手机（Windows WASAPI loopback，`soundcard` 实现），带手机端音量调节；声卡不支持 loopback 会给出明确提示
+- 修正 loopback 调用：不再使用不存在的 `WasapiSettings(loopback=...)`，改用 soundcard 的默认扬声器回环设备
+- 全屏重写：全屏时隐藏顶栏/状态条/标签栏/快捷栏，画面铺满整个屏幕（`object-fit: contain`），左下角「退出全屏」一键退出
+- 横屏 = 全屏 + 锁定横屏，退出时一并恢复
+- 小窗/画中画适配：极小窗口自动隐藏所有外框只留画面；顶栏新增「画中画」按钮，可把小窗镜像到系统画中画播放
+- 打包依赖加入 `soundcard`（`.github/workflows` 同步 `--hidden-import soundcard --collect-submodules soundcard`）
+
 **v4.2（2026-12）**
 - 修复更新后启动报 `Failed to load Python DLL ... python312.dll 找不到指定的模块`：更新脚本/守护进程拉起新进程时会清理 PyInstaller 的 `_PYI_APPLICATION_HOME_DIR`、`_MEI*` 等环境变量，新 exe 独立解压到自己的临时目录，不再复用已被删除的旧目录
 - 回滚时启动 `phone-pc-monitor.old.exe` 同样使用干净环境

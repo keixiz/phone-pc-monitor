@@ -191,6 +191,36 @@
     #view-screen { padding: 0; }
   }
 
+  /* ===== 全屏 / 小窗 / 画中画 ===== */
+  #fs-exit { position: fixed; z-index: 140; right: calc(10px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom));
+    padding: 10px 14px; border-radius: 999px; border: 1px solid var(--line2); background: rgba(11,17,32,.82);
+    color: var(--txt); font-size: 12px; font-weight: 650; backdrop-filter: blur(14px); display: none; }
+  #fs-exit:not(.hidden) { display: flex; }
+  #pip-video { position: fixed; width: 2px; height: 2px; opacity: 0; pointer-events: none; left: 0; top: 0; }
+  body.fs { background: #000; }
+  body.fs #topbar, body.fs #stats, body.fs #tabbar, body.fs .quick, body.fs #devices,
+  body.fs #land-exit { display: none !important; }
+  body.fs #views { padding: 0; }
+  body.fs .view { padding: 0; }
+  body.fs #view-screen { padding: 0; }
+  body.fs #stage { position: fixed; inset: 0; margin: 0; width: 100vw; height: 100dvh;
+    border: none; border-radius: 0; background: #000; z-index: 5; }
+  body.fs #screen { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; }
+  body.fs #fps { top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); }
+  body.fs #touch-toggle { top: calc(8px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); }
+  /* 画中画/极小窗口：隐藏所有外框，只留画面 */
+  body.compact { background: #000; }
+  body.compact #topbar, body.compact #stats, body.compact #tabbar, body.compact .quick,
+  body.compact #devices, body.compact #land-exit, body.compact #fs-exit { display: none !important; }
+  body.compact #views, body.compact .view, body.compact #view-screen { padding: 0; }
+  body.compact #stage { position: fixed; inset: 0; margin: 0; width: 100vw; height: 100dvh;
+    border: none; border-radius: 0; background: #000; z-index: 5; }
+  body.compact #screen { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; }
+  body.compact #touch-toggle, body.compact #fps { top: 6px; }
+  body.compact #fps { left: 6px; }
+  body.compact #touch-toggle { right: 6px; }
+  body.compact #fs-bar { display: none; }
+
   #token-box { position: fixed; inset: 0; z-index: 200; background: rgba(4,7,13,.82); backdrop-filter: blur(8px); }
   #token-input { }
 </style>
@@ -205,6 +235,7 @@
       <div class="tb-right">
         <div id="conn"><span id="dot" class="dot"></span><span id="status">连接中…</span></div>
         <button id="btn-full" class="icon-btn" title="全屏"><svg class="ic-sm" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+        <button id="btn-pip" class="icon-btn" title="画中画" aria-label="画中画"><svg class="ic-sm" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="7" height="5" rx="1"/></svg></button>
         <button id="btn-land" class="icon-btn" title="横屏"><svg class="ic-sm" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M19 7l2 2-2 2"/><path d="M21 9H16"/></svg></button>
         <button id="btn-logout" class="icon-btn" title="退出登录"><svg class="ic-sm" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>
       </div>
@@ -297,6 +328,13 @@
     </section>
 
     <section id="view-sound" class="view">
+    <div class="section">
+      <div class="section-title">电脑声音（实时）</div>
+      <div class="row"><button id="snd-toggle" class="base primary">开启电脑声音</button></div>
+      <div class="label" id="snd-status" style="font-size:11px;color:var(--dim);line-height:1.6">把电脑正在播放的声音实时传到手机；需要电脑声卡支持 loopback（Windows）。</div>
+      <div class="label" style="margin-bottom:0">手机音量 <span id="snd-vol-val">80</span>%</div>
+      <input type="range" id="snd-vol" min="0" max="100" value="80" style="margin-top:4px">
+    </div>
 <div class="section">
       <div class="section-title">朗读 / 喊话</div>
       <input type="text" id="tts-text" placeholder="电脑会念这段话">
@@ -458,6 +496,8 @@
 
   <div id="toast"></div>
   <button id="land-exit" class="hidden">退出横屏</button>
+  <button id="fs-exit" class="hidden">退出全屏</button>
+  <video id="pip-video" playsinline muted></video>
 
 <!-- ===== 聊天面板 ===== -->
   <div id="chat-mask" class="mask hidden"></div>
@@ -679,13 +719,7 @@
 
   $('btn-screen').onclick = function () { send({type:'set_source', source:'screen'}); };
   $('btn-cam').onclick = function () { send({type:'set_source', source:'camera'}); };
-  $('btn-full').onclick = function () {
-    var el = document.documentElement;
-    if (el.requestFullscreen) { el.requestFullscreen(); }
-    else if (el.webkitRequestFullscreen) { el.webkitRequestFullscreen(); }
-    else if (el.msRequestFullscreen) { el.msRequestFullscreen(); }
-    else { toast('当前浏览器不支持全屏'); }
-  };
+  // btn-full 在全屏模块里绑定
   function closeMore() {}   // 兼容旧动作里的关闭调用
 
   // ---------- 底部导航 ----------
@@ -1483,41 +1517,221 @@
   }, 4000);
 
 
-  // ---------- v3.5 横屏全屏 ----------
+  // ---------- 电脑声音实时推流 ----------
+  var sndWs = null, sndCtx = null, sndGain = null, sndOn = false, sndNextTime = 0, sndRate = 48000, sndChannels = 2;
+  function sndSetStatus(t) { $('snd-status').textContent = t; }
+  function sndStop(msg) {
+    sndOn = false;
+    try { if (sndWs) { sndWs.onclose = null; sndWs.close(); } } catch (e) {}
+    sndWs = null;
+    sndNextTime = 0;
+    $('snd-toggle').textContent = '开启电脑声音';
+    $('snd-toggle').className = 'base primary';
+    if (msg) sndSetStatus(msg);
+  }
+  function sndPlayPcm(ab) {
+    if (!sndCtx || !sndGain) return;
+    try {
+      var i16 = new Int16Array(ab);
+      var ch = sndChannels || 2;
+      var n = Math.floor(i16.length / ch);
+      if (n <= 0) return;
+      var buf = sndCtx.createBuffer(ch, n, sndRate);
+      for (var c = 0; c < ch; c++) {
+        var d = buf.getChannelData(c);
+        for (var i = 0; i < n; i++) d[i] = i16[i * ch + c] / 32768;
+      }
+      var src = sndCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(sndGain);
+      var now = sndCtx.currentTime;
+      if (sndNextTime < now + 0.02) sndNextTime = now + 0.06;
+      if (sndNextTime - now > 1.5) sndNextTime = now + 0.06;
+      src.start(sndNextTime);
+      sndNextTime += buf.duration;
+    } catch (e) {}
+  }
+  $('snd-toggle').onclick = function () {
+    if (sndOn) { sndStop('已关闭电脑声音'); toast('已关闭电脑声音'); return; }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { toast('浏览器不支持音频播放'); return; }
+    try {
+      sndCtx = sndCtx || new AC();
+      if (sndCtx.state === 'suspended') sndCtx.resume();
+      sndGain = sndGain || sndCtx.createGain();
+      sndGain.gain.value = (parseInt($('snd-vol').value, 10) || 80) / 100;
+      sndGain.connect(sndCtx.destination);
+    } catch (e) { toast('音频初始化失败'); return; }
+    var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    try { sndWs = new WebSocket(proto + location.host + '/ws_audio?token=' + encodeURIComponent(token)); }
+    catch (e) { toast('连接失败'); return; }
+    sndWs.binaryType = 'arraybuffer';
+    sndOn = true;
+    $('snd-toggle').textContent = '关闭电脑声音';
+    $('snd-toggle').className = 'base danger';
+    sndSetStatus('正在连接电脑声音…');
+    sndWs.onopen = function () { sndWs.send(JSON.stringify({ type: 'audio_start' })); };
+    sndWs.onmessage = function (ev) {
+      if (typeof ev.data === 'string') {
+        var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+        if (m.type === 'audio_info') {
+          sndRate = m.rate || 48000;
+          sndChannels = m.channels || 2;
+          sndNextTime = 0;
+          sndSetStatus('正在播放电脑声音（' + sndRate + 'Hz · ' + sndChannels + '声道）');
+        } else if (m.type === 'audio_error') {
+          sndStop('不可用：' + m.error);
+          toast('电脑声音不可用：' + m.error);
+        }
+      } else {
+        sndPlayPcm(ev.data);
+      }
+    };
+    sndWs.onclose = function () { if (sndOn) sndStop('连接已断开'); };
+    sndWs.onerror = function () { if (sndOn) sndStop('连接失败'); };
+  };
+  $('snd-vol').oninput = function () {
+    $('snd-vol-val').textContent = this.value;
+    if (sndGain) sndGain.gain.value = this.value / 100;
+  };
+
+  // ---------- 全屏 / 横屏 / 小窗 / 画中画 ----------
   var landMode = false;
+  var fsMode = false;
+  function updateExitBtns() {
+    var fsExit = $('fs-exit');
+    if (fsExit) {
+      fsExit.classList.toggle('hidden', !(fsMode || landMode));
+      fsExit.textContent = landMode ? '退出横屏' : '退出全屏';
+    }
+    var landExit = $('land-exit');
+    if (landExit) {
+      landExit.classList.toggle('hidden', !(landMode && !fsMode));
+      landExit.textContent = '退出横屏';
+    }
+    $('btn-land').classList.toggle('on', landMode);
+    $('btn-full').classList.toggle('on', fsMode);
+  }
   function setLandMode(on) {
     landMode = on;
     document.body.classList.toggle('landscape', on);
-    $('land-exit').classList.toggle('hidden', !on);
-    $('btn-land').classList.toggle('on', on);
+    updateExitBtns();
   }
-  function enterLand() {
-    setLandMode(true);
+  function setFsMode(on) {
+    fsMode = on;
+    document.body.classList.toggle('fs', on);
+    updateExitBtns();
+  }
+  function enterFs() {
     showView('view-screen');
+    setFsMode(true);
+    if (typeof updateCompact === 'function') updateCompact();
     try {
-      if (document.documentElement.requestFullscreen) {
-        document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {});
+      var el = document.documentElement;
+      if (el.requestFullscreen) {
+        var p = el.requestFullscreen({ navigationUI: 'hide' });
+        if (p && p.catch) p.catch(function () {});
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
       }
     } catch (e) {}
+    toast('已全屏：点左下角「退出全屏」或再点全屏按钮退出');
+  }
+  function exitFs() {
+    setFsMode(false);
+    try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {}); } catch (e) {}
+  }
+  function enterLand() {
+    showView('view-screen');
+    setLandMode(true);
+    enterFs();
+    if (typeof updateCompact === 'function') updateCompact();
     try {
       if (screen.orientation && screen.orientation.lock) {
         screen.orientation.lock('landscape').catch(function () {});
       }
     } catch (e) {}
-    toast('横屏模式：把手机横过来，或点右上角「退出横屏」');
   }
   function exitLand() {
     setLandMode(false);
+    exitFs();
     try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
-    try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {}); } catch (e) {}
   }
+  $('btn-full').onclick = function () { fsMode ? exitFs() : enterFs(); };
   $('btn-land').onclick = function () { landMode ? exitLand() : enterLand(); };
+  $('fs-exit').onclick = function () { if (landMode) exitLand(); else exitFs(); };
   $('land-exit').onclick = exitLand;
-  window.addEventListener('orientationchange', function () {
-    var deg = Math.abs(window.orientation || 0);
-    if (deg === 90) setLandMode(true);
-    else if (!landMode) setLandMode(false);
+  document.addEventListener('fullscreenchange', function () {
+    if (!document.fullscreenElement && fsMode) {
+      setFsMode(false);
+      if (landMode) { setLandMode(false); try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {} }
+    }
   });
+  window.addEventListener('orientationchange', function () {
+    // 只有全屏/横屏模式下才根据方向切换，普通浏览交给 CSS 自适应
+    var deg = Math.abs(window.orientation || 0);
+    if (fsMode || landMode) {
+      if (deg === 90) { if (!landMode) setLandMode(true); }
+      else if (landMode) { setLandMode(false); }
+      updateExitBtns();
+    }
+  });
+  // 画中画小窗/极小窗口：只显示画面，隐藏外框
+  function updateCompact() {
+    var w = window.innerWidth || 0, h = window.innerHeight || 0;
+    // 只在小窗/极小视口时启用紧凑模式；全屏/横屏/画中画不能用（否则退不出全屏）
+    var compact = !fsMode && !landMode && !document.fullscreenElement && w > 0 && h > 0 && (h < 380 || w < 330);
+    document.body.classList.toggle('compact', !!compact);
+  }
+  window.addEventListener('resize', updateCompact);
+  window.addEventListener('orientationchange', function () { setTimeout(updateCompact, 200); });
+  updateCompact();
+
+  // 画中画（把当前画面镜像到 canvas -> video，用系统 PiP 小窗播放）
+  var pipTimer = null;
+  function stopPip() {
+    if (pipTimer) { clearInterval(pipTimer); pipTimer = null; }
+  }
+  async function startPip() {
+    var video = $('pip-video');
+    if (document.pictureInPictureElement) {
+      try { await document.exitPictureInPicture(); } catch (e) {}
+      return;
+    }
+    if (!document.pictureInPictureEnabled || !video.requestPictureInPicture) {
+      toast('当前浏览器不支持画中画');
+      return;
+    }
+    var img = $('screen');
+    if (!blobUrl || !img || !img.naturalWidth) { toast('还没有画面，无法开启画中画'); return; }
+    var canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    var ctx = canvas.getContext('2d');
+    function draw() {
+      try { if (img.naturalWidth) ctx.drawImage(img, 0, 0, canvas.width, canvas.height); } catch (e) {}
+    }
+    draw();
+    var stream = canvas.captureStream(5);
+    video.srcObject = stream;
+    video.muted = true;
+    try { await video.play(); } catch (e) {}
+    try {
+      await video.requestPictureInPicture();
+      stopPip();
+      pipTimer = setInterval(function () {
+        if (!document.pictureInPictureElement) { stopPip(); updateCompact(); return; }
+        draw();
+      }, 250);
+      updateCompact();
+    } catch (e) {
+      toast('开启画中画失败：' + (e && e.message ? e.message : e));
+      stopPip();
+    }
+  }
+  $('btn-pip').onclick = startPip;
+  $('pip-video').addEventListener('leavepictureinpicture', function () { stopPip(); updateCompact(); });
+
   // 强制刷新（绕过缓存）
   function hardRefresh() {
     location.href = location.pathname + '?token=' + encodeURIComponent(token) + '&v=' + Date.now();
