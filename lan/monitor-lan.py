@@ -92,7 +92,7 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.3"
+APP_VERSION = "4.4"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -2990,10 +2990,10 @@ def _recordings_list():
 
 
 # ---------- 声音推流（电脑系统声音 -> 手机） ----------
-# 方案：Windows 上用 sounddevice 的 WASAPI loopback 抓系统输出（不是麦克风），
+# 方案：Windows 上用 soundcard 的 WASAPI loopback 抓系统输出（不是麦克风），
 # 100ms 一块 PCM（48kHz 双声道 16bit），base64 后走已有 WebSocket 文本通道
 # 发给手机，手机用 Web Audio API 排队播放。默认关闭，手机端手动打开才推。
-# 前置条件：Windows + sounddevice（已进 requirements）；声卡不支持 loopback、
+# 前置条件：Windows + soundcard（已进 requirements）；声卡不支持 loopback、
 # 没有默认播放设备、或不是 Windows 时，状态会报 unavailable 并给原因，
 # 不会崩溃，也不会偷偷改用麦克风。
 
@@ -3008,61 +3008,102 @@ def _loopback_status():
             "volume": int(_LOOPBACK["volume"])}
 
 
-def _loopback_capture():
-    """采集线程：WASAPI loopback 抓系统声音，100ms 一块放进队列。"""
+def _loopback_mic():
+    """返回默认扬声器对应的 WASAPI loopback 设备；找不到返回 None"""
+    import soundcard as sc
+    spk = None
     try:
-        import sounddevice as sd
-    except ImportError:
-        _LOOPBACK["reason"] = "未安装 sounddevice（pip install sounddevice）"
-        _LOOPBACK["status"] = "unavailable"
-        return
+        spk = sc.default_speaker()
+    except Exception:
+        spk = None
+    mic = None
+    if spk is not None:
+        try:
+            mic = sc.get_microphone(id=str(spk.name), include_loopback=True)
+        except Exception:
+            mic = None
+    if mic is None:
+        try:
+            for m in sc.all_microphones(include_loopback=True):
+                if getattr(m, "isloopback", False) and (spk is None or str(spk.name) in str(m.name)):
+                    mic = m
+                    break
+        except Exception:
+            mic = None
+    return mic
+
+
+def _loopback_capture():
+    """采集线程：用 soundcard 的 WASAPI loopback 抓系统输出，100ms 一块放进队列。
+    注意：sounddevice 的 WasapiSettings 没有 loopback 参数，不能用来抓系统声音。"""
     if sys.platform != "win32":
         _LOOPBACK["reason"] = "声音推流只支持 Windows（WASAPI loopback）"
         _LOOPBACK["status"] = "unavailable"
         return
     try:
-        # 默认输出设备开 loopback；个别声卡没有 loopback 时这里会直接报错，
-        # 状态报 unavailable，不崩溃。
-        stream = sd.InputStream(samplerate=48000, channels=2, dtype="int16",
-                                blocksize=4800,
-                                extra_settings=sd.WasapiSettings(loopback=True),
-                                callback=lambda indata, frames, time_info, status:
-                                _LOOPBACK["queue"].put_nowait(bytes(indata))
-                                if _LOOPBACK["queue"] is not None and
-                                not _LOOPBACK["queue"].full() else None)
+        import numpy as np
+        import soundcard  # noqa: F401
+    except Exception as e:
+        _LOOPBACK["reason"] = "缺少音频组件 soundcard（请更新到完整 exe）: %s" % e
+        _LOOPBACK["status"] = "unavailable"
+        return
+    try:
+        mic = _loopback_mic()
     except Exception as e:
         _LOOPBACK["reason"] = "声卡不支持 loopback：%s" % e
         _LOOPBACK["status"] = "unavailable"
         log.warning("声音推流打不开 loopback: %s", e)
         return
+    if mic is None:
+        _LOOPBACK["reason"] = "声卡不支持 loopback（找不到默认扬声器的回环设备）"
+        _LOOPBACK["status"] = "unavailable"
+        log.warning("声音推流不可用：%s", _LOOPBACK["reason"])
+        return
     try:
-        with stream:
+        with mic.recorder(samplerate=48000, channels=2) as rec:
             _LOOPBACK["status"] = "on"
-            while not _LOOPBACK["stop"].is_set():
-                time.sleep(0.05)
+            log.info("声音推流已启动：%s", getattr(mic, "name", "loopback"))
+            stop = _LOOPBACK["stop"]
+            while stop is not None and not stop.is_set():
+                data = rec.record(numframes=4800)      # 100ms
+                if data is None or len(data) == 0:
+                    continue
+                pcm = (np.clip(np.asarray(data, dtype=np.float32), -1.0, 1.0) * 32767.0)
+                raw = pcm.astype("<i2").tobytes()
+                q = _LOOPBACK.get("queue")
+                if q is not None:
+                    try:
+                        q.put_nowait(raw)
+                    except _queue.Full:
+                        pass
     except Exception as e:
-        _LOOPBACK["reason"] = "声音推流中断: %s" % e
+        _LOOPBACK["reason"] = "声音推流中断或声卡不支持 loopback：%s" % e
         _LOOPBACK["status"] = "unavailable"
         log.warning("声音推流中断: %s", e)
     finally:
-        _LOOPBACK["status"] = "off"
+        if _LOOPBACK.get("status") != "unavailable":
+            _LOOPBACK["status"] = "off"
 
 
 async def _loopback_sender(link):
     """发送协程：队列里取 PCM 块，base64 后发给手机（100ms 一块）。
-    采集线程 1.5 秒内若报 unavailable（声卡不支持等），再补发一次状态，
-    手机端才不会一直显示“正在推”却没声音。"""
-    await asyncio.sleep(1.5)
-    if _LOOPBACK["status"] == "unavailable":
-        try:
-            await link_send(link, _loopback_status())
-        except Exception:
-            return
+    状态有变化（starting/on/unavailable）就补发一次，手机端不会一直显示"正在推"却没声音。"""
+    last_status = None
     while _LOOPBACK["on"]:
+        status = _LOOPBACK["status"]
+        if status != last_status:
+            last_status = status
+            try:
+                await link_send(link, _loopback_status())
+            except Exception:
+                return
+        q = _LOOPBACK.get("queue")
         try:
-            chunk = _LOOPBACK["queue"].get_nowait()
+            chunk = q.get_nowait() if q is not None else None
         except Exception:
-            await asyncio.sleep(0.05)
+            chunk = None
+        if chunk is None:
+            await asyncio.sleep(0.03)
             continue
         try:
             await link_send(link, {"type": "audio_chunk", "sr": 48000, "ch": 2,

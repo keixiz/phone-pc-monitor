@@ -17,10 +17,6 @@ numpy==2.5.5
 cryptography==51.0.1
 
 # 声音推流（电脑系统声音 -> 手机，WASAPI loopback，仅 Windows）
-# 前置条件：Windows + 声卡支持 loopback（大多数 Realtek/主板集成声卡都支持，
-# 个别 USB 声卡/虚拟声卡可能没有）；sounddevice 的 Windows 轮子自带 PortAudio，
-# 不用另外装。声卡不支持时，手机端会显示原因，程序不会崩溃，也不会改用麦克风。
-# 版本说明：sounddevice==0.5.1 是按 2026-12-09 前的已知发布线写的，
-# 在 Windows 工作机上请先 pip install -r lan/requirements.txt 再跑一次
-# pip freeze 核对，确认 import sounddevice 能通过再提交。
-sounddevice==0.5.1
+# 用 soundcard 的 WASAPI loopback 抓系统输出（sounddevice 的 WasapiSettings 没有
+# loopback 参数，不能用）。声卡不支持时手机端会显示原因，不会崩溃、不会改用麦克风。
+soundcard==0.4.6

@@ -268,6 +268,13 @@ python monitor-agent.py
 
 ## 更新记录
 
+**v4.4（2026-12）**
+- 修复电脑声音推流不可用：`WasapiSettings.__init__() got an unexpected keyword argument 'loopback'` —— sounddevice 的 WasapiSettings 没有 loopback 参数；改用 `soundcard` 的 WASAPI loopback 抓系统输出，打包依赖同步换成 `soundcard`（`--collect-all soundcard`）
+- 声音推流状态实时回传（starting/on/unavailable），声卡不支持时手机端显示明确原因
+- 全屏重写：全屏时隐藏顶栏/状态条/标签栏/拇指栏/画质栏，画面铺满整个屏幕并完整显示；右下角「退出全屏」一键退出
+- 横屏 = 全屏 + 锁定横屏；小窗/画中画极小视口自动隐藏外框只留画面
+- 顶栏新增「画中画」按钮：把当前画面镜像到系统 PiP 小窗播放
+
 **v3.0 · 局域网一体版（2026-11）**
 - 新增 `lan/`：服务器与受控端合一，单个 `monitor-lan.py` 即可运行，单文件 exe 可打包
 - 手机连电脑热点 / 同一局域网直接访问，不依赖公网；页面与依赖全部本地，断网可用
