@@ -20,3 +20,6 @@ cryptography==51.0.1
 # 用 soundcard 的 WASAPI loopback 抓系统输出（sounddevice 的 WasapiSettings 没有
 # loopback 参数，不能用）。声卡不支持时手机端会显示原因，不会崩溃、不会改用麦克风。
 soundcard==0.4.6
+
+# 连接二维码（手机扫码直连，含 token）
+qrcode==8.3.1

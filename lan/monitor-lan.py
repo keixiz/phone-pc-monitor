@@ -27,6 +27,7 @@ import base64
 import concurrent.futures
 import io
 import datetime
+import gzip
 import hashlib
 import ipaddress
 import json
@@ -92,7 +93,7 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.4"
+APP_VERSION = "4.5"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -137,6 +138,7 @@ DEFAULT_CONFIG = {
     "source": "screen",       # 启动时采集源：screen / camera
     "fps": 3,
     "camera_index": 0,
+    "monitor_index": 1,        # 屏幕采集用哪块显示器（mss 编号：0=全部合并，1=主显示器，2+ 其他）
     "jpeg_quality": 70,
     "motion_threshold": 8.0,
     "proof_retention_days": 7,   # 存证/音频/更新文件保留天数（0=不自动清理）
@@ -196,6 +198,7 @@ def _validate_config(cfg, user_keys=()):
         "fps": (1, 10),
         "jpeg_quality": (10, 95),
         "camera_index": (-1, 9),
+        "monitor_index": (0, 9),
         "proof_retention_days": (0, 365),
         "record_max_minutes": (0, 600),
         "audio_loopback_volume": (0, 100),
@@ -360,9 +363,9 @@ async def run_capture(func, *args):
 # ---------- 推流自适应（画质/帧率档位 + 按延迟升降） ----------
 # 默认档位就是 config.json 的默认值（fps 3、画质 70），不改配置、不落盘。
 STREAM_MODES = {
-    "smooth": {"fps": 5, "quality": 60},     # 流畅：帧率高，画质稍降
-    "balanced": {"fps": 3, "quality": 70},   # 均衡：默认
-    "saver": {"fps": 1, "quality": 50},      # 省流：帧率低、画质低
+    "smooth": {"fps": 5, "quality": 60, "max_dim": 1280},     # 流畅：帧率高，画质稍降
+    "balanced": {"fps": 3, "quality": 70, "max_dim": 1600},   # 均衡：默认
+    "saver": {"fps": 1, "quality": 50, "max_dim": 960},       # 省流：帧率低、画质低、降分辨率
 }
 # 自适应降级阶梯（相对当前档位）：每级 fps -1、画质 -15，最多降 2 级。
 _ADAPT_DOWN_FPS = (0, 1, 2)
@@ -376,6 +379,7 @@ def _apply_adaptive_level(state):
     quality = max(30, int(state.get("base_quality", CFG.get("jpeg_quality", 70))) - _ADAPT_DOWN_QUALITY[level])
     state["stream_fps"] = fps
     CFG["jpeg_quality"] = quality
+    CFG["stream_max_dim"] = int(state.get("max_dim", STREAM_MODES["balanced"]["max_dim"]))
     return fps, quality
 
 
@@ -391,6 +395,7 @@ def apply_stream_mode(state, mode):
     else:
         state["base_fps"] = STREAM_MODES[mode]["fps"]
         state["base_quality"] = STREAM_MODES[mode]["quality"]
+    state["max_dim"] = STREAM_MODES[mode]["max_dim"]
     state["adaptive_level"] = 0
     state["adaptive_bad"] = 0
     state["adaptive_good"] = 0
@@ -440,6 +445,7 @@ def new_stream_state():
         "adaptive_bad": 0,
         "adaptive_good": 0,
         "stream_fps": int(CFG.get("fps", 3)),
+        "max_dim": STREAM_MODES["balanced"]["max_dim"],
     }
 
 
@@ -545,6 +551,8 @@ class Hub:
         self.agent_stream = {}    # name -> 当前观看该设备的 viewer 数（节能统计）
         self.last_frame_ts = {}   # name -> 最近一次收到画面的时间（卡死看门狗）
         self.audio_state = {}     # name -> 最近一次音频播放状态
+        self.viewer_out = {}      # ws -> ViewerOut 独立发送队列（慢连接不拖别人）
+        self.frame_stats = {}     # name -> 最近帧时间/大小（健康统计）
 
 
 hub = Hub()
@@ -617,6 +625,12 @@ def viewer_targets(agent_name):
 def drop_viewer(v):
     hub.viewers.discard(v)
     hub.viewer_choice.pop(v, None)
+    out = hub.viewer_out.pop(v, None)
+    if out is not None:
+        try:
+            out.close()
+        except Exception:
+            pass
 
 
 # 手机页面卡住/断网时 send 可能一直挂着，把整条推流堵死（表现为画面定格、刷新也没用）。
@@ -657,6 +671,110 @@ async def try_send_bytes(ws, data, timeout=SEND_TIMEOUT):
         return False
 
 
+class ViewerOut:
+    """每个观看端独立发送队列：
+    - 控制/状态消息进队列按序发；
+    - 画面只保留最新一帧（旧帧直接丢弃），慢连接不会拖住推流和其他观看者；
+    - 发送给某个 viewer 的所有数据都串行经过这里，避免帧头/帧体与其他消息交错。
+    """
+
+    def __init__(self, ws):
+        self.ws = ws
+        self.queue = asyncio.Queue(maxsize=256)
+        self.latest_frame = None
+        self.wake = asyncio.Event()
+        self.closed = False
+        self.task = asyncio.create_task(self._run())
+
+    def enqueue_json(self, obj):
+        if self.closed:
+            return False
+        try:
+            self.queue.put_nowait(obj)
+        except asyncio.QueueFull:
+            return False
+        self.wake.set()
+        return True
+
+    def enqueue_frame(self, header, data):
+        if self.closed:
+            return False
+        self.latest_frame = (header, data)
+        self.wake.set()
+        return True
+
+    async def _run(self):
+        try:
+            while not self.closed:
+                self.wake.clear()
+                sent_any = False
+                # 优先发控制/状态消息（延迟/指令回执不被画面饿死）
+                while True:
+                    try:
+                        obj = self.queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        break
+                    if obj is None:
+                        return
+                    if not await try_send_json(self.ws, obj):
+                        return
+                    sent_any = True
+                frame = self.latest_frame
+                if frame is not None:
+                    self.latest_frame = None
+                    header, data = frame
+                    if not await try_send_json(self.ws, header):
+                        return
+                    if not await try_send_bytes(self.ws, data):
+                        return
+                    continue
+                if sent_any and not self.wake.is_set():
+                    continue
+                if not self.wake.is_set():
+                    try:
+                        await asyncio.wait_for(self.wake.wait(), timeout=0.5)
+                    except asyncio.TimeoutError:
+                        pass
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
+            log.warning("观看端发送任务异常: %s", e)
+        finally:
+            self.closed = True
+
+    def close(self):
+        self.closed = True
+        try:
+            self.queue.put_nowait(None)
+        except Exception:
+            pass
+        self.wake.set()
+        t = getattr(self, "task", None)
+        try:
+            if t is not None and not t.done() and t is not asyncio.current_task():
+                t.cancel()
+        except Exception:
+            pass
+
+
+async def send_viewer_json(ws, obj):
+    out = hub.viewer_out.get(ws)
+    if out is not None:
+        out.enqueue_json(obj)
+        return True
+    return await try_send_json(ws, obj)
+
+
+async def send_viewer_frame(ws, header, data):
+    out = hub.viewer_out.get(ws)
+    if out is not None:
+        out.enqueue_frame(header, data)
+        return True
+    if await try_send_json(ws, header):
+        return await try_send_bytes(ws, data)
+    return False
+
+
 async def recompute_streams():
     """节能：统计每个设备的观看人数，0↔非0 翻转时通知 agent 暂停/恢复推流"""
     for name in list(hub.agents):
@@ -678,7 +796,7 @@ async def broadcast_devices():
     """把当前在线设备列表发给所有 viewer"""
     devs = device_list()
     for v in list(hub.viewers):
-        await try_send_json(v, {"type": "devices", "list": devs})
+        await send_viewer_json(v, {"type": "devices", "list": devs})
 
 
 async def agent_loop(link):
@@ -717,26 +835,17 @@ async def agent_loop(link):
                     if name not in hub.agents:
                         continue
                     hub.agents[name]["source"] = data.get("source", "screen")
-                    dropped = False
-                    for v in viewer_targets(name):
-                        if not await try_send_json(
-                                v, {"type": "frame", "source": data.get("source"), "agent": name}):
-                            dropped = True
-                    if dropped:
-                        await recompute_streams()
+                    hub.agents[name]["pending_frame"] = data
                 elif name is not None and t in (
                         "stats", "motion", "dir_list", "file_data", "chat",
                         "process_list", "toast", "audio_state", "camera_probe",
                         "input_lock_state", "recording_state",
-                        "audio_loopback_state", "audio_chunk", "quick_result"):
+                        "audio_loopback_state", "audio_chunk", "quick_result",
+                        "monitors", "clipboard"):
                     if t == "audio_state":
                         hub.audio_state[name] = data
-                    dropped = False
                     for v in viewer_targets(name):
-                        if not await try_send_json(v, data):
-                            dropped = True
-                    if dropped:
-                        await recompute_streams()
+                        await send_viewer_json(v, data)
                     if t == "toast":
                         log.info("%s: %s", name, data.get("text", ""))
                 elif t == "proof" and name is not None:
@@ -768,12 +877,15 @@ async def agent_loop(link):
                 source = hub.agents[name]["source"]
                 hub.frames[name][source] = payload
                 hub.last_frame_ts[name] = time.time()
-                dropped = False
+                st = hub.frame_stats.setdefault(name, {"ts": [], "bytes": 0})
+                st["ts"].append(time.time())
+                if len(st["ts"]) > 40:
+                    del st["ts"][:-40]
+                st["bytes"] = len(payload)
+                header = hub.agents[name].pop("pending_frame", None) or {
+                    "type": "frame", "source": source, "agent": name}
                 for v in viewer_targets(name):
-                    if not await try_send_bytes(v, payload):
-                        dropped = True
-                if dropped:
-                    await recompute_streams()
+                    await send_viewer_frame(v, header, payload)
     finally:
         if name is not None:
             entry = hub.agents.get(name)
@@ -784,6 +896,7 @@ async def agent_loop(link):
                 hub.frames.pop(name, None)
                 hub.last_frame_ts.pop(name, None)
                 hub.audio_state.pop(name, None)
+                hub.frame_stats.pop(name, None)
                 # 选中这台设备的 viewer 改回跟随默认
                 for v, c in list(hub.viewer_choice.items()):
                     if c == name:
@@ -804,19 +917,18 @@ async def send_cached_frame(ws):
         source = hub.agents[target].get("source", "screen")
         data = hub.frames.get(target, {}).get(source)
         if data:
-            if not await try_send_json(ws, {"type": "frame", "source": source, "agent": target}):
-                return
-            await try_send_bytes(ws, data)
+            await send_viewer_frame(ws, {"type": "frame", "source": source, "agent": target}, data)
         audio = hub.audio_state.get(target)
         if audio:
-            await try_send_json(ws, audio)
+            await send_viewer_json(ws, audio)
 
 
 async def viewer_session(request, ws):
     """处理手机端连接：选择设备、接收画面、转发控制指令、触发通知"""
     hub.viewers.add(ws)
+    hub.viewer_out[ws] = ViewerOut(ws)
     try:
-        await try_send_json(ws, {"type": "devices", "list": device_list()})
+        await send_viewer_json(ws, {"type": "devices", "list": device_list()})
         await send_cached_frame(ws)
         await recompute_streams()
         async for msg in ws:
@@ -830,13 +942,13 @@ async def viewer_session(request, ws):
                     target = data.get("name")
                     if target in hub.agents:
                         hub.viewer_choice[ws] = target
-                        await try_send_json(ws, {"type": "selected", "name": target})
+                        await send_viewer_json(ws, {"type": "selected", "name": target})
                         await send_cached_frame(ws)
                         await recompute_streams()
                     else:
-                        await try_send_json(ws, {"type": "toast", "text": f"设备 {target} 不在线"})
+                        await send_viewer_json(ws, {"type": "toast", "text": f"设备 {target} 不在线"})
                 elif t == "ping":
-                    await try_send_json(ws, {"type": "pong", "ts": data.get("ts")})
+                    await send_viewer_json(ws, {"type": "pong", "ts": data.get("ts")})
                 elif t == "resync":
                     # 手机端发现画面停住时自动请求：恢复推流 + 补发最新帧
                     await recompute_streams()
@@ -874,7 +986,7 @@ async def viewer_session(request, ws):
                             pass
                 elif t == "notify":
                     result = await push_notify(data.get("text", "手机端手动测试通知"))
-                    await try_send_json(ws, {"type": "toast", "text": result})
+                    await send_viewer_json(ws, {"type": "toast", "text": result})
                 elif t in ("overlay", "exec", "open_path", "clipboard", "blackout",
                            "mouse", "list_dir", "download", "chat", "wallpaper",
                            "snapshot", "key", "brightness", "process_list",
@@ -886,19 +998,29 @@ async def viewer_session(request, ws):
                            "record_status", "audio_loopback_start",
                            "audio_loopback_stop", "audio_loopback_volume",
                            "audio_loopback_status", "quick",
-                           "input_lock_query"):
+                           "input_lock_query", "get_monitors", "set_monitor",
+                           "get_clipboard"):
                     choice = hub.viewer_choice.get(ws)
                     if choice not in hub.agents and hub.agents:
                         choice = list(hub.agents)[0]
                     if choice in hub.agents:
                         await hub.agents[choice]["link"].server_send_json(data)
                     else:
-                        await try_send_json(ws, {"type": "toast", "text": "没有在线电脑"})
+                        await send_viewer_json(ws, {"type": "toast", "text": "没有在线电脑"})
             elif msg.type == WSMsgType.ERROR:
                 break
     finally:
         drop_viewer(ws)
         await recompute_streams()
+
+
+def _set_tcp_nodelay(request):
+    try:
+        sock = request.transport.get_extra_info("socket")
+        if sock is not None:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except Exception:
+        pass
 
 
 async def ws_handler(request):
@@ -914,11 +1036,15 @@ async def ws_handler(request):
         return web.Response(status=401, text="unauthorized")
     ws = web.WebSocketResponse(heartbeat=30, max_msg_size=64 * 1024 * 1024)
     await ws.prepare(request)
+    _set_tcp_nodelay(request)
     if role == "agent":
         await agent_loop(NetLink(ws))
     else:
         await viewer_session(request, ws)
     return ws
+
+
+_INDEX_CACHE = {"key": None, "raw": b"", "gz": b""}
 
 
 async def index(request):
@@ -928,20 +1054,70 @@ async def index(request):
         page = os.path.join(STATIC_DIR, "index.html")
     if not os.path.exists(page):
         return web.Response(status=500, text="static/index.html 缺失，请重新安装/打包")
-    return web.FileResponse(page, headers={"Cache-Control": "no-store, must-revalidate",
-                                          "Pragma": "no-cache", "Expires": "0"})
+    try:
+        st = os.stat(page)
+        key = (page, st.st_mtime_ns, st.st_size)
+        if _INDEX_CACHE["key"] != key:
+            raw = open(page, "rb").read()
+            _INDEX_CACHE.update(key=key, raw=raw, gz=gzip.compress(raw, 6))
+        base_headers = {"Cache-Control": "no-store, must-revalidate",
+                        "Pragma": "no-cache", "Expires": "0"}
+        if "gzip" in (request.headers.get("Accept-Encoding") or ""):
+            return web.Response(body=_INDEX_CACHE["gz"], content_type="text/html",
+                                charset="utf-8",
+                                headers=dict(base_headers, **{"Content-Encoding": "gzip",
+                                                              "Vary": "Accept-Encoding"}))
+        return web.Response(body=_INDEX_CACHE["raw"], content_type="text/html",
+                            charset="utf-8", headers=base_headers)
+    except Exception as e:
+        log.error("读取首页失败: %s", e)
+        return web.Response(status=500, text="读取页面失败")
+
+
+def _request_origin(request):
+    scheme = "https" if (request.scheme == "https" or HTTPS_ENABLED) else "http"
+    return "%s://%s" % (scheme, request.host)
+
+
+async def qr_png(request):
+    """返回带 token 的连接地址二维码 PNG"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    url = str(request.query.get("url") or "").strip()
+    if not url:
+        url = _request_origin(request) + "/?token=" + quote(str(CONFIG["token"]))
+    if len(url) > 1024:
+        return web.Response(status=400, text="url too long")
+    try:
+        import qrcode
+        img = qrcode.make(url)
+        buf = io.BytesIO()
+        img.save(buf, "PNG")
+        return web.Response(body=buf.getvalue(), content_type="image/png",
+                            headers={"Cache-Control": "no-store"})
+    except Exception as e:
+        log.error("生成二维码失败: %s", e)
+        return web.Response(status=500, text="qrcode failed")
 
 
 async def health(request):
     remote = request.remote or ""
     if remote not in ("127.0.0.1", "::1") and not check_token(request):
         return web.Response(status=401, text="unauthorized")
+    now = time.time()
+    fps_info = {}
+    for n, st in hub.frame_stats.items():
+        ts = [x for x in st.get("ts", []) if now - x <= 2.0]
+        fps = len(ts) / 2.0
+        fps_info[n] = {"fps": round(fps, 1),
+                       "kbps": round(st.get("bytes", 0) * fps / 1024.0, 1)}
     return web.json_response({
         "ok": True,
         "agents": len(hub.agents),
         "viewers": len(hub.viewers),
         "devices": list(hub.agents),
         "port": CONFIG["port"],
+        "fps": fps_info,
     })
 
 
@@ -1008,9 +1184,19 @@ def make_screen_grabber():
             if holder["sct"] is None:
                 holder["sct"] = mss.MSS() if hasattr(mss, "MSS") else mss.mss()
             sct = holder["sct"]
-            shot = sct.grab(sct.monitors[1])
+            mons = sct.monitors
+            idx = int(CFG.get("monitor_index", 1) or 0)
+            if idx < 0 or idx >= len(mons):
+                idx = 1 if len(mons) > 1 else 0
+            shot = sct.grab(mons[idx])
             from PIL import Image
             img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+            limit = int(CFG.get("stream_max_dim", 0) or 0)
+            if limit and max(img.size) > limit:
+                ratio = limit / float(max(img.size))
+                resample = getattr(Image, "Resampling", Image).BILINEAR
+                img = img.resize((max(1, int(img.width * ratio)),
+                                  max(1, int(img.height * ratio))), resample)
             buf = io.BytesIO()
             img.save(buf, "JPEG", quality=CFG["jpeg_quality"])
             return buf.getvalue()
@@ -1018,6 +1204,29 @@ def make_screen_grabber():
             log.error("截屏失败: %s", e)
             return None
     return grab
+
+
+def list_monitors():
+    """列出可采集的显示器（mss 编号，0=全部合并）"""
+    try:
+        import mss
+        sct = mss.MSS() if hasattr(mss, "MSS") else mss.mss()
+        try:
+            out = []
+            for i, m in enumerate(sct.monitors):
+                out.append({"index": i, "width": int(m.get("width", 0)),
+                            "height": int(m.get("height", 0)),
+                            "left": int(m.get("left", 0)), "top": int(m.get("top", 0)),
+                            "primary": i == 1})
+            return out
+        finally:
+            try:
+                sct.close()
+            except Exception:
+                pass
+    except Exception as e:
+        log.warning("读取显示器列表失败: %s", e)
+        return []
 
 
 class Camera:
@@ -1949,6 +2158,35 @@ def open_path(target):
         log.error("打开 %s 失败: %s", target, e)
 
 
+def read_clipboard():
+    """读取电脑剪贴板文本（供手机端「读取电脑剪贴板」）"""
+    try:
+        if sys.platform == "win32":
+            r = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw"],
+                capture_output=True, timeout=6)
+            if r.returncode == 0:
+                return r.stdout.decode("utf-8", "replace")
+        box = {}
+        ev = threading.Event()
+
+        def work():
+            try:
+                box["text"] = _tk_root.clipboard_get()
+            except Exception as e:
+                box["err"] = str(e)
+            finally:
+                ev.set()
+
+        _post(work)
+        if ev.wait(2.0):
+            return box.get("text", "")
+    except Exception as e:
+        log.warning("读取剪贴板失败: %s", e)
+    return ""
+
+
 def set_clipboard(text):
     def work():
         try:
@@ -2435,6 +2673,26 @@ async def dispatch(link, state, screen_grab, cam, data):
     elif t == "stream_feedback":
         # 手机端回传的往返延迟：自适应升降 fps/画质
         apply_stream_feedback(state, data.get("rtt"))
+    elif t == "get_monitors":
+        mons = await run_blocking(list_monitors)
+        await link_send(link, {"type": "monitors", "list": mons,
+                               "current": int(CFG.get("monitor_index", 1) or 0)})
+    elif t == "set_monitor":
+        try:
+            idx = int(data.get("index", 1))
+        except Exception:
+            idx = -1
+        mons = await run_blocking(list_monitors)
+        if any(m.get("index") == idx for m in mons):
+            CFG["monitor_index"] = idx
+            state["restart_at"] = time.time() + 0.001
+            await link_send(link, {"type": "monitors", "list": mons, "current": idx})
+            await link_send(link, {"type": "toast", "text": "已切换显示器 %d" % idx})
+        else:
+            await link_send(link, {"type": "toast", "text": "显示器 %s 不存在" % idx})
+    elif t == "get_clipboard":
+        text = await run_blocking(read_clipboard)
+        await link_send(link, {"type": "clipboard", "text": text})
     elif t == "record_start":
         # 屏幕录制：只录屏幕源；切到摄像头时先提示，不启动。
         if state.get("source") != "screen":
@@ -4762,6 +5020,7 @@ async def main():
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/health", health)
+    app.router.add_get("/qr.png", qr_png)
     app.router.add_get("/proof_list", proof_list)
     app.router.add_get("/proof_file", proof_file)
     app.router.add_post("/proof_cleanup", proof_cleanup)

@@ -29,5 +29,6 @@
     "server": "https://ntfy.sh",
     "sendkey": ""
   },
-  "upload_dir": ""
+  "upload_dir": "",
+  "monitor_index": 1
 }

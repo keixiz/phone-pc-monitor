@@ -268,6 +268,14 @@ python monitor-agent.py
 
 ## 更新记录
 
+**v4.5（2026-12）**
+- 性能与网络：观看端改为**每人独立发送队列**（控制消息优先、画面只保留最新帧），慢连接不再拖住推流和其他人
+- 采集：支持**多显示器切换**（`monitor_index`，手机端「显示器」下拉）；流畅/均衡/省流按档位限制长边（1280/1600/960），省流档明显降带宽
+- 传输：首页响应 **gzip**（约 116KB → 34KB）；WebSocket 启用 **TCP_NODELAY**；手机端重连改**指数退避**（3s→30s），页面后台暂停重连、回前台立即恢复
+- 新增：电脑剪贴板**读取**（系统 → 打开与剪贴板 →「读取电脑剪贴板」+ 复制到手机，支持 HTTPS 剪贴板 API 与降级）
+- 新增：系统页「**连接与二维码**」卡片（显示连接链接 + 二维码 PNG，可复制链接/刷新；另一台手机扫码直连）
+- `/health` 增加每个设备的实时 fps / 码率统计
+
 **v4.4（2026-12）**
 - 修复电脑声音推流不可用：`WasapiSettings.__init__() got an unexpected keyword argument 'loopback'` —— sounddevice 的 WasapiSettings 没有 loopback 参数；改用 `soundcard` 的 WASAPI loopback 抓系统输出，打包依赖同步换成 `soundcard`（`--collect-all soundcard`）
 - 声音推流状态实时回传（starting/on/unavailable），声卡不支持时手机端显示明确原因

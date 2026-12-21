@@ -189,6 +189,16 @@
   .upd-notes { background: rgba(4,8,15,.55); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 10px 0;
     font-size: 12.5px; line-height: 1.7; color: var(--txt); white-space: pre-wrap; word-break: break-word; }
   .upd-notes-title { font-size: 11px; font-weight: 700; color: var(--mut); letter-spacing: .14em; margin-bottom: 6px; }
+  select { width: 100%; padding: 10px 12px; border-radius: 11px; border: 1px solid var(--line);
+    background: rgba(4,8,15,.6); color: var(--txt); font-size: 13px; font-family: inherit; }
+  .monitor-row { display: flex; align-items: center; gap: 8px; margin: 8px 0 10px; }
+  .monitor-row label { font-size: 11px; color: var(--mut); letter-spacing: .1em; white-space: nowrap; }
+  .monitor-row select { flex: 1; min-width: 0; padding: 8px 10px; font-size: 12px; }
+  .monitor-row .base { min-height: 34px; padding: 5px 10px; font-size: 11px; }
+  .qr-box { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  #qr-img { width: 132px; height: 132px; border-radius: 12px; background: #fff; padding: 6px; flex-shrink: 0; }
+  .qr-side { flex: 1; min-width: 170px; }
+  #conn-url { font-size: 11.5px; }
   input[type=text], input[type=password] { width: 100%; padding: 11px 13px; border-radius: 11px; border: 1px solid var(--line);
     background: rgba(4,8,15,.6); color: var(--txt); font-size: 13px; font-family: var(--sans); }
   input[type=text]:focus, input[type=password]:focus { outline: none; border-color: rgba(201,168,106,.5); }
@@ -325,6 +335,11 @@
     <section id="view-screen" class="view active">
   <div class="view-head"><h2>实时画面</h2><p>看电脑屏幕，点画面直接操作电脑</p></div>
   <div id="devices"><div class="chip empty">等待设备…</div></div>
+  <div class="monitor-row">
+    <label for="monitor-select">显示器</label>
+    <select id="monitor-select"><option value="">--</option></select>
+    <button id="monitor-refresh" class="base">刷新</button>
+  </div>
 
     <!-- ===== 画面 ===== -->
 <div id="stage">
@@ -502,7 +517,22 @@
       <button data-scroll="sec-rec">录制</button>
       <button data-scroll="sec-proof">存证</button>
       <button data-scroll="sec-wallpaper">壁纸</button>
+      <button data-scroll="sec-conn">连接</button>
       <button data-scroll="sec-chat">聊天</button>
+    </div>
+    <div class="section" id="sec-conn">
+      <div class="section-title">连接与二维码</div>
+      <div class="section-sub">另一台手机扫码直接进入本控制台（二维码含访问令牌，勿外传）</div>
+      <div class="qr-box">
+        <img id="qr-img" alt="连接二维码">
+        <div class="qr-side">
+          <input type="text" id="conn-url" readonly>
+          <div class="row" style="margin-top:8px">
+            <button id="conn-copy" class="base primary">复制连接链接</button>
+            <button id="conn-refresh" class="base">刷新二维码</button>
+          </div>
+        </div>
+      </div>
     </div>
 <div class="section" id="sec-power">
       <div class="section-title">电源与画面</div>
@@ -533,6 +563,11 @@
       <div class="row"><button id="act-open" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>打开</button></div>
       <input type="text" id="clip-text" placeholder="复制文字到电脑剪贴板" />
       <div class="row"><button id="act-clip" class="base primary"><svg class="ic" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>发送到剪贴板</button></div>
+      <div class="row">
+        <button id="clip-read" class="base">读取电脑剪贴板</button>
+        <button id="clip-copy" class="base">复制到手机</button>
+      </div>
+      <input type="text" id="clip-result" placeholder="电脑剪贴板内容会显示在这里" readonly>
     </div>
 <div class="section" id="sec-files">
       <div class="section-title">文件</div>
@@ -755,6 +790,7 @@
   })();
   var loggedOut = false;
   var connFails = 0;
+  var connBackoff = 3000;
   var blobUrl = null, selected = null, fpsWindow = [], toastTimer = null, lastHeader = null;
   var selBg = '#ff3b30', selFg = '#ffffff';
   var lastFrameAt = 0, lastResyncAt = 0, pageOpenedAt = Date.now();
@@ -787,7 +823,7 @@
       var os = {windows:'Win', darwin:'Mac', linux:'Linux'}[d.os] || d.os;
       c.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/></svg><span></span>';
       c.lastChild.textContent = d.name + ' · ' + os;
-      c.onclick = function () { selected = d.name; send({type:'select', name: selected}); renderDevices(list); };
+      c.onclick = function () { selected = d.name; send({type:'select', name: selected}); renderDevices(list); send({type:'get_monitors'}); };
       devBar.appendChild(c);
     });
   }
@@ -802,8 +838,10 @@
     ws.binaryType = 'arraybuffer';
     ws.onopen = function () {
       connFails = 0;
+      connBackoff = 3000;
       setStatus('已连接', 'on');
       $('token-box').classList.add('hidden');   // 连上就收起登录框（自动重连成功后也能回到画面）
+      send({type: 'get_monitors'});
     };
     ws.onclose = function () {
       setStatus('断开重连…', 'err');
@@ -813,7 +851,10 @@
         $('token-box').classList.remove('hidden');
         toast('连接失败：检查电脑端是否运行、手机是否连同一热点');
       }
-      setTimeout(connect, 3000);
+      if (document.hidden) return;   // 页面在后台先不重连，回到前台时再连
+      var delay = connBackoff;
+      connBackoff = Math.min(30000, Math.round(connBackoff * 1.7));
+      setTimeout(connect, delay);
     };
     ws.onerror = function () { try { ws.close(); } catch(e){} };
     ws.onmessage = function (ev) {
@@ -821,6 +862,11 @@
         var m;
         try { m = JSON.parse(ev.data); } catch (e) { return; }
         if (m.type === 'devices') renderDevices(m.list);
+        else if (m.type === 'monitors') renderMonitors(m.list, m.current);
+        else if (m.type === 'clipboard') {
+          $('clip-result').value = m.text || '';
+          toast(m.text ? '已读取电脑剪贴板' : '电脑剪贴板为空');
+        }
         else if (m.type === 'toast') toast(m.text);
         else if (m.type === 'frame') { lastHeader = {source: m.source, agent: m.agent}; }
         else if (m.type === 'stats') {
@@ -928,6 +974,64 @@
   $('qm-saver').onclick = function () { setStreamMode('saver', '省流'); };
   (function () { var b = $('qm-balanced'); if (b) b.classList.add('primary'); })();
   $('btn-cam').onclick = function () { send({type:'set_source', source:'camera'}); };
+
+  // ---------- 显示器选择 ----------
+  function renderMonitors(list, current) {
+    var sel = $('monitor-select');
+    if (!sel) return;
+    var arr = (list || []).filter(function (m) { return !(m.index === 0 && (list || []).length > 1); });
+    if (!arr.length) { sel.innerHTML = '<option value="">默认</option>'; return; }
+    sel.innerHTML = '';
+    arr.forEach(function (m) {
+      var o = document.createElement('option');
+      o.value = m.index;
+      o.textContent = (m.index === 1 ? '主显示器' : '显示器 ' + m.index) + ' · ' + m.width + '×' + m.height;
+      sel.appendChild(o);
+    });
+    if (current != null) sel.value = String(current);
+  }
+  $('monitor-select').onchange = function () {
+    if (this.value === '') return;
+    send({type: 'set_monitor', index: parseInt(this.value, 10)});
+  };
+  $('monitor-refresh').onclick = function () { send({type: 'get_monitors'}); toast('正在刷新显示器列表…'); };
+
+  // ---------- 剪贴板读取（电脑 → 手机） ----------
+  $('clip-read').onclick = function () { send({type: 'get_clipboard'}); toast('正在读取电脑剪贴板…'); };
+  $('clip-copy').onclick = function () {
+    var t = $('clip-result').value;
+    if (!t) { toast('没有可复制的内容'); return; }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(t).then(function () { toast('已复制到手机剪贴板'); },
+        function () { $('clip-result').select(); toast('复制失败，请长按手动复制'); });
+    } else {
+      $('clip-result').select();
+      try { document.execCommand('copy'); toast('已复制到手机剪贴板'); }
+      catch (e) { toast('复制失败，请长按手动复制'); }
+    }
+  };
+
+  // ---------- 连接二维码 ----------
+  function loadConnCard() {
+    if (!token) return;
+    var url = location.origin + '/?token=' + encodeURIComponent(token);
+    var el = $('conn-url');
+    if (el) el.value = url;
+    var img = $('qr-img');
+    if (img) img.src = '/qr.png?token=' + encodeURIComponent(token) + '&t=' + Date.now();
+  }
+  $('conn-refresh').onclick = function () { loadConnCard(); toast('二维码已刷新'); };
+  $('conn-copy').onclick = function () {
+    var url = $('conn-url').value;
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(url).then(function () { toast('连接链接已复制'); },
+        function () { $('conn-url').select(); toast('复制失败，请手动复制'); });
+    } else {
+      $('conn-url').select();
+      try { document.execCommand('copy'); toast('连接链接已复制'); }
+      catch (e) { toast('复制失败，请手动复制'); }
+    }
+  };
   // btn-full 在全屏模块里绑定（见下方 全屏/横屏/画中画）
   function closeMore() {}   // 兼容旧动作里的关闭调用
 
@@ -945,6 +1049,7 @@
     }
     if (id === 'view-system') {
       send({type: 'input_lock_query'});
+      loadConnCard();
       if (!uploadDirsLoaded) loadUploadDirs();
     }
     if (id === 'view-update') loadVersion();
@@ -2211,6 +2316,12 @@
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping', ts: Date.now() }));
   }, 5000);
 
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && !loggedOut && token && (!ws || ws.readyState > 1)) {
+      connBackoff = 3000;
+      connect();
+    }
+  });
   showView('view-screen');
   loadVersion();
   if (token) {
