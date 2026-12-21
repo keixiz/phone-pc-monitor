@@ -282,6 +282,11 @@ frp、Cloudflare Tunnel、Tailscale 等把电脑 8000 端口暴露出去同样�
 
 ## 更新记录
 
+**v4.11（2026-12）**
+- 修复「画面不自动更新，点一下画质才出一帧」：默认不再对静止画面跳帧，按当前帧率持续推流；需省带宽可在 `config.json` 设 `"skip_still_frames": true`（另配 `frame_keepalive_seconds` 控制静止补帧间隔）
+- Windows 截屏默认叠画鼠标指针（`"show_cursor": true`）：mss 本身不抓光标，鼠标移动现在也会让画面更新并看得见指针
+- 保留自适应画质/帧率、可选的静止跳帧；其他功能不变
+
 **v4.10（2026-12）**
 - 修复**交付 zip 缺少 `static/index.html`**：打包时只写入 `static/` 目录项，没有递归写入内容，导致网页更新包上传后没有页面文件、页面不变。新增 `tools/make_dist_zip.py` 递归打包并校验；CI 增加发布 zip 完整性检查（exe / static/index.html / update-manifest.json）
 - 修复 exe-only 更新后旧页面覆盖：`phone-pc-monitor.old.exe` 更新脚本在没有页面文件时会删除旧的 `static/index.html`，让新 exe 内置页面生效

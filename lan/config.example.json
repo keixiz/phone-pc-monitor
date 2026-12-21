@@ -40,5 +40,8 @@
   "tunnel_cert": "",
   "tunnel_key": "",
   "tunnel_insecure": false,
-  "tunnel_bind": "0.0.0.0"
+  "tunnel_bind": "0.0.0.0",
+  "skip_still_frames": false,
+  "frame_keepalive_seconds": 1.0,
+  "show_cursor": true
 }

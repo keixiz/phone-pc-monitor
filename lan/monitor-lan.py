@@ -93,7 +93,7 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.10"
+APP_VERSION = "4.11"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -142,6 +142,9 @@ DEFAULT_CONFIG = {
     "monitor_index": 1,        # 屏幕采集用哪块显示器（mss 编号：0=全部合并，1=主显示器，2+ 其他）
     "jpeg_quality": 70,
     "motion_threshold": 8.0,
+    "skip_still_frames": False,       # 屏幕画面不变时是否跳过发送（默认关：保证画面持续刷新）
+    "frame_keepalive_seconds": 1.0,   # 开启跳帧时，静止画面最多隔多少秒补一帧
+    "show_cursor": True,              # Windows 截屏叠画鼠标指针（mss 默认不抓光标）
     "proof_retention_days": 7,   # 存证/音频/更新文件保留天数（0=不自动清理）
     "recordings_dir": "",     # 屏幕录制保存目录（留空=程序目录/recordings）
     "record_max_minutes": 60,  # 单次录制最长分钟数（0=不限，建议别超 120）
@@ -213,6 +216,7 @@ def _validate_config(cfg, user_keys=()):
         "proof_retention_days": (0, 365),
         "record_max_minutes": (0, 600),
         "audio_loopback_volume": (0, 100),
+        "frame_keepalive_seconds": (0.2, 10.0),
         "tunnel_control_port": (1, 65535),
         "tunnel_public_port": (1, 65535),
     }
@@ -253,6 +257,11 @@ def _validate_config(cfg, user_keys=()):
         cfg["allow_commands"] = cfg["allow_commands"].strip().lower() in ("1", "true", "yes", "on")
     if not isinstance(cfg.get("allow_commands"), bool):
         cfg["allow_commands"] = False
+    for _bk in ("skip_still_frames", "show_cursor"):
+        if isinstance(cfg.get(_bk), str):
+            cfg[_bk] = cfg[_bk].strip().lower() in ("1", "true", "yes", "on")
+        else:
+            cfg[_bk] = bool(cfg.get(_bk))
     if isinstance(cfg.get("tunnel_server"), str):
         cfg["tunnel_server"] = cfg["tunnel_server"].strip().lower() in ("1", "true", "yes", "on")
     else:
@@ -1229,6 +1238,32 @@ def make_screen_grabber():
                 resample = getattr(Image, "Resampling", Image).BILINEAR
                 img = img.resize((max(1, int(img.width * ratio)),
                                   max(1, int(img.height * ratio))), resample)
+            if CFG.get("show_cursor", True) and sys.platform == "win32":
+                try:
+                    import ctypes
+                    from ctypes import wintypes
+                    from PIL import ImageDraw
+
+                    class _CurPoint(ctypes.Structure):
+                        _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG)]
+
+                    pt = _CurPoint()
+                    if ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
+                        mon = mons[idx]
+                        sx = img.width / float(mon.get("width") or shot.size[0])
+                        sy = img.height / float(mon.get("height") or shot.size[1])
+                        cx = (pt.x - int(mon.get("left", 0))) * sx
+                        cy = (pt.y - int(mon.get("top", 0))) * sy
+                        if 0 <= cx < img.width and 0 <= cy < img.height:
+                            dr = ImageDraw.Draw(img)
+                            r = max(6, int(img.width / 220))
+                            dr.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(255, 255, 255), width=2)
+                            dr.ellipse((cx - r + 3, cy - r + 3, cx + r - 3, cy + r - 3),
+                                       outline=(255, 60, 60), width=2)
+                            dr.line((cx - r - 3, cy, cx + r + 3, cy), fill=(255, 255, 255), width=1)
+                            dr.line((cx, cy - r - 3, cx, cy + r + 3), fill=(255, 255, 255), width=1)
+                except Exception:
+                    pass
             buf = io.BytesIO()
             img.save(buf, "JPEG", quality=CFG["jpeg_quality"])
             return buf.getvalue()
@@ -2983,7 +3018,8 @@ async def stream(link, state, screen_grab, cam):
     """推流 + 移动侦测；切到屏幕时自动释放摄像头。
 
     采集（截屏/摄像头编码）在采集线程里跑，事件循环只负责转发；
-    屏幕画面无变化时跳过编码发送（约每 5 秒补发一帧保活）；
+    默认每帧都发送，保证画面持续刷新；只有显式配置 skip_still_frames=true 时，
+    屏幕画面无变化才跳过发送（按 frame_keepalive_seconds 定时保活）；
     fps/画质由 stream_mode 档位和 stream_feedback 自适应决定。
     """
     prev_small = None
@@ -2993,6 +3029,7 @@ async def stream(link, state, screen_grab, cam):
     last_restart = state.get("restart_at", 0)
     last_proof = time.time()
     last_jpg_hash = None
+    last_frame_at = 0.0
     unchanged_frames = 0
     while True:
         if state.get("restart_at", 0) != last_restart:
@@ -3006,6 +3043,7 @@ async def stream(link, state, screen_grab, cam):
             prev_small = None
             frame_count = 0
             last_jpg_hash = None
+            last_frame_at = 0.0
             unchanged_frames = 0
             log.info("推流已按看门狗要求重新开始")
         if not state.get("stream_on", True):
@@ -3018,6 +3056,7 @@ async def stream(link, state, screen_grab, cam):
                 cam.release()
             last_src = src
             last_jpg_hash = None
+            last_frame_at = 0.0
             unchanged_frames = 0
         # 采集在采集线程里做，不阻塞事件循环里的控制指令和状态上报。
         jpg = await run_capture(screen_grab) if src == "screen" else await run_capture(cam.grab)
@@ -3035,19 +3074,22 @@ async def stream(link, state, screen_grab, cam):
                     await link_send(link, {"type": "toast",
                                            "text": "录制已到 %s 分钟上限，自动停止：%s" % (max_min, msg)})
                     await link_send(link, RECORDER.status())
-            # 屏幕画面无变化时跳过发送：JPEG 编码是确定性的，同一画面字节相同。
-            # 每 15 帧（约 5 秒）仍补发一帧，避免手机端误判为卡死；摄像头不跳帧。
-            if src == "screen":
+            # 默认每帧都发；只有显式开启 skip_still_frames 时才按画面哈希跳过，
+            # 并用时间保活（frame_keepalive_seconds），避免固定帧数下低帧率档等待过久。
+            if src == "screen" and CFG.get("skip_still_frames", False):
                 digest = hashlib.sha256(jpg).digest()
-                if digest == last_jpg_hash:
+                try:
+                    keepalive = max(0.2, float(CFG.get("frame_keepalive_seconds", 1.0) or 1.0))
+                except Exception:
+                    keepalive = 1.0
+                now = time.time()
+                if digest == last_jpg_hash and now - last_frame_at < keepalive:
                     unchanged_frames += 1
-                    if unchanged_frames < 15:
-                        await asyncio.sleep(1.0 / max(1, int(state.get("stream_fps", CFG.get("fps", 3)))))
-                        continue
-                    unchanged_frames = 0
-                else:
-                    last_jpg_hash = digest
-                    unchanged_frames = 0
+                    await asyncio.sleep(1.0 / max(1, int(state.get("stream_fps", CFG.get("fps", 3)))))
+                    continue
+                last_jpg_hash = digest
+                last_frame_at = now
+                unchanged_frames = 0
             try:
                 await link.agent_send_frame({"type": "frame", "source": src}, jpg)
                 # 移动检测（每 15 帧一次，只对摄像头）：用采集侧编码前算好的
