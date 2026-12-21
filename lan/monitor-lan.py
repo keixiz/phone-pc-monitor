@@ -93,10 +93,11 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.6"
+APP_VERSION = "4.7"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
+UPLOAD_CHUNK_MAX_BYTES = 2 * 1024 * 1024 * 1024   # 断点续传单文件上限 2GB
 UPDATE_PAYLOAD_EXTS = (".exe", ".py")
 UPDATE_STATIC_EXTS = (".html", ".js", ".css", ".svg", ".png", ".ico", ".woff2", ".json", ".txt")
 
@@ -1740,6 +1741,12 @@ def do_mouse(data):
         elif data.get("dx") or data.get("dy"):
             pos = m.position
             m.position = (int(pos[0] + data.get("dx", 0)), int(pos[1] + data.get("dy", 0)))
+        scroll = data.get("scroll")
+        if scroll:
+            try:
+                m.scroll(int(scroll[0]), int(scroll[1]))
+            except Exception:
+                pass
         click = data.get("click", "none")
         if click == "left":
             m.click(Button.left)
@@ -5039,6 +5046,132 @@ async def upload_file(request):
     return web.json_response({"ok": True, "dir": dest, "saved": saved})
 
 
+def _upload_folder_and_name(dest, name, sub):
+    """解析上传目标：dest/子目录/文件名。返回 (folder, safe_name, resolved_name, final, part)"""
+    safe = _safe_upload_name(name)
+    folder = dest
+    if sub:
+        rel = _safe_rel_path(sub)
+        if not rel:
+            raise ValueError("子文件夹路径不合法")
+        folder = os.path.join(dest, *rel.split("/"))
+        base = os.path.abspath(dest)
+        if not (os.path.abspath(folder) == base or
+                os.path.abspath(folder).startswith(base + os.sep)):
+            raise ValueError("子文件夹越界")
+    if not os.path.isdir(folder):
+        os.makedirs(folder, exist_ok=True)
+    stem, ext = os.path.splitext(safe)
+    for n in range(0, 2000):
+        cand = safe if n == 0 else "%s-%d%s" % (stem, n, ext)
+        final = os.path.join(folder, cand)
+        part = os.path.join(folder, "." + cand + ".part")
+        if os.path.exists(part) or not os.path.exists(final):
+            return folder, safe, cand, final, part
+    raise ValueError("目标重名太多")
+
+
+async def upload_status(request):
+    """查询某文件已上传的字节数（用于断点续传）"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    dest = str(request.query.get("dir") or "").strip() or _default_upload_dir()
+    dest = os.path.abspath(os.path.expanduser(dest))
+    if not os.path.isdir(dest):
+        return web.json_response({"ok": False, "error": "目标文件夹不存在：%s" % dest}, status=400)
+    try:
+        _folder, _safe, cand, _final, part = _upload_folder_and_name(
+            dest, request.query.get("name", ""), request.query.get("sub", ""))
+    except ValueError as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=400)
+    offset = os.path.getsize(part) if os.path.isfile(part) else 0
+    return web.json_response({"ok": True, "name": cand, "offset": offset,
+                              "dir": dest, "max_bytes": UPLOAD_CHUNK_MAX_BYTES})
+
+
+async def upload_chunk(request):
+    """断点续传分块上传：POST 原始字节，query: dir,name,sub,offset,total。
+    offset 必须等于服务器已有 .part 大小，否则返回 409 + 当前 offset，客户端重新对齐后续传。"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    dest = str(request.query.get("dir") or "").strip() or _default_upload_dir()
+    dest = os.path.abspath(os.path.expanduser(dest))
+    if not os.path.isdir(dest):
+        return web.json_response({"ok": False, "error": "目标文件夹不存在：%s" % dest}, status=400)
+    if not os.access(dest, os.W_OK):
+        return web.json_response({"ok": False, "error": "目标文件夹没有写权限"}, status=400)
+    try:
+        offset = int(request.query.get("offset", "0"))
+        total = int(request.query.get("total", "0"))
+    except Exception:
+        return web.json_response({"ok": False, "error": "offset/total 不是整数"}, status=400)
+    if total < 0 or total > UPLOAD_CHUNK_MAX_BYTES:
+        return web.json_response({"ok": False, "error": "文件太大（上限 %dMB）" % (UPLOAD_CHUNK_MAX_BYTES // 1048576)},
+                                 status=413)
+    try:
+        _folder, _safe, cand, final, part = _upload_folder_and_name(
+            dest, request.query.get("name", ""), request.query.get("sub", ""))
+    except ValueError as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=400)
+    cur = os.path.getsize(part) if os.path.isfile(part) else 0
+    if offset != cur:
+        return web.json_response({"ok": False, "error": "offset mismatch", "offset": cur}, status=409)
+    if offset > total:
+        return web.json_response({"ok": False, "error": "offset 超过 total", "offset": cur}, status=400)
+    cl = request.content_length
+    if cl is None:
+        cl = 0
+    if offset + cl > total:
+        return web.json_response({"ok": False, "error": "分块超过 total", "offset": cur}, status=400)
+    try:
+        mode = "r+b" if os.path.isfile(part) else "wb"
+        with open(part, mode) as fp:
+            fp.seek(offset)
+            fp.truncate(offset)
+            written = 0
+            if cl > 0:
+                async for block in request.content.iter_chunked(256 * 1024):
+                    if not block:
+                        break
+                    fp.write(block)
+                    written += len(block)
+                    if written > cl:
+                        raise ValueError("分块大小与 Content-Length 不符")
+                    await asyncio.sleep(0)
+            fp.flush()
+            os.fsync(fp.fileno())
+        newsize = os.path.getsize(part)
+        if newsize > total:
+            return web.json_response({"ok": False, "error": "上传数据超过 total", "offset": 0}, status=400)
+        done = newsize >= total
+        if done:
+            try:
+                os.replace(part, final)
+            except Exception as e:
+                return web.json_response({"ok": False, "error": "保存失败: %s" % e}, status=500)
+            log.info("手机分块上传完成: %s（%.1f MB）", final, newsize / 1048576.0)
+        return web.json_response({"ok": True, "name": cand, "offset": newsize,
+                                  "done": done, "path": final})
+    except Exception as e:
+        log.error("分块保存失败: %s", e)
+        return web.json_response({"ok": False, "error": "保存失败: %s" % e}, status=500)
+
+
+async def file_download(request):
+    """按原路径下载电脑文件（支持 Range/断点续传，浏览器下载管理器显示进度）"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    path = str(request.query.get("path") or "")
+    if not path or not os.path.isfile(path):
+        return web.Response(status=404, text="没有这个文件")
+    filename = os.path.basename(path)
+    headers = {"Content-Disposition": "attachment; filename*=UTF-8''" + quote(filename)}
+    try:
+        return web.FileResponse(path, headers=headers)
+    except Exception as e:
+        return web.Response(status=500, text="下载失败: %s" % e)
+
+
 async def main():
     enable_dpi_awareness()
     if getattr(ARGS, "probe", False):
@@ -5074,6 +5207,9 @@ async def main():
     app.router.add_get("/audio_list", audio_list)
     app.router.add_get("/upload_dirs", upload_dirs)
     app.router.add_post("/upload_file", upload_file)
+    app.router.add_get("/upload_status", upload_status)
+    app.router.add_post("/upload_chunk", upload_chunk)
+    app.router.add_get("/file_download", file_download)
     app.router.add_get("/version", update_info)
     app.router.add_post("/upload_update", upload_update)
     app.router.add_post("/apply_update", apply_update)

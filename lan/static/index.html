@@ -204,7 +204,7 @@
   input[type=text]:focus, input[type=password]:focus { outline: none; border-color: rgba(201,168,106,.5); }
   input[type=file] { width: 100%; font-size: 12px; color: var(--mut); margin-bottom: 8px; }
   input[type=range] { width: 100%; accent-color: var(--acc); }
-  #touchpad { display: flex; align-items: center; gap: 8px; padding: 22px 14px; border-radius: 14px; border: 1px dashed var(--line2);
+  #touchpad { touch-action: none; display: flex; align-items: center; gap: 8px; padding: 22px 14px; border-radius: 14px; border: 1px dashed var(--line2);
     color: var(--dim); font-size: 12px; justify-content: center; background: rgba(4,8,15,.4); }
   #touchpad svg { width: 18px; height: 18px; }
   .sw { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; }
@@ -415,7 +415,7 @@
       <div class="section-title">鼠标触控板</div>
       <div id="touchpad">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/></svg>
-        滑动移动 · 单击=左键 · 双击=右键
+        单指移动/点击 · 长按=右键 · 双指滚动
       </div>
     </div>
 <div class="section">
@@ -613,6 +613,7 @@
       <input type="text" id="file-path" placeholder="路径，如 C:\Users\35722\Desktop" />
       <div class="row"><button id="act-list" class="base"><svg class="ic" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>浏览目录</button></div>
       <div id="file-list" class="list-box"></div>
+      <div class="label" id="dl-status" style="font-size:11px;line-height:1.6"></div>
     </div>
 
     
@@ -623,8 +624,12 @@
       <input type="text" id="upload-dir-path" placeholder="也可以直接输入电脑上的文件夹路径" />
       <div class="row"><button id="upload-dir-refresh" class="base">刷新文件夹列表</button></div>
       <input type="file" id="upload-file" multiple style="width:100%;font-size:12px;color:var(--mut);margin:8px 0">
-      <div class="row"><button id="upload-send" class="base primary">上传到电脑</button></div>
-      <div class="label" id="upload-status" style="font-size:11px;line-height:1.6">选择文件后点上传（单次最多 200MB / 20 个）</div>
+      <input type="file" id="upload-folder" webkitdirectory multiple style="width:100%;font-size:12px;color:var(--mut);margin:0 0 8px">
+      <div class="row">
+        <button id="upload-send" class="base primary">上传到电脑</button>
+        <button id="upload-folder-send" class="base">上传文件夹到电脑</button>
+      </div>
+      <div class="label" id="upload-status" style="font-size:11px;line-height:1.6">分块上传，支持断点续传（单文件 ≤2GB）；文件夹会保留子目录结构</div>
       <div class="upload-track"><div id="upload-bar"></div></div>
     </div>
 
@@ -1319,352 +1324,126 @@
   }
   $('upload-dir-select').onchange = function () { $('upload-dir-path').value = this.value; };
   $('upload-dir-refresh').onclick = function () { uploadDirsLoaded = false; loadUploadDirs(); toast('已刷新文件夹列表'); };
+  // 分块上传（2MB/块，支持断点续传、文件夹保留子目录）
+  var UPLOAD_CHUNK = 2 * 1024 * 1024;
+  var uploadBusy = false;
+  function uploadOneFile(file, dir, sub, onProgress) {
+    return new Promise(function (resolve, reject) {
+      var total = file.size;
+      var name = file.name;
+      var offset = 0;
+      var tries = 0;
+      function qs(extra) {
+        return '?token=' + encodeURIComponent(token) + extra;
+      }
+      function fail(err) {
+        tries += 1;
+        if (tries > 6) { reject(err); return; }
+        setTimeout(requery, Math.min(8000, 800 * tries));
+      }
+      function requery() {
+        fetch('/upload_status' + qs('&dir=' + encodeURIComponent(dir) +
+              '&name=' + encodeURIComponent(name) + '&sub=' + encodeURIComponent(sub || '')))
+          .then(function (r) { return r.json(); })
+          .then(function (st) {
+            if (!st.ok) throw new Error(st.error || '无法查询上传状态');
+            name = st.name; offset = st.offset || 0; send();
+          })
+          .catch(fail);
+      }
+      function send() {
+        if (total === 0) {
+          fetch('/upload_chunk' + qs('&dir=' + encodeURIComponent(dir) +
+                '&name=' + encodeURIComponent(name) + '&sub=' + encodeURIComponent(sub || '') +
+                '&offset=0&total=0'), { method: 'POST', body: new Blob([]) })
+            .then(function (r) { return r.json(); })
+            .then(function (j) { if (j.ok) resolve(j); else reject(new Error(j.error || '上传失败')); })
+            .catch(fail);
+          return;
+        }
+        if (offset >= total) { resolve({ name: name, done: true }); return; }
+        var end = Math.min(offset + UPLOAD_CHUNK, total);
+        var chunk = file.slice(offset, end);
+        fetch('/upload_chunk' + qs('&dir=' + encodeURIComponent(dir) +
+              '&name=' + encodeURIComponent(name) + '&sub=' + encodeURIComponent(sub || '') +
+              '&offset=' + offset + '&total=' + total), { method: 'POST', body: chunk })
+          .then(function (r) { return r.json().then(function (j) { j._status = r.status; return j; }); })
+          .then(function (j) {
+            if (j.offset != null && (!j.ok || j._status === 409)) { offset = j.offset; tries = 0; send(); return; }
+            if (!j.ok) throw new Error(j.error || ('HTTP ' + j._status));
+            offset = j.offset; tries = 0;
+            onProgress(offset, total);
+            if (j.done) resolve(j); else send();
+          })
+          .catch(fail);
+      }
+      requery();
+    });
+  }
+  function startUpload(files, dir, includeSub) {
+    if (uploadBusy) { toast('正在上传，请稍候'); return; }
+    if (!files || !files.length) { toast('先选择要上传的文件'); return; }
+    var totalBytes = 0;
+    for (var i = 0; i < files.length; i++) totalBytes += files[i].size;
+    uploadBusy = true;
+    var doneBytes = 0, okCount = 0, failed = [], idx = 0;
+    $('upload-status').textContent = '准备上传 ' + files.length + ' 个文件…';
+    toast('开始上传 ' + files.length + ' 个文件（支持断点续传）');
+    function next() {
+      if (idx >= files.length) {
+        uploadBusy = false;
+        if (failed.length) {
+          $('upload-status').textContent = '完成 ' + okCount + ' 个，失败 ' + failed.length +
+            ' 个（重新选择同名文件可续传）：' + failed.join('、');
+          toast('部分失败：' + failed.length + ' 个（可续传）');
+        } else {
+          $('upload-status').textContent = '已保存 ' + okCount + ' 个文件到：' + dir;
+          toast('上传完成：' + okCount + ' 个文件');
+          $('file-path').value = dir;
+          $('act-list').click();
+        }
+        setTimeout(function () { $('upload-bar').style.width = '0'; }, 1500);
+        return;
+      }
+      var f = files[idx++];
+      var base = doneBytes;
+      var sub = '';
+      if (includeSub && f.webkitRelativePath) {
+        var parts = f.webkitRelativePath.split('/');
+        parts.pop();
+        sub = parts.join('/');
+      }
+      uploadOneFile(f, dir, sub, function (done, total) {
+        doneBytes = base + done;
+        var p = totalBytes ? Math.round(doneBytes * 100 / totalBytes) : 100;
+        $('upload-bar').style.width = p + '%';
+        $('upload-status').textContent = '上传中 ' + p + '%（' + fmtBytes(doneBytes) + ' / ' +
+          fmtBytes(totalBytes) + '）· ' + f.name;
+      }).then(function () {
+        okCount++;
+        if (f.size) doneBytes = base + f.size;
+        next();
+      }).catch(function (e) {
+        failed.push(f.name);
+        console.warn('上传失败', f.name, e);
+        next();
+      });
+    }
+    next();
+  }
   $('upload-send').onclick = function () {
     var files = $('upload-file').files;
     if (!files || !files.length) { toast('先选择要上传的文件'); return; }
     var dir = ($('upload-dir-path').value || '').trim();
     if (!dir) { toast('请先选择或输入保存文件夹'); return; }
-    var total = 0;
-    for (var i = 0; i < files.length; i++) total += files[i].size;
-    if (total > 200 * 1024 * 1024) { toast('文件太大（单次最多 200MB）'); return; }
-    var fd = new FormData();
-    fd.append('dir', dir);
-    for (var j = 0; j < files.length; j++) fd.append('file', files[j], files[j].name);
-    var xhr = new XMLHttpRequest();
-    xhr.open('POST', '/upload_file?token=' + encodeURIComponent(token));
-    xhr.upload.onprogress = function (e) {
-      if (e.lengthComputable) {
-        var p = Math.round(e.loaded * 100 / e.total);
-        $('upload-bar').style.width = p + '%';
-        $('upload-status').textContent = '上传中… ' + p + '%（' + fmtBytes(e.loaded) + ' / ' + fmtBytes(e.total) + '）';
-      }
-    };
-    xhr.onload = function () {
-      $('upload-bar').style.width = '100%';
-      var d = {};
-      try { d = JSON.parse(xhr.responseText); } catch (e) {}
-      if (xhr.status === 200 && d.ok) {
-        var names = (d.saved || []).map(function (x) { return x.name; }).join('、');
-        $('upload-status').textContent = '已保存 ' + (d.saved || []).length + ' 个文件到：' + d.dir;
-        toast('上传完成：' + names);
-        $('file-path').value = d.dir;
-        $('act-list').click();
-      } else {
-        $('upload-status').textContent = '上传失败：' + (d.error || ('HTTP ' + xhr.status));
-        toast('上传失败：' + (d.error || ('HTTP ' + xhr.status)));
-      }
-      setTimeout(function () { $('upload-bar').style.width = '0'; }, 1200);
-    };
-    xhr.onerror = function () {
-      $('upload-status').textContent = '上传失败：网络错误';
-      toast('上传失败：网络错误');
-    };
-    xhr.send(fd);
-    $('upload-status').textContent = '准备上传…';
-    toast('开始上传 ' + files.length + ' 个文件');
+    startUpload(Array.prototype.slice.call(files), dir, false);
   };
-
-  $('act-snap').onclick = function () {
-    if (!blobUrl) { toast('还没有画面'); return; }
-    var a = document.createElement('a');
-    a.href = blobUrl; a.download = 'snap-' + Date.now() + '.jpg'; a.click();
-  };
-  $('act-lock').onclick = function () { send({type:'exec', action:'lock'}); toast('已发送锁屏'); closeMore(); };
-  $('act-shutdown').onclick = function () {
-    if (confirm('确定让电脑 5 秒后关机？')) { send({type:'exec', action:'shutdown'}); closeMore(); }
-  };
-  $('act-reboot').onclick = function () {
-    if (confirm('确定让电脑 5 秒后重启？')) { send({type:'exec', action:'reboot'}); closeMore(); }
-  };
-  $('act-cancel').onclick = function () { send({type:'exec', action:'cancel_shutdown'}); toast('已取消关机'); };
-  var blackoutOn = false;
-  $('act-blackout').onclick = function () {
-    blackoutOn = !blackoutOn;
-    send({type:'blackout', on:blackoutOn});
-    if (this.lastChild && this.lastChild.nodeType === 3) this.lastChild.nodeValue = blackoutOn ? '解除黑屏' : '黑屏';
-    toast(blackoutOn ? '黑屏已开启：电脑按 Esc，或手机再点一次解除（30 分钟自动解除）' : '已解除黑屏');
-  };
-  $('act-open').onclick = function () {
-    var t = $('open-target').value.trim();
-    if (!t) return; send({type:'open_path', target:t}); toast('已打开');
-  };
-  $('act-clip').onclick = function () {
-    var t = $('clip-text').value.trim();
-    if (!t) return; send({type:'clipboard', text:t}); toast('已复制');
-  };
-
-  // 触控开关
-  var touchOn = false;
-  $('touch-toggle').onclick = function(e) {
-    e.stopPropagation();
-    touchOn = !touchOn;
-    this.classList.toggle('on', touchOn);
-    toast(touchOn ? '触控已开启' : '触控已关闭');
-  };
-
-  // 画面直接触摸控制鼠标
-  var scW = 1920, scH = 1080;
-  var imgEl = $('screen');
-  var lastMoveSent = 0;
-  function imgPoint(t) {
-    var rect = imgEl.getBoundingClientRect();
-    return {
-      x: Math.round(((t.clientX - rect.left) / rect.width) * scW),
-      y: Math.round(((t.clientY - rect.top) / rect.height) * scH)
-    };
-  }
-  imgEl.addEventListener('touchstart', function(e) {
-    if (!touchOn && !drawOn) return;
-    e.preventDefault();
-    var t = e.touches[0];
-    var rect = imgEl.getBoundingClientRect();
-    var rx = (t.clientX - rect.left) / rect.width;
-    var ry = (t.clientY - rect.top) / rect.height;
-    var px = Math.round(rx * scW), py = Math.round(ry * scH);
-    if (drawOn) { drawLast = {x: px, y: py}; return; }
-    send({type:'mouse', x: px, y: py});   // 只移动，按下/抬起由 touchend 决定
-  }, {passive: false});
-  imgEl.addEventListener('touchmove', function(e) {
-    if (!touchOn && !drawOn) return;
-    e.preventDefault();
-    var p = imgPoint(e.touches[0]);
-    if (drawOn) {
-      if (drawLast) send({type:'draw', x1:drawLast.x, y1:drawLast.y, x2:p.x, y2:p.y, color:drawColor});
-      drawLast = {x: p.x, y: p.y};
-      return;
-    }
-    var now = Date.now();
-    if (now - lastMoveSent < 45) return;   // 约 22 次/秒，别把热点打满
-    lastMoveSent = now;
-    send({type:'mouse', x: p.x, y: p.y});
-  }, {passive: false});
-  var lastTapT = 0;
-  imgEl.addEventListener('touchend', function(e) {
-    if (!touchOn && !drawOn) return;
-    drawLast = null;
-    if (drawOn) return;
-    var p = imgPoint(e.changedTouches[0]);
-    var now = Date.now();
-    if (now - lastTapT < 300) {
-      send({type:'mouse', x: p.x, y: p.y, click:'right'});   // 双击：右键，不再先补一次左键
-      lastTapT = 0;
-    } else {
-      send({type:'mouse', x: p.x, y: p.y, click:'left'});    // 单击：左键
-      lastTapT = now;
-    }
-  });
-
-  // TTS
-  $('tts-send').onclick = function () {
-    var t = $('tts-text').value.trim();
-    if (!t) return;
-    send({type:'tts', text: t});
-    toast('正在播放...');
-  };
-
-  // ---------- 喊话 / 放音 ----------
-  function fmtSize(n) {
-    if (!n && n !== 0) return '';
-    return n > 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.round(n / 1024) + 'KB';
-  }
-  function updateAudioUI() {
-    var st = audioState || {playing: false, paused: false, name: '', loop: audioLoop, volume: audioVol};
-    audioLoop = !!st.loop;
-    var text = '未播放';
-    if (st.playing) text = (st.paused ? '已暂停：' : '正在播放：') + (st.name || '');
-    $('audio-status').textContent = text;
-    $('audio-loop').textContent = '循环: ' + (audioLoop ? '开' : '关');
-    $('audio-pause').textContent = st.paused ? '继续' : '暂停';
-    if (typeof st.volume === 'number') {
-      audioVol = st.volume;
-      $('audio-vol').value = audioVol;
-      $('audio-vol-val').textContent = audioVol;
-    }
-  }
-  function playAudio(name) {
-    send({type:'audio_play', name: name, loop: audioLoop, volume: audioVol});
-  }
-  function loadAudioList() {
-    fetch('/audio_list?token=' + encodeURIComponent(token))
-      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(function (d) {
-        var box = $('audio-list'); box.innerHTML = '';
-        if (d.state) { audioState = d.state; updateAudioUI(); }
-        if (!d.files || !d.files.length) {
-          box.innerHTML = '<div style="color:var(--text2);font-size:12px">还没有上传音频</div>';
-          return;
-        }
-        d.files.forEach(function (f) {
-          var b = document.createElement('button');
-          b.className = 'base';
-          b.style.cssText = 'text-align:left;justify-content:flex-start;min-height:38px;';
-          b.textContent = '▶ ' + f.name + '  (' + fmtSize(f.size) + ')';
-          b.onclick = function () { playAudio(f.name); toast('播放：' + f.name); };
-          box.appendChild(b);
-        });
-      })
-      .catch(function (e) { toast('读取音频列表失败：' + e.message); });
-  }
-  $('audio-upload').onclick = function () {
-    var f = $('audio-file').files[0];
-    if (!f) { toast('先选一个音频文件'); return; }
-    if (f.size > 30 * 1024 * 1024) { toast('文件超过 30MB，换小一点的'); return; }
-    var fd = new FormData(); fd.append('file', f);
-    toast('上传中…');
-    fetch('/upload_audio?token=' + encodeURIComponent(token), { method: 'POST', body: fd })
-      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
-      .then(function (x) {
-        if (!x.ok || x.d.error) throw new Error(x.d.error || '上传失败');
-        toast('已上传，开始播放');
-        playAudio(x.d.name);
-        loadAudioList();
-      })
-      .catch(function (e) { toast('上传失败：' + e.message); });
-  };
-  $('audio-pause').onclick = function () {
-    send({type: audioState && audioState.paused ? 'audio_resume' : 'audio_pause'});
-  };
-  $('audio-stop').onclick = function () { send({type:'audio_stop'}); };
-  $('audio-loop').onclick = function () {
-    audioLoop = !audioLoop;
-    send({type:'audio_loop', loop: audioLoop});
-    $('audio-loop').textContent = '循环: ' + (audioLoop ? '开' : '关');
-  };
-  $('audio-force-stop').onclick = function () {
-    send({type:'audio_force_stop'});
-    toast('已请求停止所有声音（音乐 + 朗读）');
-  };
-
-  // ---------- 按住说话（录一段 → 转 16kHz WAV → 传到电脑播放） ----------
-  var talkStream = null, talkRec = null, talkChunks = [], talkActive = false;
-  function setTalkUI(on) {
-    var b = $('talk-btn');
-    b.textContent = on ? '录音中…松开结束' : '按住说话（松开发送到电脑）';
-    b.classList.toggle('danger', on);
-  }
-  async function toWav16k(blob) {
-    var ab = await blob.arrayBuffer();
-    var AC = window.AudioContext || window.webkitAudioContext;
-    var ac = new AC();
-    var audio = await ac.decodeAudioData(ab);
-    try { ac.close(); } catch (e) {}
-    var inRate = audio.sampleRate, ch = audio.getChannelData(0);
-    var rate = 16000, outLen = Math.floor(ch.length * rate / inRate);
-    var out = new Int16Array(outLen);
-    for (var i = 0; i < outLen; i++) {
-      var pos = i * inRate / rate, i0 = Math.floor(pos), frac = pos - i0;
-      var v = (ch[i0] || 0) * (1 - frac) + (ch[i0 + 1] || 0) * frac;
-      v = Math.max(-1, Math.min(1, v));
-      out[i] = v < 0 ? v * 32768 : v * 32767;
-    }
-    var buf = new ArrayBuffer(44 + out.length * 2), dv = new DataView(buf);
-    function wr(o, str) { for (var k = 0; k < str.length; k++) dv.setUint8(o + k, str.charCodeAt(k)); }
-    wr(0, 'RIFF'); dv.setUint32(4, 36 + out.length * 2, true); wr(8, 'WAVE'); wr(12, 'fmt ');
-    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
-    dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true);
-    dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
-    wr(36, 'data'); dv.setUint32(40, out.length * 2, true);
-    new Int16Array(buf, 44).set(out);
-    return new Blob([buf], { type: 'audio/wav' });
-  }
-  async function startTalk(e) {
-    if (e) e.preventDefault();
-    if (!window.isSecureContext) {
-      toast('按住说话需要 HTTPS：把 config.json 的 https 改成 true 后重启程序');
-      return;
-    }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      toast('这个浏览器不支持录音');
-      return;
-    }
-    if (talkActive) return;
-    try {
-      talkStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    } catch (err) {
-      toast('麦克风打不开：' + (err && err.message ? err.message : err));
-      return;
-    }
-    talkChunks = [];
-    try {
-      talkRec = new MediaRecorder(talkStream);
-    } catch (err) {
-      if (talkStream) talkStream.getTracks().forEach(function (t) { t.stop(); });
-      talkStream = null;
-      toast('录音初始化失败：' + err);
-      return;
-    }
-    talkRec.ondataavailable = function (ev) { if (ev.data && ev.data.size) talkChunks.push(ev.data); };
-    talkRec.onstop = function () { finishTalk(); };
-    talkRec.start();
-    talkActive = true;
-    setTalkUI(true);
-  }
-  function stopTalk(e) {
-    if (e) e.preventDefault();
-    if (talkRec && talkActive) {
-      try { talkRec.stop(); } catch (err) {}
-    }
-  }
-  async function finishTalk() {
-    talkActive = false;
-    setTalkUI(false);
-    try {
-      var blob = new Blob(talkChunks, { type: (talkRec && talkRec.mimeType) || 'audio/webm' });
-      talkRec = null;
-      if (talkStream) { talkStream.getTracks().forEach(function (t) { t.stop(); }); talkStream = null; }
-      if (!blob.size) { toast('没有录到声音'); return; }
-      $('audio-status').textContent = '转换并发送语音…';
-      var wav = await toWav16k(blob);
-      var fd = new FormData();
-      var name = 'voice-' + Date.now() + '.wav';
-      fd.append('file', wav, name);
-      var r = await fetch('/upload_audio?token=' + encodeURIComponent(token), { method: 'POST', body: fd });
-      var d = await r.json();
-      if (!r.ok || d.error) throw new Error(d.error || '上传失败');
-      playAudio(d.name);
-      toast('语音已发送到电脑');
-      if ($('audio-status').dataset.uploaded) loadAudioList();
-    } catch (err) {
-      toast('语音发送失败：' + (err && err.message ? err.message : err));
-      $('audio-status').textContent = '语音发送失败';
-    }
-  }
-  var talkBtn = $('talk-btn');
-  talkBtn.addEventListener('pointerdown', startTalk);
-  talkBtn.addEventListener('pointerup', stopTalk);
-  talkBtn.addEventListener('pointercancel', stopTalk);
-  talkBtn.addEventListener('pointerleave', function (e) { if (talkActive) stopTalk(e); });
-  talkBtn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-
-  $('audio-vol').oninput = function () { $('audio-vol-val').textContent = this.value; };
-  $('audio-vol').onchange = function () {
-    audioVol = +this.value;
-    send({type:'audio_volume', level: audioVol});
-  };
-  $('act-resync').onclick = function () {
-    lastResyncAt = Date.now();
-    send({type:'resync'});
-    toast('已请求重新拉画面');
-  };
-
-  // ---------- 输入锁 / 摄像头检测 ----------
-  var inputLockOn = false;
-  function updateInputLockUI() {
-    $('input-lock-state').textContent = inputLockOn
-      ? '已开启：电脑本机鼠标键盘被屏蔽（手机仍可控）'
-      : '未开启';
-    $('input-lock-btn').textContent = inputLockOn ? '解除屏蔽' : '屏蔽外置键鼠';
-    $('input-lock-btn').className = 'base ' + (inputLockOn ? 'primary' : 'danger');
-  }
-  $('input-lock-btn').onclick = function () {
-    if (!inputLockOn && !confirm('开启后电脑本机的鼠标键盘会失效，只能从手机控制（10 分钟后自动解除）。确定开启？')) return;
-    send({type: 'input_lock', on: !inputLockOn});
-    toast(inputLockOn ? '正在解除输入锁…' : '正在开启输入锁…');
-  };
-  $('cam-probe-btn').onclick = function () {
-    $('cam-probe-result').textContent = '检测中…';
-    send({type: 'camera_probe'});
-    toast('正在检测摄像头，结果会显示在这里');
+  $('upload-folder-send').onclick = function () {
+    var files = $('upload-folder').files;
+    if (!files || !files.length) { toast('先选择要上传的文件夹'); return; }
+    var dir = ($('upload-dir-path').value || '').trim();
+    if (!dir) { toast('请先选择或输入保存文件夹'); return; }
+    startUpload(Array.prototype.slice.call(files), dir, true);
   };
 
   // ---------- 系统更新（热更新） ----------
@@ -1846,24 +1625,71 @@
     }
   });
 
-  var lastTouch = null;
-  var tp = $('touchpad');
-  tp.addEventListener('touchstart', function (e) {
-    var t = e.touches[0]; lastTouch = {x: t.clientX, y: t.clientY};
-  });
-  tp.addEventListener('touchmove', function (e) {
-    e.preventDefault();
-    if (!lastTouch) return;
-    var t = e.touches[0];
-    send({type:'mouse', dx: (t.clientX - lastTouch.x) * 2, dy: (t.clientY - lastTouch.y) * 2, click: 'none'});
-    lastTouch = {x: t.clientX, y: t.clientY};
-  }, {passive: false});
   var lastTap = 0;
-  tp.addEventListener('touchend', function () {
-    var now = Date.now();
-    if (now - lastTap < 300) send({type:'mouse', dx:0, dy:0, click:'right'});
-    else send({type:'mouse', dx:0, dy:0, click:'left'});
-    lastTap = now; lastTouch = null;
+  var tpLast = null, tpStart = null, tpMoved = false, tpHold = null, tpLongFired = false, tpTwo = null;
+  var tp = $('touchpad');
+  function tpClearHold() { if (tpHold) { clearTimeout(tpHold); tpHold = null; } }
+  tp.addEventListener('touchstart', function (e) {
+    tpClearHold();
+    if (e.touches.length === 1) {
+      var t = e.touches[0];
+      tpLast = {x: t.clientX, y: t.clientY};
+      tpStart = {x: t.clientX, y: t.clientY};
+      tpMoved = false;
+      tpLongFired = false;
+      tpHold = setTimeout(function () {
+        if (tpLast && !tpMoved) {
+          tpLongFired = true;
+          send({type:'mouse', dx:0, dy:0, click:'right'});
+          if (navigator.vibrate) navigator.vibrate(20);
+        }
+      }, 550);
+    } else if (e.touches.length >= 2) {
+      tpLast = null; tpMoved = true;
+      var a = e.touches[0], b = e.touches[1];
+      tpTwo = {x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2};
+    }
+  }, {passive: true});
+  tp.addEventListener('touchmove', function (e) {
+    if (e.touches.length >= 2) {
+      e.preventDefault();
+      if (!tpTwo) return;
+      var a = e.touches[0], b = e.touches[1];
+      var mx = (a.clientX + b.clientX) / 2, my = (a.clientY + b.clientY) / 2;
+      var dy = my - tpTwo.y;
+      if (Math.abs(dy) > 1) send({type:'mouse', scroll: [0, Math.round(dy / 4)]});
+      tpTwo = {x: mx, y: my};
+      return;
+    }
+    if (!tpLast) return;
+    e.preventDefault();
+    var t = e.touches[0];
+    var dx = t.clientX - tpLast.x, dy = t.clientY - tpLast.y;
+    if (Math.abs(t.clientX - tpStart.x) > 8 || Math.abs(t.clientY - tpStart.y) > 8) tpMoved = true;
+    if (tpMoved) send({type:'mouse', dx: dx * 2, dy: dy * 2, click: 'none'});
+    tpLast = {x: t.clientX, y: t.clientY};
+  }, {passive: false});
+  tp.addEventListener('touchend', function (e) {
+    if (e.touches.length > 0) {
+      if (e.touches.length === 1) {
+        var t = e.touches[0];
+        tpLast = {x: t.clientX, y: t.clientY};
+        tpStart = {x: t.clientX, y: t.clientY};
+        tpMoved = false; tpLongFired = false;
+        tpClearHold();
+      }
+      tpTwo = null;
+      return;
+    }
+    tpClearHold();
+    tpTwo = null;
+    if (tpLongFired) { tpLongFired = false; tpLast = null; return; }
+    if (!tpMoved) {
+      var now = Date.now();
+      if (now - lastTap < 320) { send({type:'mouse', dx:0, dy:0, click:'right'}); lastTap = 0; }
+      else { send({type:'mouse', dx:0, dy:0, click:'left'}); lastTap = now; }
+    }
+    tpLast = null; tpMoved = false;
   });
 
   $('act-list').onclick = function () {
@@ -1911,7 +1737,14 @@
           var np = (m.cwd + '/' + e.name).replace(/\\/g,'/');
           $('file-path').value = np; send({type:'list_dir', path: np});
         } else {
-          send({type:'download', path: m.cwd + '/' + e.name});
+          var fpath = m.cwd.replace(/\\/g, '/').replace(/\/+$/, '') + '/' + e.name;
+          var url = '/file_download?token=' + encodeURIComponent(token) + '&path=' + encodeURIComponent(fpath);
+          var a = document.createElement('a');
+          a.href = url; a.download = e.name;
+          document.body.appendChild(a); a.click(); a.remove();
+          var ds = $('dl-status');
+          if (ds) ds.textContent = '开始下载：' + e.name + '（浏览器下载管理里可看进度/断点续传）';
+          toast('开始下载：' + e.name);
         }
       };
       box.appendChild(d);
