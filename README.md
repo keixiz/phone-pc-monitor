@@ -282,6 +282,13 @@ frp、Cloudflare Tunnel、Tailscale 等把电脑 8000 端口暴露出去同样�
 
 ## 更新记录
 
+**v4.10（2026-12）**
+- 修复**交付 zip 缺少 `static/index.html`**：打包时只写入 `static/` 目录项，没有递归写入内容，导致网页更新包上传后没有页面文件、页面不变。新增 `tools/make_dist_zip.py` 递归打包并校验；CI 增加发布 zip 完整性检查（exe / static/index.html / update-manifest.json）
+- 修复 exe-only 更新后旧页面覆盖：`phone-pc-monitor.old.exe` 更新脚本在没有页面文件时会删除旧的 `static/index.html`，让新 exe 内置页面生效
+- 参考参考项目的交互逻辑，补回**画面直触**（直触开关，点/拖/长按右键/双击右键）和**涂鸦手写**（在画面上画，颜色同步）
+- 全屏新增**浮动工具栏**：直触、画质切换、远程键盘、存图；新增全屏键盘输入面板，全屏下不再只能看画面
+- 文档/CI 同步：发布 zip 校验、打包工具说明
+
 **v4.9（2026-12）**
 - 无公网 IP 场景增强：新增公网服务器最小依赖 `requirements-tunnel.txt`（只装 aiohttp）和 `run_tunnel_server.sh` 一键启动脚本
 - 公网中转监听地址支持 `config.json` 的 `tunnel_bind` 配置（默认 0.0.0.0）

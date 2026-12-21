@@ -93,7 +93,7 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.9"
+APP_VERSION = "4.10"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -4626,6 +4626,13 @@ if (Test-Path -LiteralPath $staticSrc) {
     Log 'static files copied'
   } catch { Log ('static copy failed: ' + $_.Exception.Message) }
   Remove-Item -LiteralPath $staticSrc -Recurse -Force -ErrorAction SilentlyContinue
+} else {
+  # 更新包不含页面文件：把旧的热更新页面覆盖删掉，让新 exe 内置的新版页面生效
+  $staleIndex = Join-Path (Join-Path $baseDir 'static') 'index.html'
+  if (Test-Path -LiteralPath $staleIndex) {
+    Remove-Item -LiteralPath $staleIndex -Force -ErrorAction SilentlyContinue
+    Log 'update has no static files; removed stale static/index.html override'
+  }
 }
 Log 'copied and verified; starting new version'
 $env:_PYI_APPLICATION_HOME_DIR = $null
@@ -4710,6 +4717,8 @@ async def apply_update(request):
 
     restart = False
     keep_payload = False
+    if pending.get("has_payload") and not (pending.get("static_files") or []):
+        log.info("更新包未包含页面文件，更新启动后将改用新版 exe 内置页面（旧页面覆盖会被移除）")
     if pending.get("has_payload"):
         payload = os.path.join(UPDATES_DIR, "payload.bin")
         if not os.path.isfile(payload):

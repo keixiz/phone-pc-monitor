@@ -96,6 +96,19 @@
   #touch-toggle { position: absolute; top: 10px; right: 10px; min-height: 34px; padding: 5px 12px; border-radius: 999px;
     font-size: 12px; font-weight: 650; color: var(--mut); background: rgba(4,8,15,.75); border: 1px solid var(--line); }
   #touch-toggle.on { color: var(--acc-ink); background: var(--acc); border-color: transparent; }
+  #fs-dock { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    display: none; align-items: center; gap: 6px; z-index: 135; padding: 7px; border-radius: 16px;
+    background: rgba(11,17,32,.86); border: 1px solid var(--line2); backdrop-filter: blur(14px);
+    max-width: calc(100vw - 110px); flex-wrap: wrap; justify-content: center; }
+  body.fs #fs-dock { display: flex; }
+  body.compact #fs-dock { display: none !important; }
+  .fs-btn { min-height: 44px; padding: 7px 11px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--card2); color: var(--txt); font-size: 12px; font-weight: 650;
+    font-family: var(--sans); white-space: nowrap; }
+  .fs-btn.on { background: var(--acc); color: var(--acc-ink); border-color: transparent; }
+  .fs-btn:active { transform: scale(.95); }
+  #fs-kbd-mask { z-index: 138; }
+  #fs-kbd-panel { z-index: 139; }
   #placeholder { color: var(--mut); font-size: 13px; text-align: center; padding: 24px; line-height: 2; }
   #placeholder .big { width: 46px; height: 46px; display: block; margin: 0 auto 8px; opacity: .55; }
 
@@ -288,7 +301,8 @@
     border: none; border-radius: 0; background: #000; z-index: 5; }
   body.fs #screen { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; }
   body.fs #fps { top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); }
-  body.fs #touch-toggle { top: calc(8px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); }
+  body.fs #touch-toggle { display: none; }
+  body.compact #fs-dock { display: none !important; }
   /* 画中画/极小窗口：隐藏所有外框，只留画面 */
   body.compact { background: #000; }
   body.compact #topbar, body.compact #stats, body.compact #tabbar, body.compact .quick,
@@ -377,7 +391,7 @@
     <!-- ===== 画面 ===== -->
 <div id="stage">
     <img id="screen" alt="实时画面">
-    <button id="touch-toggle">触控</button>
+    <button id="touch-toggle">直触</button>
     <div id="fps" class="hidden"><span class="pulse"></span>LIVE</div>
     <div id="placeholder">
       <svg class="big" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
@@ -764,6 +778,23 @@
   <div id="toast"></div>
   <button id="land-exit" class="hidden">退出横屏</button>
   <button id="fs-exit" class="hidden">退出全屏</button>
+  <div id="fs-dock">
+    <button id="fs-touch" class="fs-btn">直触</button>
+    <button id="fs-quality" class="fs-btn">画质：均衡</button>
+    <button id="fs-keyboard" class="fs-btn">键盘</button>
+    <button id="fs-snap" class="fs-btn">存图</button>
+  </div>
+  <div id="fs-kbd-mask" class="mask hidden"></div>
+  <div id="fs-kbd-panel" class="sheet hidden">
+    <div class="sheet-head"><div class="grip"></div><h3>远程键盘</h3><button class="icon-btn" id="fs-kbd-close" aria-label="关闭"><svg class="ic-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
+    <input type="text" id="fs-kbd-input" placeholder="输入文字发送到电脑" autocomplete="off">
+    <div class="row">
+      <button id="fs-kbd-send" class="base primary">发送文字</button>
+      <button id="fs-kbd-enter" class="base">回车</button>
+      <button id="fs-kbd-back" class="base">退格</button>
+    </div>
+    <div class="label" style="font-size:11px;color:var(--dim);line-height:1.6">全屏时使用；回车直接发送文字，可先用输入法输入中文。</div>
+  </div>
   <video id="pip-video" playsinline muted></video>
 
 <!-- ===== 聊天面板 ===== -->
@@ -842,6 +873,7 @@
   var connFails = 0;
   var connBackoff = 3000;
   var blobUrl = null, selected = null, fpsWindow = [], toastTimer = null, lastHeader = null;
+  var scW = 0, scH = 0, touchOn = false, lastScreenTap = 0;
   var selBg = '#ff3b30', selFg = '#ffffff';
   var lastFrameAt = 0, lastResyncAt = 0, pageOpenedAt = Date.now();
   var audioVol = 80, audioLoop = false, audioState = null;
@@ -1028,6 +1060,7 @@
       var b = $(id); if (b) b.classList.remove('primary');
     });
     var btn = $('qm-' + mode); if (btn) btn.classList.add('primary');
+    if (typeof syncFsDock === 'function') syncFsDock();
     toast('画质已切换为' + label);
   }
   $('qm-smooth').onclick = function () { setStreamMode('smooth', '流畅'); };
@@ -2284,6 +2317,125 @@
     var lastSync = localStorage.getItem('pcm_sync_last');
     if (lastSync) $('sync-status').textContent = lastSync;
   } catch (e) {}
+  // ---------- 全屏浮动工具栏（参考项目：全屏下仍可快速切换） ----------
+  function syncFsDock() {
+    var q = {smooth: '流畅', balanced: '均衡', saver: '省流'}[streamMode] || '均衡';
+    var qb = $('fs-quality'); if (qb) qb.textContent = '画质：' + q;
+    var tb = $('fs-touch');
+    if (tb) { tb.textContent = touchOn ? '直触开' : '直触'; tb.classList.toggle('on', !!touchOn); }
+  }
+  $('fs-touch').onclick = function () { $('touch-toggle').click(); };
+  $('fs-quality').onclick = function () {
+    var order = ['smooth', 'balanced', 'saver'];
+    var labels = {smooth: '流畅', balanced: '均衡', saver: '省流'};
+    var i = Math.max(0, order.indexOf(streamMode));
+    var mode = order[(i + 1) % order.length];
+    setStreamMode(mode, labels[mode]);
+  };
+  $('fs-snap').onclick = function () { $('act-snap').click(); };
+  $('fs-keyboard').onclick = function () {
+    $('fs-kbd-mask').classList.remove('hidden');
+    $('fs-kbd-panel').classList.remove('hidden');
+    setTimeout(function () { $('fs-kbd-input').focus(); }, 100);
+  };
+  function closeFsKbd() {
+    $('fs-kbd-mask').classList.add('hidden');
+    $('fs-kbd-panel').classList.add('hidden');
+  }
+  $('fs-kbd-close').onclick = closeFsKbd;
+  $('fs-kbd-mask').onclick = closeFsKbd;
+  $('fs-kbd-send').onclick = function () {
+    var v = $('fs-kbd-input').value;
+    if (!v) return;
+    send({type: 'key', char: v});
+    $('fs-kbd-input').value = '';
+    toast('文字已发送');
+  };
+  $('fs-kbd-enter').onclick = function () { sendKey('enter'); };
+  $('fs-kbd-back').onclick = function () { sendKey('backspace'); };
+  $('fs-kbd-input').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); $('fs-kbd-send').click(); }
+  });
+
+  // ---------- 画面直触（参考项目：直触 / 触控板双模式）与涂鸦手写 ----------
+  function screenPoint(clientX, clientY) {
+    var r = img.getBoundingClientRect();
+    if (!r.width || !r.height || !img.naturalWidth) return null;
+    var nw = img.naturalWidth, nh = img.naturalHeight;
+    var scale = Math.min(r.width / nw, r.height / nh);
+    var cw = nw * scale, ch = nh * scale;
+    var ox = r.left + (r.width - cw) / 2, oy = r.top + (r.height - ch) / 2;
+    if (clientX < ox || clientX > ox + cw || clientY < oy || clientY > oy + ch) return null;
+    var W = scW || nw, H = scH || nh;
+    return {x: Math.round((clientX - ox) / cw * W), y: Math.round((clientY - oy) / ch * H)};
+  }
+  $('touch-toggle').onclick = function (e) {
+    e.stopPropagation();
+    touchOn = !touchOn;
+    this.classList.toggle('on', touchOn);
+    this.textContent = touchOn ? '直触开' : '直触';
+    toast(touchOn ? '画面直触已开启：点/拖画面操作鼠标' : '画面直触已关闭');
+    syncFsDock();
+  };
+  var sTouch = null;
+  function sClearHold() { if (sTouch && sTouch.hold) { clearTimeout(sTouch.hold); sTouch.hold = null; } }
+  img.addEventListener('pointerdown', function (e) {
+    if (!drawOn && !touchOn) return;
+    if (sTouch) return;
+    var p = screenPoint(e.clientX, e.clientY);
+    if (!p) return;
+    sTouch = {id: e.pointerId, start: p, last: p, moved: false, long: false, hold: null};
+    try { img.setPointerCapture(e.pointerId); } catch (err) {}
+    if (drawOn) {
+      send({type: 'draw', x1: p.x, y1: p.y, x2: p.x, y2: p.y, color: drawColor});
+    } else {
+      send({type: 'mouse', x: p.x, y: p.y, click: 'none'});
+      sTouch.hold = setTimeout(function () {
+        if (sTouch && !sTouch.moved) {
+          sTouch.long = true;
+          send({type: 'mouse', dx: 0, dy: 0, click: 'right'});
+          if (navigator.vibrate) navigator.vibrate(20);
+        }
+      }, 550);
+    }
+    e.preventDefault();
+  }, {passive: false});
+  img.addEventListener('pointermove', function (e) {
+    if (!sTouch || e.pointerId !== sTouch.id) return;
+    var p = screenPoint(e.clientX, e.clientY);
+    if (!p) return;
+    if (Math.abs(p.x - sTouch.start.x) > 2 || Math.abs(p.y - sTouch.start.y) > 2) sTouch.moved = true;
+    if (drawOn) {
+      send({type: 'draw', x1: sTouch.last.x, y1: sTouch.last.y, x2: p.x, y2: p.y, color: drawColor});
+    } else if (touchOn) {
+      send({type: 'mouse', x: p.x, y: p.y, click: 'none'});
+    }
+    sTouch.last = p;
+    e.preventDefault();
+  }, {passive: false});
+  function sPointerEnd(e) {
+    if (!sTouch || e.pointerId !== sTouch.id) return;
+    sClearHold();
+    if (!drawOn && !sTouch.moved && !sTouch.long) {
+      var now = Date.now();
+      if (now - lastScreenTap < 320) {
+        send({type: 'mouse', dx: 0, dy: 0, click: 'right'});
+        lastScreenTap = 0;
+      } else {
+        send({type: 'mouse', x: sTouch.last.x, y: sTouch.last.y, click: 'left'});
+        lastScreenTap = now;
+      }
+    }
+    try { img.releasePointerCapture(e.pointerId); } catch (err) {}
+    sTouch = null;
+    e.preventDefault();
+  }
+  img.addEventListener('pointerup', sPointerEnd, {passive: false});
+  img.addEventListener('pointercancel', sPointerEnd, {passive: false});
+  img.addEventListener('contextmenu', function (e) {
+    if (drawOn || touchOn) e.preventDefault();
+  });
+
   connect();
 })();
 </script>

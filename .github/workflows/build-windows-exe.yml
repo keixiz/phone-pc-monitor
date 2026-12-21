@@ -62,6 +62,20 @@ jobs:
           Write-Host "update-manifest: $ver sha256=$hash"
           Compress-Archive -Path "dist\phone-pc-monitor\*" -DestinationPath "dist\phone-pc-monitor-win.zip" -Force
 
+      - name: 校验发布 zip 完整性
+        working-directory: lan
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path "dist\phone-pc-monitor-win.zip"))
+          try {
+            $names = $zip.Entries | ForEach-Object { $_.FullName }
+            foreach ($need in @('phone-pc-monitor.exe', 'static/index.html', 'update-manifest.json')) {
+              if ($names -notcontains $need) { throw "发布 zip 缺少 $need" }
+            }
+          } finally { $zip.Dispose() }
+          Write-Host "发布 zip 完整性检查通过"
+
       - name: 上传产物（Actions 页面可下载）
         uses: actions/upload-artifact@v4
         with:
