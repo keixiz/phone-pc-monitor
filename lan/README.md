@@ -1,7 +1,6 @@
-# 局域网版 · 手机监控电脑
+# 手机监控电脑（内网/公网同一套）
 
-一个程序跑在受控电脑上，手机连同一个热点 / 局域网，用浏览器打开就能看屏幕、控制键鼠。
-不需要公网服务器，不需要外网（页面和依赖都在本机）。
+一个程序跑在受控电脑上，手机用浏览器打开就能看屏幕、控制键鼠。内网（热点/局域网）和公网访问使用同一套页面和全部功能；公网可以用端口映射、本程序内置隧道或第三方隧道。
 
 ## 三步开始
 
@@ -18,6 +17,28 @@
    - 看程序窗口打印的地址，或打开同目录的 `访问地址.txt`
    - 复制形如 `http://192.168.137.1:8000/?token=xxxx` 的地址到手机浏览器
    - 可「添加到主屏幕」，下次像 App 一样点开
+
+## 公网访问（功能与内网完全一致）
+
+公网和内网区别只在地址怎么到达电脑，页面/接口/上传下载/录屏/声音/更新全部相同。三种方式：
+
+1. **有公网 IP / IPv6**：把 8000 端口映射到电脑，手机打开公网地址。
+2. **本程序自带公网中转（推荐，无需公网 IP）**：
+   ```bash
+   # 公网服务器（Linux/Windows 同一程序）
+   python3 monitor-lan.py --tunnel-server --tunnel-token <强随机token> \
+     --tunnel-control-port 7001 --tunnel-public-port 8000
+   # 可选 TLS：--tunnel-cert cert.pem --tunnel-key key.pem
+
+   # 受控电脑（本地正常跑，加隧道客户端）
+   python monitor-lan.py --tunnel-client wss://公网IP:7001 --tunnel-token <同一个token>
+   ```
+   手机访问 `http://公网IP:8000/?token=<电脑端token>`；电脑端开了 HTTPS 就用 `https://`。
+   中转机只转发 TCP，不保存画面/文件/存证；局域网地址仍然可用。
+   也可以直接改 `config.json`：电脑端填 `"tunnel_client": "wss://公网IP:7001"`、`"tunnel_token"`；公网机填 `"tunnel_server": true`、`"tunnel_control_port"`、`"tunnel_public_port"`。
+3. **第三方隧道**：frp / Cloudflare Tunnel / Tailscale 等转发电脑 8000 端口，同样复用同一程序。
+
+> 旧的 `server/` + `agent/` 远程版已移除（功能落后、接口不兼容）；不要再按旧文档部署。
 
 ## 文件说明
 
@@ -149,12 +170,13 @@ v4.2 已修复：更新脚本启动新 exe 前会清理 PyInstaller 的临时目
 - **画面卡住**：程序会自动恢复；也可以点「更多 → 重新拉画面」，或在电脑端看 `monitor-lan.log`。
 - **摄像头用不了**：新版 exe 已内置摄像头组件；报「被占用」就关掉微信/QQ/相机等再试；报「没有可用摄像头」检查设备管理器。
 - **换端口**：改 `config.json` 的 `port`（或用 `--port`，会写回配置）后重启，并重新运行 `开放防火墙.bat`。
-- **只看到一块屏幕**：目前只采集主显示器。
+- **只看到一块屏幕**：画面页顶部「显示器」下拉可切换多显示器（配置 `monitor_index`）。
 - **后台启动后没反应**：看同目录 `monitor-lan.log`（无窗口运行时日志写文件）。
 
 ## 安全
 
-- 默认只监听内网，**不要**把端口映射到公网。
+- 公网访问必须开启 HTTPS（`config.json` 的 `"https": true` 或放在 TLS 反向代理后）；纯 HTTP 会明文传输画面和 token。
+- 公网中转控制端口建议用 TLS（`--tunnel-cert/--tunnel-key`）并设置强 token；只放行需要的端口。
 - token 就是密码，别把带 token 的地址截图外发。
 - 热点 / Wi-Fi 用强密码（WPA2 以上）。
 
@@ -164,5 +186,7 @@ v4.2 已修复：更新脚本启动新 exe 前会清理 PyInstaller 的临时目
 python monitor-lan.py                 # 按 config.json 启动
 python monitor-lan.py --port 8080     # 临时换端口
 python monitor-lan.py --demo          # 合成画面，无屏幕环境自测
-python monitor-lan.py --no-agent      # 只跑服务器，不采集本机（远程中继用）
+python monitor-lan.py --no-agent      # 只跑服务器，不采集本机
+python monitor-lan.py --tunnel-server --tunnel-token <token>   # 公网机：反向隧道服务
+python monitor-lan.py --tunnel-client ws://公网IP:7001 --tunnel-token <token>  # 电脑端：连公网中转
 ```

@@ -4,26 +4,30 @@
 
 > 本项目在开发过程中使用了 AI 编程助手辅助编写，由作者主导架构设计与调试。
 
-## 两种用法
+## 一个程序，内网/公网同一套功能
 
-| 模式 | 适用场景 | 需要什么 |
+只有一套程序（`lan/monitor-lan.py` / Windows 单文件 exe）。手机用内网地址还是公网地址访问，**页面、接口和全部功能完全一致**，区别只在网络地址怎么到达电脑：
+
+| 访问方式 | 怎么用 | 需要 |
 |---|---|---|
-| **局域网版（推荐）** | 家里 / 办公室，手机和电脑挨着或同一个 Wi-Fi，想低延迟、不依赖公网 | 一台受控电脑（Windows）+ 手机，**不需要**公网服务器 |
-| 远程版（原方案） | 人在外面，通过公网访问家里的电脑 | 一台有公网 IP 的 Linux 服务器做中继 |
+| **内网（热点 / 局域网）** | 手机打开 `http://电脑IP:8000/?token=...` | 电脑 + 手机在同一个网络 |
+| 公网（有公网 IP / IPv6） | 路由器把 8000 映射到电脑，手机打开公网地址 | 公网 IP / IPv6、放行防火墙 |
+| 公网（没有公网 IP，推荐） | 公网机运行本程序 `--tunnel-server`，电脑运行本程序 `--tunnel-client`，手机打开 `http://公网机:8000/?token=...` | 一台公网服务器（VPS） |
+| 第三方隧道 | frp / Cloudflare Tunnel / Tailscale 等把电脑 8000 暴露出去 | 对应工具 |
 
-> 2026-11 更新：新增 **局域网一体版**（`lan/`），把原来的「Linux 服务器 + 电脑 Agent」合成一个程序，直接在受控电脑上运行。手机连上同一个热点 / 局域网即可控制，画面不再绕公网，延迟更低、零月租，断网也能用。
+> 旧的「`server/` + `agent/` 远程版」已移除：它缺少后来新增的文件传输、录屏、声音、主题、二维码等大量功能。现在**公网访问也直接用同一套程序**，不再维护第二套界面。
 
 ---
 
-## 局域网版 · 快速开始
+## 快速开始（内网）
 
 ```
-局域网版目录：
+项目目录（`lan/`）：
 lan/
 ├── monitor-lan.py          # 一体程序：服务器 + 本机采集/控制
 ├── static/index.html       # 手机端页面（不用装 App）
 ├── config.example.json     # 配置样例（首次运行自动生成 config.json）
-├── README.md               # 局域网版单独使用说明
+├── README.md               # 使用说明（内网/公网统一）
 ├── requirements.txt
 ├── 启动.bat                # 双击启动（自动装依赖）
 ├── 启动热点并运行.bat      # 电脑开移动热点 + 启动程序
@@ -154,15 +158,16 @@ python monitor-lan.py
 
 ### 已知限制
 
-- 只采集 **主显示器**（多屏时外接屏看不到、点不到）。
 - 存证截图按「今天 / 昨天」查看；更早的历史可去电脑上 `proof\设备名\日期\` 目录里找。
-- 摄像头画面需要额外装 `opencv-python numpy`；其余功能不受影响。
+- 摄像头画面在官方 exe 里已内置；源码运行需要 `opencv-python numpy`。
 - 电脑「移动热点」要求电脑本身有可用网络；没有外网时用手机热点反向连。
+- 公网中转机只转发字节，不保存画面/文件/存证；数据都在受控电脑上。
 
 ### 安全提醒
 
-- 局域网版默认只监听内网，**不要**把端口直接映射到公网。
+- 公网访问请务必开启 HTTPS（`config.json` 里 `"https": true`，或放在 TLS 反向代理后面）；纯 HTTP 会让画面和 token 明文上网。
 - token 是访问密码，`访问地址.txt` 和程序窗口里有明文；不要把带 token 的地址截图发到群里。
+- 公网中转的控制端口用 TLS（`--tunnel-cert/--tunnel-key` 或反向代理），并设置强 token；只放行需要的端口。
 - 热点 / Wi-Fi 请设置强密码（WPA2 以上），局域网内别人拿到 token 也能控制。
 - 改 token：编辑 `config.json` 的 `token` 后重启程序，手机重新打开带新 token 的地址。
 
@@ -172,7 +177,7 @@ python monitor-lan.py
 
 **实时画面**
 - 屏幕 / 摄像头切换，JPEG 帧通过 WebSocket 低延迟推流
-- 多设备列表（局域网版默认一台；远程版可挂多台）
+- 单机一个地址；多台电脑可分别部署（公网用不同端口/中转实例）
 - 实时帧率、CPU / 内存 / 网络速率显示
 - 在岗 / 离开状态检测
 - 静默节能：无人观看时电脑端完全静默（零截屏、零开销），有人观看立即恢复
@@ -216,57 +221,68 @@ python monitor-lan.py
 
 ## 架构
 
-**局域网版（默认）**
+**同一套程序，两种到达方式**
 
 ```
-手机浏览器 (H5)
-     │  http / ws（同一热点或局域网）
-     ▼
-受控电脑：monitor-lan.py
-     ├─ aiohttp 服务器：页面 + WebSocket + 存证截图
-     └─ 本机采集/控制引擎：mss 截屏 / OpenCV 摄像头 / pynput 键鼠
+内网：手机浏览器 ── http/ws ──────────────► 受控电脑 monitor-lan.py
+公网：手机浏览器 ── http/ws ──► 公网中转机（只转发 TCP）──► 受控电脑 monitor-lan.py
+　　　　　　　　　　　　　  (--tunnel-server)   (--tunnel-client)
 ```
 
-**远程版（保留，可选）**
-
-```
-手机浏览器 (H5)
-     │  wss
-     ▼
-Linux 服务器 (aiohttp WebSocket 中继 + 静态文件 + 截图存储)
-     │  wss
-     ▼
-Windows 电脑 Agent (mss 截屏 / OpenCV 摄像头 / pynput 键鼠)
-```
+页面、接口、WebSocket、文件上传/下载、录屏/存证、声音推流全部由电脑端提供；中转机不解析内容，只用同一套程序转发。
 
 ## 技术栈
 
 | 端 | 技术 |
 |---|---|
-| 服务端 / 受控端（局域网版一体） | Python 3.8+ / aiohttp / mss / OpenCV / pynput / psutil / tkinter |
+| 服务端 / 受控端（一体程序） | Python 3.8+ / aiohttp / mss / OpenCV / pynput / psutil / tkinter |
 | 手机端 | 原生 HTML / CSS / JavaScript（无框架，无外部 CDN） |
-| 远程版服务器 | Python 3.8+ / aiohttp / WebSocket |
+| 公网中转（可选） | 同一个 monitor-lan.py 的 `--tunnel-server` 模式（纯 TCP 隧道 + WebSocket 控制） |
 
-## 远程版（原方案）
+## 公网访问（同一程序）
 
-目录 `server/`（Linux 中继）和 `agent/`（Windows 采集端）保持原样，仍可用：
+不需要另装一套「远程版」。三种方式任选：
 
+### 方式 1：有公网 IP / IPv6 —— 端口映射
+把路由器/防火墙的 8000 端口映射到电脑；手机打开公网地址（和局域网地址同一个程序、同一套功能）。
+
+### 方式 2：没有公网 IP —— 本程序自带公网中转（推荐）
+
+公网服务器（Linux/Windows 均可）：
 ```bash
-# 服务器
-cd server && pip3 install -r requirements.txt
-cp config.example.json config.json   # 填入强随机 token
-python3 monitor-server.py
-
-# 电脑端
-cd agent && pip install -r requirements.txt
-pip install opencv-python numpy
-cp config.example.json config.json   # 填服务器 wss://域名/ws 和 token
-python monitor-agent.py
+python3 monitor-lan.py --tunnel-server --tunnel-token <强随机token> \
+  --tunnel-control-port 7001 --tunnel-public-port 8000
+# 可选 TLS：--tunnel-cert cert.pem --tunnel-key key.pem
 ```
+电脑端（正常启动本程序，加隧道客户端参数）：
+```bash
+python monitor-lan.py --tunnel-client wss://公网IP:7001 --tunnel-token <同一个token>
+```
+手机访问：`http://公网IP:8000/?token=<电脑端token>`。如果电脑端开了 HTTPS，就用 `https://...`（隧道是纯 TCP 转发，HTTPS 端到端不受影响）。
 
-注意：远程版需要公网服务器 + 域名 + HTTPS/WSS；局域网版不需要。
+也可以不用命令行，直接写进 `config.json`：
+- 电脑端：`"tunnel_client": "wss://公网IP:7001"`，`"tunnel_token": "<和公网机一致>"`
+- 公网机：`"tunnel_server": true`，`"tunnel_control_port": 7001`，`"tunnel_public_port": 8000`
+
+注意事项：
+- 电脑端本地照常监听，局域网地址仍可用；两端功能完全一致。
+- 中转机只做 TCP 转发，不保存画面/文件/存证；数据仍在受控电脑。
+- 公网中转控制端口建议用 TLS；手机走 HTTPS 需在电脑端 `config.json` 开启 `"https": true`。
+- 一台中转机一个公网端口对应一台电脑；多台电脑可起多个中转实例/端口。
+- 公网地址访问时，首次需在手机浏览器信任电脑端的自签证书（点「高级 → 继续前往」）。
+
+### 方式 3：第三方隧道
+frp、Cloudflare Tunnel、Tailscale 等把电脑 8000 端口暴露出去同样可用——因为它们转发的是同一个程序。
+
+> v4.8 起移除了旧的 `server/` + `agent/` 远程版（功能严重落后、接口也不兼容）；公网请按上面方式用同一程序。
 
 ## 更新记录
+
+**v4.8（2026-12）**
+- 公网/内网统一：删除旧的 `server/` + `agent/` 远程版，只保留一套程序；公网访问复用同一套页面/接口/全部功能
+- 新增内置公网隧道：公网机 `--tunnel-server`、电脑端 `--tunnel-client`，纯 TCP 转发（HTTP/HTTPS/WebSocket/断点续传上传下载/录屏/声音全部透明）
+- 公网中转只转发字节，不存储数据；支持 `--tunnel-cert/--tunnel-key` 给控制通道加 TLS，手机端可继续用 HTTPS
+- 文档重写：内网/公网访问方式、安全提醒、架构图统一
 
 **v4.7（2026-12）**
 - 文件上传改为**分块断点续传**（2MB/块，单文件最大 2GB）：中断/换网后重新选择同名文件会从已传字节继续；新的 `/upload_status`、`/upload_chunk` 接口
@@ -387,7 +403,7 @@ python monitor-agent.py
 
 ## 安全提醒
 
-- 请务必使用强随机 token；局域网版不要直接暴露到公网
+- 请务必使用强随机 token；公网访问务必开启 HTTPS（或放在 TLS 反向代理/隧道之后）
 - 本工具用于监控你自己或已获授权的设备，滥用责任自负
 
 ## License

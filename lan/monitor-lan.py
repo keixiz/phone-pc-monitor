@@ -93,7 +93,7 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.7"
+APP_VERSION = "4.8"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -159,6 +159,14 @@ DEFAULT_CONFIG = {
     "demo": False,            # 合成画面（调试用）
     "https": False,           # 自签 HTTPS（手机麦克风/按住说话需要）
     "upload_dir": "",          # 手机上传文件默认保存目录（留空=用户下载/桌面等）
+    "tunnel_server": False,    # 公网机模式：只做反向隧道（与 --tunnel-server 等价）
+    "tunnel_client": "",       # 电脑端公网隧道地址，如 wss://公网IP:7001（留空=不启用）
+    "tunnel_token": "",        # 隧道鉴权 token（留空=用上面的 token）
+    "tunnel_control_port": 7001,
+    "tunnel_public_port": 8000,
+    "tunnel_cert": "",         # 公网机可选 TLS 证书（wss 用）
+    "tunnel_key": "",          # 公网机可选 TLS 私钥
+    "tunnel_insecure": False,  # 电脑端连 wss 自签证书时跳过校验
     "notify": {               # 锁屏推送（局域网一般用不到，默认关闭）
         "channel": "off",     # off / ntfy / serverchan
         "topic": "",
@@ -204,6 +212,8 @@ def _validate_config(cfg, user_keys=()):
         "proof_retention_days": (0, 365),
         "record_max_minutes": (0, 600),
         "audio_loopback_volume": (0, 100),
+        "tunnel_control_port": (1, 65535),
+        "tunnel_public_port": (1, 65535),
     }
     for key, (lo, hi) in int_ranges.items():
         try:
@@ -242,6 +252,10 @@ def _validate_config(cfg, user_keys=()):
         cfg["allow_commands"] = cfg["allow_commands"].strip().lower() in ("1", "true", "yes", "on")
     if not isinstance(cfg.get("allow_commands"), bool):
         cfg["allow_commands"] = False
+    if isinstance(cfg.get("tunnel_server"), str):
+        cfg["tunnel_server"] = cfg["tunnel_server"].strip().lower() in ("1", "true", "yes", "on")
+    else:
+        cfg["tunnel_server"] = bool(cfg.get("tunnel_server"))
     qa = cfg.get("quick_apps")
     if not isinstance(qa, dict) or not qa:
         cfg["quick_apps"] = dict(DEFAULT_CONFIG["quick_apps"])
@@ -315,6 +329,17 @@ def parse_args(argv=None):
     ap.add_argument("--probe", action="store_true", help="只做摄像头检测并写出 摄像头检测.txt，然后退出")
     ap.add_argument("--run", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--no-guardian", action="store_true", help="不启用守护进程，直接运行（调试用）")
+    ap.add_argument("--tunnel-server", action="store_true",
+                    help="公网机模式：只做反向隧道（不采集），把本机公网端口转发到电脑端同一程序")
+    ap.add_argument("--tunnel-client", metavar="WS_URL",
+                    help="电脑端连接公网机隧道，如 ws://公网IP:7001（需加 --tunnel-token）")
+    ap.add_argument("--tunnel-token", default="", help="隧道鉴权令牌（默认用 config.json 的 token）")
+    ap.add_argument("--tunnel-control-port", type=int, default=None, help="公网机隧道控制端口（默认 7001）")
+    ap.add_argument("--tunnel-public-port", type=int, default=None, help="公网机对外访问端口（默认 8000）")
+    ap.add_argument("--tunnel-bind", default="0.0.0.0", help="公网机隧道监听地址（默认 0.0.0.0）")
+    ap.add_argument("--tunnel-cert", default="", help="公网机隧道 TLS 证书（可选，wss 用）")
+    ap.add_argument("--tunnel-key", default="", help="公网机隧道 TLS 私钥（可选）")
+    ap.add_argument("--tunnel-insecure", action="store_true", help="电脑端连接 wss 自签证书时跳过校验")
     return ap.parse_args(argv)
 
 
@@ -5172,10 +5197,268 @@ async def file_download(request):
         return web.Response(status=500, text="下载失败: %s" % e)
 
 
+# ---------- 公网隧道：同一程序的手机页面/接口，经公网机端口转发 ----------
+# 公网机: python monitor-lan.py --tunnel-server --tunnel-token <token> --tunnel-control-port 7001 --tunnel-public-port 8000
+# 电脑端: python monitor-lan.py --tunnel-client ws://公网IP:7001 --tunnel-token <token>
+# 手机访问: http://公网IP:8000/?token=<电脑端token> （和局域网地址访问完全相同的功能）
+
+_TUNNEL = {"control": None, "pending": {}, "data_done": {}, "counter": 0, "token": ""}
+
+
+def _tunnel_token():
+    return str(ARGS.tunnel_token or CONFIG.get("tunnel_token") or CONFIG.get("token") or "")
+
+
+def _tunnel_client_url():
+    return str(ARGS.tunnel_client or CONFIG.get("tunnel_client") or "").strip()
+
+
+def _tunnel_control_port():
+    return int(ARGS.tunnel_control_port or CONFIG.get("tunnel_control_port") or 7001)
+
+
+def _tunnel_public_port():
+    return int(ARGS.tunnel_public_port or CONFIG.get("tunnel_public_port") or 8000)
+
+
+def _tunnel_auth(request):
+    try:
+        return secrets.compare_digest(request.query.get("token", ""), _tunnel_token())
+    except Exception:
+        return False
+
+
+async def tunnel_ctrl(request):
+    if not _tunnel_auth(request):
+        return web.Response(status=401, text="unauthorized")
+    ws = web.WebSocketResponse(heartbeat=30)
+    await ws.prepare(request)
+    old = _TUNNEL.get("control")
+    _TUNNEL["control"] = ws
+    if old is not None and old is not ws:
+        try:
+            await old.close()
+        except Exception:
+            pass
+    log.info("公网隧道：电脑端已连接 (%s)", request.remote)
+    try:
+        async for _ in ws:
+            pass
+    finally:
+        if _TUNNEL.get("control") is ws:
+            _TUNNEL["control"] = None
+            log.info("公网隧道：电脑端已断开")
+    return ws
+
+
+async def tunnel_data(request):
+    if not _tunnel_auth(request):
+        return web.Response(status=401, text="unauthorized")
+    cid = str(request.query.get("id", ""))
+    ws = web.WebSocketResponse(heartbeat=30, max_msg_size=64 * 1024 * 1024)
+    await ws.prepare(request)
+    fut = _TUNNEL["pending"].pop(cid, None)
+    if fut is None or fut.done():
+        await ws.close()
+        return ws
+    done = asyncio.get_running_loop().create_future()
+    _TUNNEL["data_done"][cid] = done
+    fut.set_result(ws)
+    try:
+        await done
+    finally:
+        _TUNNEL["data_done"].pop(cid, None)
+    return ws
+
+
+async def _pipe_tcp_ws(reader, writer, ws, cid=None):
+    async def tcp_to_ws():
+        while True:
+            data = await reader.read(65536)
+            if not data:
+                break
+            await ws.send_bytes(data)
+
+    async def ws_to_tcp():
+        async for msg in ws:
+            if msg.type == aiohttp.WSMsgType.BINARY:
+                writer.write(msg.data)
+                await writer.drain()
+            elif msg.type in (aiohttp.WSMsgType.ERROR, aiohttp.WSMsgType.CLOSE,
+                              aiohttp.WSMsgType.CLOSED):
+                break
+
+    t1 = asyncio.create_task(tcp_to_ws())
+    t2 = asyncio.create_task(ws_to_tcp())
+    try:
+        await asyncio.wait({t1, t2}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for t in (t1, t2):
+            if not t.done():
+                t.cancel()
+        try:
+            await ws.close()
+        except Exception:
+            pass
+        try:
+            writer.close()
+        except Exception:
+            pass
+        if cid is not None:
+            done_fut = _TUNNEL.get("data_done", {}).pop(cid, None)
+            if done_fut is not None and not done_fut.done():
+                done_fut.set_result(None)
+
+
+async def _tunnel_handle_tcp(reader, writer):
+    ctrl = _TUNNEL.get("control")
+    if ctrl is None or ctrl.closed:
+        try:
+            writer.close()
+        except Exception:
+            pass
+        return
+    _TUNNEL["counter"] += 1
+    cid = "c%d" % _TUNNEL["counter"]
+    loop = asyncio.get_running_loop()
+    fut = loop.create_future()
+    _TUNNEL["pending"][cid] = fut
+    try:
+        await ctrl.send_str(json.dumps({"type": "open", "id": cid}))
+        ws = await asyncio.wait_for(fut, 10)
+    except Exception as e:
+        _TUNNEL["pending"].pop(cid, None)
+        log.warning("公网隧道：请求电脑端数据连接失败: %s", e)
+        try:
+            writer.close()
+        except Exception:
+            pass
+        return
+    try:
+        await _pipe_tcp_ws(reader, writer, ws, cid)
+    except Exception as e:
+        log.warning("公网隧道数据转发中断: %s", e)
+
+
+async def run_tunnel_server():
+    """公网机模式：TCP 端口 -> 电脑端同一程序（页面/接口/WebSocket 全透明）"""
+    token = _tunnel_token()
+    if not token:
+        log.error("公网隧道：缺少 --tunnel-token / config.json token")
+        return
+    _TUNNEL["token"] = token
+    app = web.Application()
+    app.router.add_get("/tunnel_ctrl", tunnel_ctrl)
+    app.router.add_get("/tunnel_data", tunnel_data)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    ssl_ctx = None
+    cert = ARGS.tunnel_cert or CONFIG.get("tunnel_cert") or ""
+    key = ARGS.tunnel_key or CONFIG.get("tunnel_key") or ""
+    if cert and key:
+        try:
+            ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ssl_ctx.load_cert_chain(cert, key)
+        except Exception as e:
+            log.error("公网隧道 TLS 证书加载失败: %s", e)
+            ssl_ctx = None
+    cport, pport = _tunnel_control_port(), _tunnel_public_port()
+    site = web.TCPSite(runner, ARGS.tunnel_bind, cport, ssl_context=ssl_ctx)
+    await site.start()
+    server = await asyncio.start_server(_tunnel_handle_tcp, ARGS.tunnel_bind, pport)
+    log.info("公网隧道已启动：控制端口 %s，公网访问端口 %s（%s）",
+             cport, pport, "TLS" if ssl_ctx else "明文（公网建议加 TLS）")
+    log.info("电脑端运行: monitor-lan.py --tunnel-client %s://<本机公网地址>:%s --tunnel-token <token>",
+             "wss" if ssl_ctx else "ws", cport)
+    try:
+        await asyncio.Event().wait()
+    finally:
+        server.close()
+        await runner.cleanup()
+
+
+async def _tunnel_data_conn(base_url, token, cid, local_host, local_port, insecure):
+    url = base_url.rstrip("/") + "/tunnel_data?token=" + quote(token) + "&id=" + quote(str(cid))
+    ssl_arg = False if insecure else None
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.ws_connect(url, heartbeat=30, ssl=ssl_arg,
+                                          max_msg_size=64 * 1024 * 1024) as ws:
+                reader, writer = await asyncio.open_connection(local_host, local_port)
+
+                async def tcp_to_ws():
+                    while True:
+                        data = await reader.read(65536)
+                        if not data:
+                            break
+                        await ws.send_bytes(data)
+
+                async def ws_to_tcp():
+                    async for msg in ws:
+                        if msg.type == aiohttp.WSMsgType.BINARY:
+                            writer.write(msg.data)
+                            await writer.drain()
+                        elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.CLOSE,
+                                          aiohttp.WSMsgType.ERROR):
+                            break
+
+                t1 = asyncio.create_task(tcp_to_ws())
+                t2 = asyncio.create_task(ws_to_tcp())
+                try:
+                    await asyncio.wait({t1, t2}, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    for t in (t1, t2):
+                        if not t.done():
+                            t.cancel()
+                    try:
+                        writer.close()
+                    except Exception:
+                        pass
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        log.warning("公网隧道：数据连接失败: %s", e)
+
+
+async def tunnel_client_loop():
+    base = _tunnel_client_url().rstrip("/")
+    token = _tunnel_token()
+    local_port = int(CONFIG["port"])
+    local_host = str(CONFIG.get("host") or "127.0.0.1")
+    if local_host in ("0.0.0.0", "::", ""):
+        local_host = "127.0.0.1"
+    insecure = bool(ARGS.tunnel_insecure or CONFIG.get("tunnel_insecure"))
+    ssl_arg = False if insecure else None
+    log.info("公网隧道：正在连接 %s（本机端口 %s）", base, local_port)
+    while True:
+        try:
+            ctrl_url = base + "/tunnel_ctrl?token=" + quote(token)
+            async with aiohttp.ClientSession() as session:
+                async with session.ws_connect(ctrl_url, heartbeat=30, ssl=ssl_arg) as ws:
+                    log.info("公网隧道已连接")
+                    async for msg in ws:
+                        if msg.type == aiohttp.WSMsgType.TEXT:
+                            try:
+                                data = json.loads(msg.data)
+                            except Exception:
+                                continue
+                            if data.get("type") == "open":
+                                asyncio.create_task(_tunnel_data_conn(
+                                    base, token, data.get("id"), local_host, local_port, insecure))
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.warning("公网隧道连接失败: %s", e)
+        await asyncio.sleep(3)
+
+
 async def main():
     enable_dpi_awareness()
     if getattr(ARGS, "probe", False):
         run_camera_probe_cli()
+        return
+    if ARGS.tunnel_server or CONFIG.get("tunnel_server"):
+        await run_tunnel_server()
         return
     if not acquire_single_instance():
         os._exit(0)
@@ -5254,6 +5537,8 @@ async def main():
     tasks.append(asyncio.create_task(stream_watchdog(), name="stream-watchdog"))
     tasks.append(asyncio.create_task(heartbeat_loop(), name="heartbeat"))
     tasks.append(asyncio.create_task(retention_cleanup_loop(), name="retention-cleanup"))
+    if _tunnel_client_url():
+        tasks.append(asyncio.create_task(tunnel_client_loop(), name="tunnel-client"))
 
     try:
         await asyncio.Event().wait()
@@ -5279,7 +5564,7 @@ async def main():
 
 if __name__ == "__main__":
     try:
-        if ARGS.run or ARGS.probe or ARGS.no_guardian:
+        if ARGS.tunnel_server or ARGS.run or ARGS.probe or ARGS.no_guardian:
             if ARGS.probe:
                 asyncio.run(main())
             else:

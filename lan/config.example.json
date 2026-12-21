@@ -31,5 +31,13 @@
   },
   "upload_dir": "",
   "monitor_index": 1,
-  "allow_commands": false
+  "allow_commands": false,
+  "tunnel_server": false,
+  "tunnel_client": "",
+  "tunnel_token": "",
+  "tunnel_control_port": 7001,
+  "tunnel_public_port": 8000,
+  "tunnel_cert": "",
+  "tunnel_key": "",
+  "tunnel_insecure": false
 }
