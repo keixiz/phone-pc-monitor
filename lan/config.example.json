@@ -30,5 +30,6 @@
     "sendkey": ""
   },
   "upload_dir": "",
-  "monitor_index": 1
+  "monitor_index": 1,
+  "allow_commands": false
 }

@@ -93,7 +93,7 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.5"
+APP_VERSION = "4.6"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -154,6 +154,7 @@ DEFAULT_CONFIG = {
         "文件资源管理器": "explorer.exe",
         "计算器": "calc.exe",
     },
+    "allow_commands": False,  # 允许手机执行电脑命令（默认关闭；开启后仅 token 持有者可用）
     "demo": False,            # 合成画面（调试用）
     "https": False,           # 自签 HTTPS（手机麦克风/按住说话需要）
     "upload_dir": "",          # 手机上传文件默认保存目录（留空=用户下载/桌面等）
@@ -236,6 +237,10 @@ def _validate_config(cfg, user_keys=()):
         cfg["sync_delete"] = cfg["sync_delete"].strip().lower() in ("1", "true", "yes", "on")
     if not isinstance(cfg.get("sync_delete"), bool):
         cfg["sync_delete"] = bool(DEFAULT_CONFIG["sync_delete"])
+    if isinstance(cfg.get("allow_commands"), str):
+        cfg["allow_commands"] = cfg["allow_commands"].strip().lower() in ("1", "true", "yes", "on")
+    if not isinstance(cfg.get("allow_commands"), bool):
+        cfg["allow_commands"] = False
     qa = cfg.get("quick_apps")
     if not isinstance(qa, dict) or not qa:
         cfg["quick_apps"] = dict(DEFAULT_CONFIG["quick_apps"])
@@ -841,7 +846,7 @@ async def agent_loop(link):
                         "process_list", "toast", "audio_state", "camera_probe",
                         "input_lock_state", "recording_state",
                         "audio_loopback_state", "audio_chunk", "quick_result",
-                        "monitors", "clipboard"):
+                        "monitors", "clipboard", "command_result"):
                     if t == "audio_state":
                         hub.audio_state[name] = data
                     for v in viewer_targets(name):
@@ -999,7 +1004,7 @@ async def viewer_session(request, ws):
                            "audio_loopback_stop", "audio_loopback_volume",
                            "audio_loopback_status", "quick",
                            "input_lock_query", "get_monitors", "set_monitor",
-                           "get_clipboard"):
+                           "get_clipboard", "run_command"):
                     choice = hub.viewer_choice.get(ws)
                     if choice not in hub.agents and hub.agents:
                         choice = list(hub.agents)[0]
@@ -2158,6 +2163,28 @@ def open_path(target):
         log.error("打开 %s 失败: %s", target, e)
 
 
+def run_command_text(command, timeout=15):
+    """执行一条电脑命令并返回 (ok, output)。仅在 allow_commands=true 时由 dispatch 调用。"""
+    command = str(command or "").strip()
+    if not command:
+        return False, "空命令"
+    try:
+        if sys.platform == "win32":
+            proc = subprocess.run(["powershell", "-NoProfile", "-Command", command],
+                                  capture_output=True, timeout=timeout)
+        else:
+            proc = subprocess.run(["/bin/sh", "-c", command],
+                                  capture_output=True, timeout=timeout)
+        out = (proc.stdout + proc.stderr).decode("utf-8", "replace")
+        if len(out) > 20000:
+            out = out[:20000] + "\n…（输出过长已截断）"
+        return proc.returncode == 0, out
+    except subprocess.TimeoutExpired:
+        return False, "执行超时（%s 秒）" % timeout
+    except Exception as e:
+        return False, str(e)
+
+
 def read_clipboard():
     """读取电脑剪贴板文本（供手机端「读取电脑剪贴板」）"""
     try:
@@ -2693,6 +2720,17 @@ async def dispatch(link, state, screen_grab, cam, data):
     elif t == "get_clipboard":
         text = await run_blocking(read_clipboard)
         await link_send(link, {"type": "clipboard", "text": text})
+    elif t == "run_command":
+        if not CFG.get("allow_commands"):
+            msg = "命令执行未启用：在电脑 config.json 里设 \"allow_commands\": true 后重启"
+            await link_send(link, {"type": "toast", "text": msg})
+            await link_send(link, {"type": "command_result", "ok": False, "output": msg})
+        else:
+            cmd = str(data.get("command", ""))[:4000]
+            ok, out = await run_blocking(run_command_text, cmd)
+            log.info("手机执行命令: %s", cmd[:200])
+            await link_send(link, {"type": "command_result", "ok": ok,
+                                   "output": out, "command": cmd})
     elif t == "record_start":
         # 屏幕录制：只录屏幕源；切到摄像头时先提示，不启动。
         if state.get("source") != "screen":

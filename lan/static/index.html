@@ -301,6 +301,38 @@
   body.compact #fps { top: 6px; left: 6px; }
   body.compact #touch-toggle { top: 6px; right: 6px; }
 
+  /* 浅色主题 */
+  html[data-theme="light"] {
+    --bg: #f4f5f7; --bg2: #eceef1; --card: #ffffff; --card2: rgba(0,0,0,.03);
+    --line: rgba(0,0,0,.09); --line2: rgba(0,0,0,.18);
+    --border: var(--line); --glass: rgba(0,0,0,.02);
+    --txt: #1b1f27; --mut: #5c6675; --dim: #8b94a2;
+    --text2: #5c6675; --text3: #8b94a2;
+    --acc: #9a7b3f; --acc-ink: #ffffff;
+    --green: #15803d; --red: #dc2626; --amber: #a16207;
+    --shadow: 0 12px 30px rgba(0,0,0,.12);
+  }
+  html[data-theme="light"] body { background: var(--bg); color: var(--txt); }
+  html[data-theme="light"] .sheet, html[data-theme="light"] .login-card { background: #fff; }
+  html[data-theme="light"] #token-box { background: rgba(236,238,241,.9); }
+  html[data-theme="light"] .mask { background: rgba(0,0,0,.35); }
+  html[data-theme="light"] input[type=text], html[data-theme="light"] input[type=password],
+  html[data-theme="light"] select { background: #fff; }
+  html[data-theme="light"] #chat-log { background: #f7f8fa; }
+  html[data-theme="light"] .sheet-head .grip { background: rgba(0,0,0,.15); }
+  html[data-theme="light"] .stat, html[data-theme="light"] .chip,
+  html[data-theme="light"] .icon-btn, html[data-theme="light"] .base,
+  html[data-theme="light"] .subnav button { background: #fff; }
+  html[data-theme="light"] .base.primary, html[data-theme="light"] .chip.active { background: var(--acc); color: var(--acc-ink); }
+  html[data-theme="light"] #stage { background: #0b0d12; }
+
+  /* 系统页：点标题折叠分组 */
+  #view-system .section-title { cursor: pointer; position: relative; padding-right: 20px; user-select: none; }
+  #view-system .section-title::after { content: '▾'; position: absolute; right: 0; top: 0; opacity: .45;
+    font-size: 10px; transition: transform .15s; }
+  #view-system .section.collapsed > *:not(.section-title):not(.section-sub) { display: none !important; }
+  #view-system .section.collapsed .section-title::after { transform: rotate(-90deg); }
+
   #token-box { position: fixed; inset: 0; z-index: 200; background: rgba(4,7,13,.82); backdrop-filter: blur(8px); }
   #token-input { }
 </style>
@@ -314,6 +346,7 @@
       </div>
       <div class="tb-right">
         <div id="conn"><span id="dot" class="dot"></span><span id="status">连接中…</span></div>
+        <button id="btn-theme" class="icon-btn" title="切换主题" aria-label="切换主题"><svg class="ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button>
         <button id="btn-full" class="icon-btn" title="全屏"><svg class="ic-sm" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
         <button id="btn-pip" class="icon-btn" title="画中画" aria-label="画中画"><svg class="ic-sm" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="7" height="5" rx="1"/></svg></button>
         <button id="btn-land" class="icon-btn" title="横屏"><svg class="ic-sm" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M19 7l2 2-2 2"/><path d="M21 9H16"/></svg></button>
@@ -518,7 +551,9 @@
       <button data-scroll="sec-proof">存证</button>
       <button data-scroll="sec-wallpaper">壁纸</button>
       <button data-scroll="sec-conn">连接</button>
+      <button data-scroll="sec-cmd">命令</button>
       <button data-scroll="sec-chat">聊天</button>
+      <button id="sys-collapse">全部收起</button>
     </div>
     <div class="section" id="sec-conn">
       <div class="section-title">连接与二维码</div>
@@ -544,6 +579,9 @@
         <button id="act-reboot" class="base warn"><svg class="ic" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>重启</button>
         <button id="act-shutdown" class="base danger"><svg class="ic" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>关机</button>
         <button id="act-blackout" class="base"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>黑屏</button>
+      </div>
+      <div class="row">
+        <button id="act-privacy" class="base danger">隐私屏（黑屏+锁键鼠）</button>
       </div>
       <div class="row">
         <button id="act-display-off" class="base">息屏</button>
@@ -632,6 +670,13 @@
       <div class="section-sub">查看电脑正在运行的程序</div>
       <div class="row"><button id="btn-proc" class="base primary"><svg class="ic" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.2"/><circle cx="4" cy="12" r="1.2"/><circle cx="4" cy="18" r="1.2"/></svg>刷新进程列表</button></div>
       <div id="proc-list" class="list-box"></div>
+    </div>
+    <div class="section" id="sec-cmd">
+      <div class="section-title">命令执行（实验）</div>
+      <div class="section-sub">默认关闭：在电脑 config.json 里设 "allow_commands": true 并重启后才能用。执行 PowerShell 命令并回显输出。</div>
+      <input type="text" id="cmd-input" placeholder="例如: ipconfig /all">
+      <div class="row"><button id="cmd-run" class="base warn">执行命令</button></div>
+      <pre id="cmd-output" style="white-space:pre-wrap;word-break:break-all;font-size:11px;line-height:1.5;max-height:220px;overflow:auto;margin-top:8px;color:var(--mut)"></pre>
     </div>
 <div class="section" id="sec-wallpaper">
       <div class="section-title">换壁纸</div>
@@ -867,6 +912,10 @@
           $('clip-result').value = m.text || '';
           toast(m.text ? '已读取电脑剪贴板' : '电脑剪贴板为空');
         }
+        else if (m.type === 'command_result') {
+          var co = $('cmd-output');
+          if (co) co.textContent = (m.ok ? '' : '[失败] ') + (m.output || '(无输出)');
+        }
         else if (m.type === 'toast') toast(m.text);
         else if (m.type === 'frame') { lastHeader = {source: m.source, agent: m.agent}; }
         else if (m.type === 'stats') {
@@ -899,7 +948,14 @@
         else if (m.type === 'input_lock_state') {
           inputLockOn = !!m.on;
           updateInputLockUI();
-          if (!inputLockOn) toast('输入锁已解除');
+          if (!inputLockOn) {
+            toast('输入锁已解除');
+            if (privacyOn) {
+              privacyOn = false;
+              var pb = $('act-privacy');
+              if (pb) pb.textContent = '隐私屏（黑屏+锁键鼠）';
+            }
+          }
         }
         else if (m.type === 'recording_state') { updateRecUI(m); }
         else if (m.type === 'audio_loopback_state') { updateLbUI(m); }
@@ -1010,6 +1066,67 @@
       catch (e) { toast('复制失败，请长按手动复制'); }
     }
   };
+
+  // ---------- 主题 ----------
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem('pcm_theme'); } catch (e) {}
+    if (saved === 'light') document.documentElement.setAttribute('data-theme', 'light');
+    var b = $('btn-theme');
+    if (!b) return;
+    b.onclick = function () {
+      var light = document.documentElement.getAttribute('data-theme') === 'light';
+      if (light) document.documentElement.removeAttribute('data-theme');
+      else document.documentElement.setAttribute('data-theme', 'light');
+      try { localStorage.setItem('pcm_theme', light ? 'dark' : 'light'); } catch (e) {}
+      toast(light ? '已切换深色主题' : '已切换浅色主题');
+    };
+  })();
+
+  // ---------- 系统页折叠 ----------
+  document.querySelectorAll('#view-system .section-title').forEach(function (t) {
+    t.addEventListener('click', function () {
+      if (t.parentElement) t.parentElement.classList.toggle('collapsed');
+    });
+  });
+  (function () {
+    var btn = $('sys-collapse');
+    if (!btn) return;
+    var allCollapsed = false;
+    btn.onclick = function () {
+      allCollapsed = !allCollapsed;
+      document.querySelectorAll('#view-system .section').forEach(function (sec) {
+        sec.classList.toggle('collapsed', allCollapsed);
+      });
+      btn.textContent = allCollapsed ? '展开全部' : '全部收起';
+      btn.classList.toggle('on', allCollapsed);
+    };
+  })();
+
+  // ---------- 隐私屏（黑屏 + 屏蔽本机键鼠） ----------
+  var privacyOn = false;
+  $('act-privacy').onclick = function () {
+    privacyOn = !privacyOn;
+    send({ type: 'blackout', on: privacyOn });
+    send({ type: 'input_lock', on: privacyOn });
+    this.textContent = privacyOn ? '解除隐私屏' : '隐私屏（黑屏+锁键鼠）';
+    toast(privacyOn
+      ? '隐私屏已开启：电脑黑屏 + 本机键鼠失效，手机仍可控；30 分钟自动解除'
+      : '隐私屏已解除');
+  };
+
+  // ---------- 命令执行（需电脑端 allow_commands=true） ----------
+  (function () {
+    var run = $('cmd-run');
+    if (!run) return;
+    run.onclick = function () {
+      var c = $('cmd-input').value.trim();
+      if (!c) { toast('请输入命令'); return; }
+      if (!confirm('将在电脑上执行命令：\n' + c)) return;
+      $('cmd-output').textContent = '执行中…';
+      send({ type: 'run_command', command: c });
+    };
+  })();
 
   // ---------- 连接二维码 ----------
   function loadConnCard() {
