@@ -25,7 +25,9 @@
 1. **有公网 IP / IPv6**：把 8000 端口映射到电脑，手机打开公网地址。
 2. **本程序自带公网中转（推荐，无需公网 IP）**：
    ```bash
-   # 公网服务器（Linux/Windows 同一程序）
+   # 公网服务器（Linux，只需 aiohttp）
+   ./run_tunnel_server.sh <强随机token> 7001 8000
+   # 或手动：
    python3 monitor-lan.py --tunnel-server --tunnel-token <强随机token> \
      --tunnel-control-port 7001 --tunnel-public-port 8000
    # 可选 TLS：--tunnel-cert cert.pem --tunnel-key key.pem
@@ -33,6 +35,7 @@
    # 受控电脑（本地正常跑，加隧道客户端）
    python monitor-lan.py --tunnel-client wss://公网IP:7001 --tunnel-token <同一个token>
    ```
+   服务器只需放行 7001/TCP（隧道控制）和 8000/TCP（手机访问）；电脑无需公网 IP，只要能出网连服务器。
    手机访问 `http://公网IP:8000/?token=<电脑端token>`；电脑端开了 HTTPS 就用 `https://`。
    中转机只转发 TCP，不保存画面/文件/存证；局域网地址仍然可用。
    也可以直接改 `config.json`：电脑端填 `"tunnel_client": "wss://公网IP:7001"`、`"tunnel_token"`；公网机填 `"tunnel_server": true`、`"tunnel_control_port"`、`"tunnel_public_port"`。

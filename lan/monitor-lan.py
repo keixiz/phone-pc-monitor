@@ -93,7 +93,7 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.8"
+APP_VERSION = "4.9"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -164,6 +164,7 @@ DEFAULT_CONFIG = {
     "tunnel_token": "",        # 隧道鉴权 token（留空=用上面的 token）
     "tunnel_control_port": 7001,
     "tunnel_public_port": 8000,
+    "tunnel_bind": "0.0.0.0",  # 公网机监听地址
     "tunnel_cert": "",         # 公网机可选 TLS 证书（wss 用）
     "tunnel_key": "",          # 公网机可选 TLS 私钥
     "tunnel_insecure": False,  # 电脑端连 wss 自签证书时跳过校验
@@ -336,7 +337,7 @@ def parse_args(argv=None):
     ap.add_argument("--tunnel-token", default="", help="隧道鉴权令牌（默认用 config.json 的 token）")
     ap.add_argument("--tunnel-control-port", type=int, default=None, help="公网机隧道控制端口（默认 7001）")
     ap.add_argument("--tunnel-public-port", type=int, default=None, help="公网机对外访问端口（默认 8000）")
-    ap.add_argument("--tunnel-bind", default="0.0.0.0", help="公网机隧道监听地址（默认 0.0.0.0）")
+    ap.add_argument("--tunnel-bind", default=None, help="公网机隧道监听地址（默认取 config 的 0.0.0.0）")
     ap.add_argument("--tunnel-cert", default="", help="公网机隧道 TLS 证书（可选，wss 用）")
     ap.add_argument("--tunnel-key", default="", help="公网机隧道 TLS 私钥（可选）")
     ap.add_argument("--tunnel-insecure", action="store_true", help="电脑端连接 wss 自签证书时跳过校验")
@@ -5363,9 +5364,10 @@ async def run_tunnel_server():
             log.error("公网隧道 TLS 证书加载失败: %s", e)
             ssl_ctx = None
     cport, pport = _tunnel_control_port(), _tunnel_public_port()
-    site = web.TCPSite(runner, ARGS.tunnel_bind, cport, ssl_context=ssl_ctx)
+    bind = str(ARGS.tunnel_bind or CONFIG.get("tunnel_bind") or "0.0.0.0")
+    site = web.TCPSite(runner, bind, cport, ssl_context=ssl_ctx)
     await site.start()
-    server = await asyncio.start_server(_tunnel_handle_tcp, ARGS.tunnel_bind, pport)
+    server = await asyncio.start_server(_tunnel_handle_tcp, bind, pport)
     log.info("公网隧道已启动：控制端口 %s，公网访问端口 %s（%s）",
              cport, pport, "TLS" if ssl_ctx else "明文（公网建议加 TLS）")
     log.info("电脑端运行: monitor-lan.py --tunnel-client %s://<本机公网地址>:%s --tunnel-token <token>",

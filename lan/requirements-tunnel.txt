@@ -1,0 +1,2 @@
+# 公网中转服务器只需要这一个依赖（tunnel-server 模式不采集屏幕）
+aiohttp

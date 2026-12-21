@@ -250,10 +250,14 @@ python monitor-lan.py
 
 公网服务器（Linux/Windows 均可）：
 ```bash
+# Linux 一键脚本（只装 aiohttp，不装屏幕采集那些依赖）
+./run_tunnel_server.sh <强随机token> 7001 8000
+# 或手动：
 python3 monitor-lan.py --tunnel-server --tunnel-token <强随机token> \
   --tunnel-control-port 7001 --tunnel-public-port 8000
 # 可选 TLS：--tunnel-cert cert.pem --tunnel-key key.pem
 ```
+公网服务器只需要放行 **7001/TCP（隧道控制）** 和 **8000/TCP（手机访问）**；本机不需要公网 IP，只要能出网连到服务器即可。
 电脑端（正常启动本程序，加隧道客户端参数）：
 ```bash
 python monitor-lan.py --tunnel-client wss://公网IP:7001 --tunnel-token <同一个token>
@@ -277,6 +281,12 @@ frp、Cloudflare Tunnel、Tailscale 等把电脑 8000 端口暴露出去同样�
 > v4.8 起移除了旧的 `server/` + `agent/` 远程版（功能严重落后、接口也不兼容）；公网请按上面方式用同一程序。
 
 ## 更新记录
+
+**v4.9（2026-12）**
+- 无公网 IP 场景增强：新增公网服务器最小依赖 `requirements-tunnel.txt`（只装 aiohttp）和 `run_tunnel_server.sh` 一键启动脚本
+- 公网中转监听地址支持 `config.json` 的 `tunnel_bind` 配置（默认 0.0.0.0）
+- 文档补充：公网机只需放行 7001/TCP（控制）和 8000/TCP（手机访问）；电脑无需公网 IP，只要能出网连服务器
+- v4.8 已验证经公网隧道访问的页面、接口、WebSocket 推流与局域网访问完全一致
 
 **v4.8（2026-12）**
 - 公网/内网统一：删除旧的 `server/` + `agent/` 远程版，只保留一套程序；公网访问复用同一套页面/接口/全部功能
