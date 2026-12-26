@@ -1,0 +1,37 @@
+name: 测试
+
+# 单测 + demo 模式冒烟测试。只装轻量依赖（aiohttp / Pillow）：
+# demo 模式用合成画面，不需要 Windows，也不需要 mss / pynput / cv2。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装测试依赖
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install aiohttp Pillow pytest
+
+      - name: 跑测试
+        run: python -m pytest tests -q
+
+      - name: 校验 tag 与 APP_VERSION 一致
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: python tools/check_version.py "${{ github.ref_name }}"
