@@ -1011,7 +1011,9 @@
         }
         return;
       }
-      if (!lastHeader || lastHeader.agent !== selected) return;
+      // 帧头里没带 agent 的老版本/自采集场景不要整帧丢弃，服务端本就只推当前选中设备的画面
+      if (!lastHeader) return;
+      if (lastHeader.agent && lastHeader.agent !== selected) return;
       lastFrameAt = Date.now();
       // 只留最新一帧，绘制合并到下一次 rAF：一帧还没画完又来新帧就覆盖，
       // 手机弱网/后台时不会堆积一堆 Blob 和待解码的 JPEG。

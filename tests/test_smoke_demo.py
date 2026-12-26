@@ -1,8 +1,10 @@
-"""端到端冒烟测试：用合成画面模式真起一个进程，验证服务能起来、页面能拿到。
+"""端到端冒烟测试：用合成画面模式真起一个进程，验证服务能起来、画面能真的推出来。
 
-不做界面断言（浏览器那层人工验），只保证"改完还能启动 + 关键接口有响应"，
-CI 上跑一次大约 3 秒，能挡住 90% 的低级回归（导入错误、语法错误、路由写错）。
+不做界面断言（浏览器那层人工验），只保证"改完还能启动 + 关键接口有响应 + 画面帧能到"，
+CI 上跑一次几秒，能挡住 90% 的低级回归（导入错误、语法错误、路由写错、帧头缺字段）。
 """
+import asyncio
+import contextlib
 import gzip
 import json
 import os
@@ -36,7 +38,9 @@ def _http_json(url, timeout=3):
         return json.loads(r.read().decode("utf-8"))
 
 
-def test_demo_mode_serves_health_and_page(lan_copy):
+@contextlib.contextmanager
+def demo_server(lan_copy):
+    """起一个 --demo 服务，yield (port, token)，退出时收干净"""
     port = _free_port()
     cfg_path = os.path.join(lan_copy, "config.json")
     if os.path.isfile(cfg_path):
@@ -49,7 +53,6 @@ def test_demo_mode_serves_health_and_page(lan_copy):
         text=True, errors="replace",
     )
     try:
-        health = None
         token = None
         deadline = time.time() + STARTUP_TIMEOUT
         while time.time() < deadline:
@@ -63,13 +66,27 @@ def test_demo_mode_serves_health_and_page(lan_copy):
                     token = None
             if token:
                 try:
-                    health = _http_json("http://127.0.0.1:%s/health?token=%s" % (port, token))
+                    _http_json("http://127.0.0.1:%s/health?token=%s" % (port, token))
                     break
                 except Exception:
-                    pass
+                    token = None
             time.sleep(0.3)
+        assert token, "服务在 %s 秒内没有起来" % STARTUP_TIMEOUT
+        yield port, token
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        out = proc.stdout.read() if proc.stdout else ""
+        if proc.returncode not in (0, -15, 143):
+            raise AssertionError("进程退出码 %s：\n%s" % (proc.returncode, out))
 
-        assert health is not None, "服务在 %s 秒内没有起来" % STARTUP_TIMEOUT
+
+def test_demo_mode_serves_health_and_page(lan_copy):
+    with demo_server(lan_copy) as (port, token):
+        health = _http_json("http://127.0.0.1:%s/health?token=%s" % (port, token))
         assert health.get("ok") is True
         assert health.get("port") == port
 
@@ -90,12 +107,47 @@ def test_demo_mode_serves_health_and_page(lan_copy):
         # 同步清单接口（走 sha256 缓存的那条路径）
         sync = _http_json("http://127.0.0.1:%s/sync_list?token=%s" % (port, token))
         assert isinstance(sync.get("files"), list)
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        out = proc.stdout.read() if proc.stdout else ""
-        if proc.returncode not in (0, -15, 143):
-            raise AssertionError("进程退出码 %s：\n%s" % (proc.returncode, out))
+
+
+async def _collect_frames(port, token, want=2, timeout=15):
+    """连上看端，收帧头 + 二进制画面；返回 (帧头列表, 二进制帧数, 总字节)"""
+    import aiohttp
+
+    headers, bins, total = [], 0, 0
+    deadline = time.time() + timeout
+    async with aiohttp.ClientSession() as s:
+        async with s.ws_connect(
+                "ws://127.0.0.1:%s/ws?role=viewer&token=%s" % (port, token)) as ws:
+            while bins < want and time.time() < deadline:
+                left = max(0.5, deadline - time.time())
+                try:
+                    msg = await asyncio.wait_for(ws.receive(), timeout=left)
+                except asyncio.TimeoutError:
+                    break
+                if msg.type == aiohttp.WSMsgType.TEXT:
+                    try:
+                        d = json.loads(msg.data)
+                    except Exception:
+                        continue
+                    if d.get("type") == "frame":
+                        headers.append(d)
+                elif msg.type == aiohttp.WSMsgType.BINARY:
+                    bins += 1
+                    total += len(msg.data)
+    return headers, bins, total
+
+
+def test_viewer_receives_frames(lan_copy):
+    """画面链路必须真的通：帧头带 agent、后面跟着 JPEG 字节。
+
+    帧头缺 agent 时，手机端会把它当成「别的设备的画面」整帧丢掉，屏幕一片黑；
+    这个用例就是钉住这个契约。
+    """
+    with demo_server(lan_copy) as (port, token):
+        headers, bins, total = asyncio.run(_collect_frames(port, token))
+        assert bins >= 2, "15 秒内只收到 %d 帧画面（推流链路可能断了）" % bins
+        assert headers, "收到画面字节但没有帧头，手机端会丢掉这些帧"
+        hdr = headers[-1]
+        assert hdr.get("agent"), "帧头里没有 agent，手机端会丢弃画面：%r" % hdr
+        assert hdr.get("source") == "screen"
+        assert total > 0

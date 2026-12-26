@@ -958,6 +958,11 @@ async def agent_loop(link):
                 st["bytes"] = len(payload)
                 header = hub.agents[name].pop("pending_frame", None) or {
                     "type": "frame", "source": source, "agent": name}
+                # 帧头以网关为准：采集端自己发的 header 可能没带 agent/source，
+                # 手机端全靠 agent 判断这一帧是不是当前选中设备，缺了就会把画面整体丢掉。
+                header["type"] = "frame"
+                header["agent"] = name
+                header["source"] = source
                 for v in viewer_targets(name):
                     await send_viewer_frame(v, header, payload)
     finally:
