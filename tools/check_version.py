@@ -11,6 +11,16 @@ import os
 import re
 import sys
 
+# Windows GitHub runner 默认区域编码可能为 cp1252，打印中文提示前强制 stdout/stderr 使用 UTF-8，
+# 避免 print 本身抛 UnicodeEncodeError 误判为版本不一致。
+for _stream in (getattr(sys, "stdout", None), getattr(sys, "stderr", None)):
+    _reconf = getattr(_stream, "reconfigure", None)
+    if callable(_reconf):
+        try:
+            _reconf(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
