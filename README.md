@@ -1,440 +1,591 @@
-# Phone PC Monitor
+<div align="center">
 
-通过手机浏览器远程查看和控制电脑：实时屏幕 / 摄像头画面、鼠标键盘远程操作、系统命令执行、屏幕字幕推送等。纯 Web 方案，手机端无需安装 App，打开浏览器即用。
+<a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.12">
+  <img src="docs/readme/banner.png" alt="Phone PC Monitor - 手机浏览器就是你的随身电脑控制台" width="100%" />
+</a>
 
-> 本项目在开发过程中使用了 AI 编程助手辅助编写，由作者主导架构设计与调试。
+<h1>Phone PC Monitor</h1>
 
-## 一个程序，内网/公网同一套功能
+<p>
+  <strong>一台电脑运行一个程序，手机浏览器打开即控。</strong><br/>
+  实时画面、全功能键鼠、电脑声音、有声录屏、文件传输、窗口置前与虚拟屏 —— <strong>手机端零安装 App</strong>，内网直连与公网中转<strong>同一套程序、同一套页面、同一套功能</strong>。
+</p>
 
-只有一套程序（`lan/monitor-lan.py` / Windows 单文件 exe）。手机用内网地址还是公网地址访问，**页面、接口和全部功能完全一致**，区别只在网络地址怎么到达电脑：
+<p>
+  <a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.12"><img src="https://img.shields.io/github/v/release/keixiz/phone-pc-monitor?style=flat-square&color=d8b878&label=Release" alt="Release"></a>
+  <a href="https://github.com/keixiz/phone-pc-monitor/releases"><img src="https://img.shields.io/github/downloads/keixiz/phone-pc-monitor/total?style=flat-square&color=6ec3ff&label=Downloads" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-6ec3ff?style=flat-square&logo=windows&logoColor=white" alt="Platform">
+  <img src="https://img.shields.io/badge/Python-3.8%2B%20(CI%203.12)-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
+  <a href="#tests"><img src="https://img.shields.io/badge/pytest-263%20passed-52d273?style=flat-square" alt="Tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-d8b878?style=flat-square" alt="License"></a>
+  <a href="https://github.com/keixiz/phone-pc-monitor/stargazers"><img src="https://img.shields.io/github/stars/keixiz/phone-pc-monitor?style=flat-square&color=f1d59b&label=Stars" alt="Stars"></a>
+</p>
 
-| 访问方式 | 怎么用 | 需要 |
-|---|---|---|
-| **内网（热点 / 局域网）** | 手机打开 `http://电脑IP:8000/?token=...` | 电脑 + 手机在同一个网络 |
-| 公网（有公网 IP / IPv6） | 路由器把 8000 映射到电脑，手机打开公网地址 | 公网 IP / IPv6、放行防火墙 |
-| 公网（没有公网 IP，推荐） | 公网机运行本程序 `--tunnel-server`，电脑运行本程序 `--tunnel-client`，手机打开 `http://公网机:8000/?token=...` | 一台公网服务器（VPS） |
-| 第三方隧道 | frp / Cloudflare Tunnel / Tailscale 等把电脑 8000 暴露出去 | 对应工具 |
+<p>
+  <a href="https://github.com/keixiz/phone-pc-monitor/releases/download/v4.12/phone-pc-monitor-win.zip"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20%E7%AB%8B%E5%8D%B3%E4%B8%8B%E8%BD%BD-Windows%20v4.12%20%E6%AD%A3%E5%BC%8F%E7%89%88%20(zip)-d8b878?style=for-the-badge&labelColor=1a1b20" alt="立即下载 Windows v4.12" height="38"></a>
+  &nbsp;
+  <a href="#quickstart"><img src="https://img.shields.io/badge/%F0%9F%9A%80%20%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B-%E4%BD%BF%E7%94%A8%E6%95%99%E7%A8%8B-f5f2ea?style=for-the-badge&labelColor=1a1b20" alt="快速开始" height="38"></a>
+</p>
 
-> 旧的「`server/` + `agent/` 远程版」已移除：它缺少后来新增的文件传输、录屏、声音、主题、二维码等大量功能。现在**公网访问也直接用同一套程序**，不再维护第二套界面。
+<p>
+  <a href="#highlights"><b>✨ 核心亮点</b></a> ·
+  <a href="#gallery"><b>📸 界面实拍</b></a> ·
+  <a href="#architecture"><b>🏗️ 系统架构</b></a> ·
+  <a href="#quickstart"><b>🚀 快速开始</b></a> ·
+  <a href="#public-network"><b>🌍 公网访问</b></a> ·
+  <a href="#features"><b>🛠️ 功能全览</b></a> ·
+  <a href="#cli"><b>⌨️ 命令行参数</b></a> ·
+  <a href="#tests"><b>✅ 测试与性能</b></a> ·
+  <a href="#faq"><b>❓ 常见问题</b></a>
+</p>
+
+</div>
 
 ---
 
-## 快速开始（内网）
+<a id="highlights"></a>
+## ✨ 核心亮点
 
-```
-项目目录（`lan/`）：
-lan/
-├── monitor-lan.py          # 一体程序：服务器 + 本机采集/控制
-├── static/index.html       # 手机端页面（不用装 App）
-├── config.example.json     # 配置样例（首次运行自动生成 config.json）
-├── README.md               # 使用说明（内网/公网统一）
-├── requirements.txt
-├── 启动.bat                # 双击启动（自动装依赖）
-├── 启动热点并运行.bat      # 电脑开移动热点 + 启动程序
-├── 开启热点.ps1 / 关闭热点.ps1
-├── 开放防火墙.bat          # 首次运行：放行端口（管理员）
-├── 后台启动.vbs            # 无窗口静默运行
-├── 开机自启.bat / 开机自启-取消.bat
-└── 打包exe.bat             # 打包成单文件 exe
-```
+| 亮点 | 说明 |
+|---|---|
+| 🎛️ **画质四维独立，不再三档绑死** | **分辨率 / 帧率 / 码率上限 / 色度** 四个维度互不绑定，改一项其余不动。**`4:4:4 文字清晰`** 关闭色度抽样（`subsampling=0`），代码与彩色小字边缘不发虚、无彩边，且**纯软件编码无需显卡**；看视频切 `4:2:0 省流` 更省带宽。 |
+| ⚙️ **双环码控，带宽真压得下来** | 内环 `BitrateLimiter` 按原始编码字节动态调 JPEG 质量（4:4:4 保底质量 40 护住文字），外环 `TokenBucketShaper` 令牌桶硬限发送码率。原生 2K 4:4:4 设 3M 上限，实测从 **35.45 Mbps 压到 3.06 Mbps**（缩小 11.6 倍）且尺寸不缩水。 |
+| 🧠 **弱网自动阶梯 + 按设备记忆** | 「弱网自动降档」**只动设为「自动」的维度**——你手动锁死的 `720p` 或 `4:4:4` 绝不会被偷偷改掉。设置原子落盘 `quality_prefs.json` 绑定设备，刷新、断线重连甚至**重启服务端进程**都自动恢复。 |
+| 🔊 **电脑声音与有声录屏全链路** | `soundcard` WASAPI 系统回环抓电脑正在放的声音；IMA **ADPCM 4:1 压缩**（384 / 256 / 96 kbps 三档音质，带宽降到 PCM 的 1/4）+ **静音门控**（无声不发包、恢复首包自动重同步）。录屏可经 `ffmpeg` 混入 **AAC 128k** 音轨，产出**有声 MP4**。 |
+| ⌨️ **专业级远控输入体验** | 输入协议 v2 按下/抬起分离、**粘滞修饰键**（点一下金亮按住、再点松开）、中文 Unicode 整段直输；**键盘三模式**（草稿 / 直输 / 全键盘）、全屏悬浮键盘、镂空滚轮、**自定义快捷键**增删排序、**Pointer Lock 相对鼠标**（游戏转视角）、**IME 输入框焦点探测**。 |
+| 🌐 **一套程序打通内网与公网** | 同一 Wi-Fi / 手机热点 / 电脑热点直连零外网依赖；**UDP 45678 + HMAC-SHA256** 局域网安全搜电脑（广播不含 token 明文）；无公网 IP 时内置 `--tunnel-server` / `--tunnel-client` 纯 TCP 中转，也兼容 frp、Cloudflare Tunnel、Tailscale。 |
+| 🗂️ **文件、剪贴板与窗口运维** | **2MB 分块断点续传**（单文件最大 2GB）、上传整个文件夹保留目录、拖拽/粘贴上传、任务队列重试、zip 打包下载、HTTP Range 断点续传；剪贴板双向自动同步带防回环；远端窗口一键**切换置前**。 |
+| 🪟 **虚拟屏与隐私守护** | 虚拟显示器多插槽独立串流（不占物理显示器），断线宽限自动回收、物理屏真黑；一键隐私黑屏 + 本机输入锁（手机仍可控，定时自动解除防锁死）。 |
+| 🛡️ **工程级稳定与省心升级** | **守护进程看门狗**（卡死 180 秒自动拉起、连续崩溃回退旧版）+ 单实例防冲突；**热更新**直接上传 Release zip，sha256 校验 + 替换 + 30 秒未起监听**自动回滚**；无人观看时零截屏节能；一键诊断报告**不显示 token 明文**。 |
 
-### 1. 手机和电脑放到同一个网络
+---
 
-选一种：
+<a id="gallery"></a>
+## 📸 界面实拍
 
-**方式 A：手机开热点，电脑连手机（最简单，两边都不用有外网）**
-1. 手机打开「个人热点」（可设密码）。
-2. 电脑连上这个热点。
-3. 启动程序后，窗口会打印手机访问地址，形如 `http://192.168.43.12:8000/?token=xxxx`。
-4. 手机浏览器打开该地址即可。
+> 以下均为 **v4.12 真实界面实拍图**，统一黑金深色视觉，底部 5 大标签（画面 / 控制 / 声音 / 系统 / 更新）+ 顶部实时状态胶囊。
 
-**方式 B：电脑开移动热点，手机连电脑**（电脑本身要有网络，Wi-Fi 或网线都行）
-1. Windows：设置 → 网络和 Internet → 移动热点 → 打开。
-2. 手机连电脑发出的热点。
-3. 启动程序，手机打开 `http://192.168.137.1:8000/?token=xxxx`。
-   也可以用 `开启热点.ps1`（或 `启动热点并运行.bat`）自动开热点。
+### 1️⃣ 画质四维独立 · 全屏毛玻璃弹窗 · 电脑声音推流
 
-**方式 C：手机和电脑本来就同一个路由器 / Wi-Fi** —— 直接用，跳过热点。
+<table>
+  <tr>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/q2-quality-panel.png" alt="画质四维独立面板" height="500" /><br><sub><b>画质四维面板</b> · 720p / 30fps / 20M / 4:4:4</sub></td>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/q2-quality-fs.png" alt="全屏毛玻璃画质弹窗" height="500" /><br><sub><b>全屏毛玻璃弹窗</b> · 1080p / 60fps / 40M / 4:4:4</sub></td>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/q2-audio.png" alt="电脑声音推流面板" height="500" /><br><sub><b>电脑声音推流</b> · ADPCM 三档音质与静音门控</sub></td>
+  </tr>
+</table>
 
-程序启动后会写出 `访问地址.txt`，里面列出本机所有可用地址，手机打开任意一个都行（地址里已带 token，自动登录）。
+- **改画质不用退出全屏**：全屏画面上点画质按钮直接弹出与主面板同款的毛玻璃弹窗，实时显示「当前流」真实参数与链路状态。
+- **画面角标 HUD**：开启后在画面角落叠加实时帧率 / 分辨率 / 色度信息条，全屏办公或演示也能一眼核对当前流规格。
+- **声音干净省心**：电脑正在放的歌、视频声直接推到手机（不会误改用麦克风）；静音时自动不发包，支持音量独立调节与手机端静音。
 
-### 2. 电脑上启动
+### 2️⃣ 远程控制主页 · 虚拟屏多插槽 · 全屏悬浮键盘
 
-首次：
-```bat
-cd lan
+<table>
+  <tr>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/after-control.png" alt="远程控制主页" height="500" /><br><sub><b>远程控制主页</b> · 触控板 / 整段中文发送 / 功能键</sub></td>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/vd-ready.png" alt="虚拟屏多插槽" height="500" /><br><sub><b>虚拟屏多插槽</b> · 独立串流不占物理显示器</sub></td>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/p1-floatkb.png" alt="全屏悬浮键盘" height="500" /><br><sub><b>全屏悬浮键盘</b> · 可拖动半透明面板，边玩边输入</sub></td>
+  </tr>
+</table>
+
+### 3️⃣ 键盘三模式 · 窗口切换置前 · 自定义快捷键
+
+<table>
+  <tr>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/p1-keyboard3.png" alt="全键盘与粘滞修饰键" height="300" /><br><sub><b>全键盘模式</b> · Ctrl/Alt/Win 粘滞两态金亮</sub></td>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/p1-windows.png" alt="窗口切换置前" height="300" /><br><sub><b>窗口切换置前</b> · 列出远端窗口一键激活</sub></td>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/q2-tools.png" alt="自定义快捷键" height="300" /><br><sub><b>自定义快捷键</b> · 增删、排序、实时预览</sub></td>
+  </tr>
+</table>
+
+### 4️⃣ 剪贴板双向同步 · 设备台账 · 推流统计诊断
+
+<table>
+  <tr>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/p1-clipboard.png" alt="剪贴板自动同步" height="300" /><br><sub><b>剪贴板自动同步</b> · 指纹去重防 A→B→A 回环</sub></td>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/p1-ledger.png" alt="设备台账" height="300" /><br><sub><b>设备台账</b> · 在线绿点 / 离线灰点 / 备注同步</sub></td>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/p1-stats.png" alt="推流统计与卡顿诊断" height="300" /><br><sub><b>推流统计与诊断</b> · fps / 码率 / RTT / 降档深度</sub></td>
+  </tr>
+</table>
+
+---
+
+<a id="architecture"></a>
+## 🏗️ 系统架构
+
+<div align="center">
+  <img src="docs/readme/architecture.png" alt="Phone PC Monitor 系统架构图" width="100%" />
+</div>
+
+项目经历过「`server/` 远程版」与「`lan/` 局域网版」两套代码后，从 **v4.8 起彻底收敛为唯一一套一体程序**（`lan/monitor-lan.py` / `phone-pc-monitor.exe`）：
+
+- **被控电脑 = 服务端 + 采集控制端**：手机请求的 HTML、CSS、JS、HTTP 接口、WebSocket 推流、文件上传下载、声音与录屏全部由这一台电脑直接提供。前端资源全部内嵌本地、无任何外部 CDN，**断外网也能完整使用**。
+- **公网中转机只转发字节，不做逻辑**：开启 `--tunnel-server` 的公网 VPS 只做 TCP 转发，不解析业务内容、不保存画面/文件/存证；被控电脑用 `--tunnel-client` 主动出站连接 VPS（端口 `7001` 控制、`8000` 对外），NAT 后也能被手机访问。
+- **观看端相互隔离**：每个观看者独立发送队列（控制消息优先、画面只留最新帧），慢网络手机不会卡住其他人的画面；单条控制指令异常不会搞挂整条控制通道。
+
+---
+
+<a id="quickstart"></a>
+## 🚀 快速开始（5 分钟跑通）
+
+### 方式一：下载编译好的 exe（推荐，被控电脑不用装 Python）
+
+1. **下载**：点上方 [立即下载 v4.12 正式版 zip](https://github.com/keixiz/phone-pc-monitor/releases/download/v4.12/phone-pc-monitor-win.zip)，解压到一个**可写的文件夹**（如桌面或 `D:\phone-pc-monitor`，避免直接放 `C:\Program Files` 导致热更新无写权限）。
+   - 包内包含 `phone-pc-monitor.exe`（单文件自带 Python 运行时，**无黑窗口静默运行**）、`static/index.html`、`update-manifest.json`、`开放防火墙.bat`、`预设配置.bat`、`开机自启.bat`、`后台启动.vbs`、热点与摄像头检测脚本等。
+2. **放行防火墙（仅首次）**：右键 **`开放防火墙.bat`** → **以管理员身份运行**（放行默认 TCP `8000` 端口）。
+3. **启动程序**：双击 **`phone-pc-monitor.exe`**（或先双击 `预设配置.bat` 生成带强随机 token 的 `config.json`）。首次运行会在 exe 旁自动生成：
+   - `config.json`：配置文件（含随机 `token`）；
+   - `访问地址.txt`：列出当前电脑所有可访问地址，形如 `http://192.168.137.1:8000/?token=xxxxxxxx`（**已带 token，打开自动登录**）；
+   - `monitor-lan.log`：静默运行日志（排查问题时看它）。
+4. **手机连接**：确保手机与电脑网络互通（见下方三种组网方式），用浏览器打开 `访问地址.txt` 里的任意一个地址即可。也可以点页面「连接与二维码」用另一台手机扫码直连，或在 Safari / Chrome 菜单选「**添加到主屏幕**」，以后像 App 一样点开。
+
+> 💡 **首次运行小贴士**
+> - exe 首次启动会先自解压到临时目录，慢 1~2 秒属正常现象；任务管理器里看到**两个 `phone-pc-monitor.exe` 是正常的**（一个是守护进程、一个是主程序）。想彻底退出请结束守护进程或全部结束。
+> - 程序未购买商业代码签名证书，Windows SmartScreen 若提示「未知发布者」，点「**更多信息 → 仍要运行**」；个别杀毒软件对 PyInstaller 单文件程序有启发式误报，加入白名单即可。
+> - 远程控制全屏游戏或管理员权限窗口时，建议右键 exe **「以管理员身份运行」**，否则系统界面（UIPI）会拦截注入的鼠标键盘。
+
+### 方式二：从源码运行（适合二次开发）
+
+```bash
+git clone https://github.com/keixiz/phone-pc-monitor.git
+cd phone-pc-monitor/lan
+
+# 安装依赖（Windows 推荐 Python 3.12；仅跑公网中转 VPS 可只装 requirements-tunnel.txt）
 pip install -r requirements.txt
+
+# 启动一体服务（首次自动生成 config.json 与随机 token）
 python monitor-lan.py
 ```
-或直接双击 `启动.bat`（会检查并安装依赖）。
 
-首次运行还要放行防火墙（管理员权限，只做一次）：
-> 右键 `开放防火墙.bat` → 以管理员身份运行
+Windows 下也可以直接双击 `lan/启动.bat`（自动检查并安装依赖）。无显示器的 Linux 服务器想先验证链路与页面，可加 `--demo` 使用合成画面启动。
 
-运行时窗口会显示：
-```
-服务已启动: 监听 0.0.0.0:8000
-手机访问地址（手机与电脑在同一热点/局域网）：
-  http://192.168.137.1:8000/?token=xxxxxxxx
-```
+### 局域网 / 热点三种组网方式（都不需要公网）
 
-### 3. 手机打开
+| 方式 | 操作步骤 | 适合场景 |
+|---|---|---|
+| **A. 手机开热点，电脑连手机** | 1. 手机开「个人热点」并设密码；<br>2. 电脑 Wi-Fi 连上手机热点；<br>3. 启动程序，手机打开 `访问地址.txt` 中 `192.168.x.x` 的地址。 | **最推荐的无外网方案**，两边都不用有宽带/外网，即开即连。 |
+| **B. 电脑开移动热点，手机连电脑** | 1. Windows 设置 → 网络和 Internet → 移动热点 → 打开；<br>2. 手机连上电脑发出的 Wi-Fi（如 `192.168.137.1`）；<br>3. 也可右键运行 `启动热点并运行.bat` 自动开热点并启动。 | 电脑接着网线/Wi-Fi 上网，同时发热点给手机直连控制。 |
+| **C. 同一 Wi-Fi / 路由器局域网** | 手机和电脑接同一个路由器即可，启动后看 `访问地址.txt`。还可以点「系统 → 搜索局域网电脑」（UDP 45678）自动找到同网段其它电脑。 | 办公室、家庭固定网络。若搜不到，检查路由器是否开启了 **AP 隔离 / 访客网络隔离**。 |
 
-浏览器打开上面的地址，自动进入控制台；也可以「添加到主屏幕」，之后像 App 一样点开。
+### 老版本一键升级（热更新，不用手动拷 exe）
 
-`config.json` 首次运行自动生成，里面有随机 token；想改端口 / 设备名 / 帧率直接编辑它（改完重启程序）。
-
-### 4. 可选
-
-- **摄像头画面**：`pip install opencv-python numpy`，页面点「摄像头」即可切换。
-- **打包成 exe**（目标电脑不用装 Python）：运行 `打包exe.bat`，输出 `dist\phone-pc-monitor.exe`。把 exe 放到任意文件夹，双击运行，首次会在旁边生成 `config.json` 和 `访问地址.txt`。
-- **后台静默**：`后台启动.vbs`（无黑窗口）；`开机自启.bat` 把启动项加进用户启动目录（exe 版直接指向 exe，静默自启）。
-- **预设端口/token**：双击 `预设配置.bat` 生成 `config.json`（默认端口 8000，自动生成强 token 并显示访问地址）；也可以直接编辑 `config.example.json` 或 exe 旁的 `config.default.json`，首次运行会自动套用。
-- **临时换端口**：`python monitor-lan.py --port 8080`。
-- **无屏幕环境自测**：`python monitor-lan.py --demo`，用合成画面验证页面和推流。
-
-### 按住说话（语音喊话）
-
-浏览器用麦克风必须 HTTPS，所以要先打开自签 HTTPS：
-
-1. 编辑 `config.json`，把 `"https": false` 改成 `"https": true`（或在启动命令后加 `--https`），重启程序
-2. 程序会在同目录生成 `cert.pem` / `key.pem`（首次），访问地址变成 `https://电脑IP:8000/?token=...`
-3. 手机首次打开会提示「不安全」，点 **高级 → 继续前往**（自签证书正常现象）
-4. 更多 → 喊话 / 放音 → **按住说话**：按住录音，松开会转成 WAV 并立刻在电脑播放
-
-说明：
-- 要允许浏览器麦克风权限
-- 是「按住录音、松开发送」的对讲方式（延迟约 1 秒内），不是持续实时流；因为浏览器麦克风必须 HTTPS
-- 声音关不掉时点 **强制停止**（会停掉音乐、TTS 朗读和以前残留的朗读进程）；程序重启时也会清理残留朗读
-
-### 热更新（以后升级不用再拷 exe）
-
-1. 电脑上运行 v3.3 及以上版本（这是最后一个需要手动替换的版本）
-2. 手机打开控制台 → **更多 → 系统更新**
-3. 选择从 GitHub Releases 下载的 `phone-pc-monitor-win.zip`（不用解压），点 **上传更新包**
-4. 程序会校验版本和 sha256，显示「待应用」
-5. 点 **应用并重启**：页面文件立即生效，电脑端程序自己替换并重启，手机断线几秒后自动重连
-
-说明：
-- 程序目录必须**可写**（放在桌面/文档目录即可；放 Program Files 需用管理员运行，否则会提示没有写权限）
-- 更新包里的 `update-manifest.json` 带版本号和程序 sha256，下载不完整/被改过会被拒绝
-- 只上传你从自己仓库 Releases 下载的包；更新包会以程序权限运行
-- 只换页面（不含程序）的更新包可以免重启，上传后点应用即可
-
-### 没有 Python / 想直接拿 exe 跑
-
-**目标电脑用 exe 不需要装 Python**（exe 自带 Python 运行时）；需要 Python 的只是「打 exe 的那台机器」。
-
-> 详细图文步骤（含 Fork、手动触发、下载、首次运行）：[docs/build-windows-exe.md](docs/build-windows-exe.md)
-
-三条路，任选：
-
-1. **GitHub Actions 自动打（推荐，本地零环境）**
-   - 把仓库推到 GitHub（或 fork 后推），`.github/workflows/build-windows-exe.yml` 会在 GitHub 的 Windows 机器上自动打包
-   - 仓库页面 → Actions → 「打包 Windows exe」→ Run workflow
-   - 跑完在该次运行页面底部下载 `phone-pc-monitor-windows`，解压得到 `phone-pc-monitor.exe`
-   - 打 tag（`git tag v3.0 && git push --tags`）会自动发布到 Releases，手机/电脑直接下载
-2. **任意装过 Python 的 Windows**：把 `lan/` 拷过去，双击 `打包exe.bat`，输出 `dist\phone-pc-monitor.exe`
-3. **不打包直接跑**：目标电脑装一次 Python（安装时勾选 Add to PATH），双击 `启动.bat` 装依赖；以后用 `后台启动.vbs` 静默运行
-
-**exe 本身也是静默的**：打包参数 `--onefile --noconsole`，双击不弹黑窗口；日志写到 exe 旁的 `monitor-lan.log`，访问地址写在 `访问地址.txt`。开机自启：Win+R 输入 `shell:startup`，把 exe 的快捷方式丢进去即可。
-
-小提示：onefile exe 首次启动会先解压到临时目录，慢一两秒属正常；个别杀毒软件会误报，加白名单即可。
-
-### 常见问题
-
-| 现象 | 检查 |
-|---|---|
-| 手机打不开页面 | 电脑防火墙是否放行（`开放防火墙.bat`）；手机和电脑是否真的在同一热点/局域网；看 `访问地址.txt` 里的地址是不是当前网段的 |
-| 连上了 Wi-Fi 但访问不到电脑 | 路由器若开了「AP 隔离 / 访客网络」会挡住同一 Wi-Fi 内的互访，改用电脑或手机热点，或在路由器里关掉 AP 隔离 |
-| 一直显示「断开重连」/ 弹出令牌框 | 电脑程序是否在运行；token 是否和 `config.json` 一致（重新打开带 token 的地址最省事） |
-| 只剩画面、操作没反应 | 受控电脑上 `pynput` 是否装好（`pip install pynput`）；Windows 下某些全屏游戏 / 管理员窗口需要以管理员身份运行本程序 |
-| 任务管理器里有两个 phone-pc-monitor.exe | 正常：一个是守护进程，一个是主程序；要停服务请结束守护进程（或全部结束） |
-| 后台静默运行出问题 | 看同目录 `monitor-lan.log`（无窗口模式把日志写这里） |
-| 画面黑屏 / 没有推流 | 先 `--demo` 验证链路；正常模式需要 `mss`（`pip install mss`）；Windows 锁屏状态下截屏会是黑屏 |
-| 电脑开不了移动热点 | Windows 移动热点需要电脑本身有可用网络；没有外网时改用「方式 A：手机开热点，电脑连手机」 |
-| 端口被占用 | 改 `config.json` 的 `port`，或用 `--port 8080`，记得重新放行防火墙 |
-| 摄像头打不开 | 双击 `检测摄像头.bat` 生成 `摄像头检测.txt` 发我；先看 Windows 设置 → 隐私 → 相机 → 允许桌面应用访问相机，并关掉微信/QQ/相机 |
-
-### 已知限制
-
-- 存证截图按「今天 / 昨天」查看；更早的历史可去电脑上 `proof\设备名\日期\` 目录里找。
-- 摄像头画面在官方 exe 里已内置；源码运行需要 `opencv-python numpy`。
-- 电脑「移动热点」要求电脑本身有可用网络；没有外网时用手机热点反向连。
-- 公网中转机只转发字节，不保存画面/文件/存证；数据都在受控电脑上。
-
-### 安全提醒
-
-- 公网访问请务必开启 HTTPS（`config.json` 里 `"https": true`，或放在 TLS 反向代理后面）；纯 HTTP 会让画面和 token 明文上网。
-- token 是访问密码，`访问地址.txt` 和程序窗口里有明文；不要把带 token 的地址截图发到群里。
-- 公网中转的控制端口用 TLS（`--tunnel-cert/--tunnel-key` 或反向代理），并设置强 token；只放行需要的端口。
-- 热点 / Wi-Fi 请设置强密码（WPA2 以上），局域网内别人拿到 token 也能控制。
-- 改 token：编辑 `config.json` 的 `token` 后重启程序，手机重新打开带新 token 的地址。
-- 本工具用于监控你自己或已获授权的设备，滥用责任自负。
+1. 被控电脑已运行 **v3.3 及以上**版本；
+2. 手机打开控制台 → **底部「更新」标签页**（或「更多 → 系统更新」）；
+3. 选择刚下载的 **`phone-pc-monitor-win.zip`**（**不用解压**）点「上传更新包」；
+4. 程序自动校验版本与 `update-manifest.json` 里的 exe `sha256`，显示「待应用」后点「**应用并重启**」；
+5. 电脑端自动备份旧 exe（`phone-pc-monitor.old.exe`）、替换并重启，手机断线几秒后自动重连；**30 秒内新程序没起来监听端口会自动回滚旧版本**，只改页面的包还可免重启直接生效。
 
 ---
 
-## 功能一览
+<a id="public-network"></a>
+## 🌍 公网访问（没有公网 IP 也能连）
 
-**实时画面**
-- 屏幕 / 摄像头切换，JPEG 帧通过 WebSocket 低延迟推流
-- 单机一个地址；多台电脑可分别部署（公网用不同端口/中转实例）
-- 实时帧率、CPU / 内存 / 网络速率显示
-- 在岗 / 离开状态检测
-- 静默节能：无人观看时电脑端完全静默（零截屏、零开销），有人观看立即恢复
-- 画面卡住自动恢复：手机连接卡死不会拖累推流，页面 8 秒收不到画面会自动重新拉流
+内网和公网用的是**同一个 exe、同一套页面和接口**。不在同一局域网时三选一：
 
-**远程控制**
-- 画面直接触摸操作鼠标（单击左键、双击右键、滑动移动）
-- 触控板模式（滑动移动、单击左键、双击右键）
-- 远程键盘输入、常用快捷键（Ctrl+C/V/X/Z、Alt+Tab、Win+D 等）
-- PPT 翻页遥控（上一页 / 下一页 / F5 / Esc）
+### 方式 1：内置公网隧道（无公网 IP 推荐，自带中转）
 
-**系统操作**
-- 锁屏、关机、重启、取消关机、黑屏
-- 音量调节（+/−/静音）、亮度调节
-- 剪贴板推送、打开网址 / 本地路径
-- 进程列表查看与结束
-- 文件浏览与下载
-- 更换壁纸
+准备一台有公网 IP 的 VPS（Linux 或 Windows 均可，不需要在被控电脑上装任何额外内网穿透软件）：
 
-**界面**
-- 全新深色界面（青 / 靛配色），底部 5 个标签：画面 / 控制 / 声音 / 系统 / 更新
-- 顶栏显示版本徽标、实时延迟；画面页常驻实时帧率、设备切换、快捷操作
-- 横屏模式：一键铺满，隐藏顶栏和标签栏，底部悬浮工具栏，点「退出横屏」恢复
+- **第 1 步：公网 VPS 启动中转服务端**（防火墙/安全组放行 **TCP 7001** 和 **TCP 8000**）
 
-**更新**
-- 热更新：手机浏览器上传更新包（GitHub Releases 的 zip），电脑端自动校验 sha256、替换程序并重启；页面文件可免重启直接生效
+  Linux 一键脚本（只装 `aiohttp` 最小依赖，不装截屏依赖）：
+  ```bash
+  ./run_tunnel_server.sh <强随机隧道token> 7001 8000
+  ```
+  或者直接用 Python / exe 启动：
+  ```bash
+  python3 lan/monitor-lan.py --tunnel-server --tunnel-token <强随机隧道token> \
+    --tunnel-control-port 7001 --tunnel-public-port 8000
 
-**互动通知**
-- 屏幕滚动字幕（自定义文字、背景 / 文字颜色、上中下位置、速度、时长）
-- 屏幕角落弹窗气泡
-- 双向聊天（手机 ↔ 电脑桌面弹窗）
-- TTS 语音喊话（电脑朗读文字）
-- 闹钟提醒（1 / 5 / 10 / 30 分钟）
-- 屏幕涂鸦（在桌面上手绘、多种颜色、清空；窗口被关掉也能自动重建）
-- 喊话 / 放音：手机上传 mp3 / wav 到电脑播放，手机端可暂停、继续、停止、调音量、循环
-- 按住说话：手机按住按钮录音、松开立刻在电脑播放（需要 HTTPS，见下文）
-- 强制停止：一键停掉电脑上正在播放的音乐 / 朗读 / 残留语音进程
-- 输入锁：一键屏蔽本机物理鼠标键盘（手机远程控制仍可用，10 分钟自动解除）
-- 文件上传：手机选文件 → 传到电脑指定文件夹（下载/桌面/文档/图片/程序目录，或手输路径），带进度条、重名自动加后缀，单次 200MB/20 个
-- 定时截图存证（5 / 15 / 30 分钟自动截图到电脑）
+  # 可选：给中转控制通道加 TLS（wss）
+  # 追加 --tunnel-cert cert.pem --tunnel-key key.pem
+  ```
 
-## 架构
+- **第 2 步：被控电脑作为隧道客户端连接 VPS**（本地照常监听，局域网地址依然可用）
 
-**同一套程序，两种到达方式**
+  ```bash
+  # 电脑端连到 VPS（若 VPS 配了自签 TLS 证书，可加 --tunnel-insecure 或配置正式证书）
+  python monitor-lan.py --tunnel-client wss://公网IP:7001 --tunnel-token <与VPS一致的token>
+  # 用官方 exe 同理：phone-pc-monitor.exe --tunnel-client ws://公网IP:7001 --tunnel-token <token>
+  ```
+  也可以写进被控电脑 `config.json` 持久生效（公网机同理可写 `"tunnel_server": true`）：
+  ```json
+  {
+    "tunnel_client": "wss://公网IP:7001",
+    "tunnel_token": "与VPS一致的强token"
+  }
+  ```
+  > 注意：`--tunnel-client` 连接非加密 `ws://` 时按实际地址填写（上例 `wss://` 对应开启了 TLS 的场景）；未配 TLS 证书时公网机与被控端请用 `ws://公网IP:7001`。
 
-```
-内网：手机浏览器 ── http/ws ──────────────► 受控电脑 monitor-lan.py
-公网：手机浏览器 ── http/ws ──► 公网中转机（只转发 TCP）──► 受控电脑 monitor-lan.py
-　　　　　　　　　　　　　  (--tunnel-server)   (--tunnel-client)
-```
+- **第 3 步：手机在外网直接访问 VPS 地址**
+  浏览器打开 `http://公网IP:8000/?token=<被控电脑的token>`（若被控电脑开了 HTTPS 则用 `https://` 并在手机端信任一次自签证书）。
+  **多台电脑**：一台 VPS 的不同公网端口对应不同电脑（各起一组中转实例），或用 `config.json` 的 `name` 与端口区分。
 
-页面、接口、WebSocket、文件上传/下载、录屏/存证、声音推流全部由电脑端提供；中转机不解析内容，只用同一套程序转发。
+### 方式 2：有公网 IP / IPv6 —— 路由器端口映射
 
-## 技术栈
+在路由器把外网端口（如 `8000`）映射到被控电脑的 `8000` 端口并放行防火墙，手机直接打开 `http://公网IP:端口/?token=...`。有 IPv6 时也可直接走 IPv6 地址访问（建议开启 HTTPS）。
 
-| 端 | 技术 |
+### 方式 3：第三方隧道 / 组网工具
+
+因为转发的就是同一个一体程序，直接用 **frp**、**Cloudflare Tunnel**、**Tailscale / ZeroTier** 把被控电脑的 `8000` 端口暴露或组网出去即可，所有功能原样可用。详细打包说明见 [docs/build-windows-exe.md](docs/build-windows-exe.md)。
+
+---
+
+<a id="features"></a>
+## 🛠️ 功能全览（详细手册）
+
+### 🎨 画质与推流引擎
+
+| 维度 / 功能 | 可选值与行为 |
 |---|---|
-| 服务端 / 受控端（一体程序） | Python 3.8+ / aiohttp / mss / OpenCV / pynput / psutil / tkinter |
-| 手机端 | 原生 HTML / CSS / JavaScript（无框架，无外部 CDN） |
-| 公网中转（可选） | 同一个 monitor-lan.py 的 `--tunnel-server` 模式（纯 TCP 隧道 + WebSocket 控制） |
+| **分辨率 `res`** | `自动` / `原生`（被控当前桌面分辨率，支持 2K+）/ `1440p` / `1080p` / `720p` |
+| **帧率 `fps`** | `自动` / `30` / `60` / `90` / `120` / `144` fps |
+| **码率上限 `mbps`** | `自动` / `2M` / `5M` / `10M` / `20M` / `40M` / `80M`（Mbps，真实出流上限） |
+| **色度模式 `yuv444`** | `4:2:0 省流`（体积小约 28%，适合视频娱乐）/ `4:4:4 文字清晰`（纯 CPU JPEG `subsampling=0`，文字锐利无彩边，码率更高） |
+| **弱网自动降档 `adaptive`** | 开启后综合前端回传的 `recv_fps` / RTT / 抖动 / 缓冲深度自动阶梯调整，**只调「自动」项**；「重置为自动」一键恢复四项自动 |
+| **按设备记忆** | `save:true` 原子写入服务端 `quality_prefs.json`，不同手机/电脑各自独立记忆；旧三档按钮（流畅/均衡/省流）保留兼容 |
+| **其它画面能力** | 屏幕 / **摄像头**切换（摄像头打不开自动扫描 0~4 号并提供隐私权限诊断）；**多物理显示器切换**（`monitor_index`）；鼠标指针叠画（`show_cursor`）；一键存图；画中画（PiP）悬浮小窗；静止跳帧（默认关闭保证持续流畅，可在配置开启） |
 
-## 公网访问（同一程序）
+### 🖱️ 鼠标与触控手势
 
-不需要另装一套「远程版」。三种方式任选：
+| 手势 / 模式 | 效果 |
+|---|---|
+| **直触模式** | 手指点哪点哪：单击 = 左键单击、双击 = 右键、长按 = 右键、拖动 = 左键按住拖拽框选 |
+| **触控板模式** | 单指滑动移动光标、单击左键、长按右键、双指滚动滚轮（防误触处理） |
+| **画面直触开关与坐标精度** | DPI 感知使用真实物理像素坐标，Windows 125%/150% 缩放不会点偏 |
+| **镂空滚动轮盘** | 画面右下展开惯性滚轮，单指拨动滚页面，不占视野 |
+| **Pointer Lock 鼠标锁定** | 全屏菜单开启后锁定光标持续发送相对位移 `dx/dy`，适合游戏第一人称视角（按 Esc 或再点按钮解锁） |
+| **PPT 翻页遥控** | 一键上一页 / 下一页 / F5 放映 / Esc 退出放映 |
 
-### 方式 1：有公网 IP / IPv6 —— 端口映射
-把路由器/防火墙的 8000 端口映射到电脑；手机打开公网地址（和局域网地址同一个程序、同一套功能）。
+### ⌨️ 键盘与输入系统
 
-### 方式 2：没有公网 IP —— 本程序自带公网中转（推荐）
+- **键盘三模式**：
+  - **草稿模式**：在手机输入框里打好（支持系统拼音输入法联想中文），整段一次性发过去；
+  - **直输模式**：敲一个字立刻发一个到电脑，回车发送、退格删除，配 F1~F12 / Home / End / PgUp / PgDn / Del 功能键区；
+  - **全键盘模式**：完整 QWERTY 键位布局，修饰键（Ctrl / Shift / Alt / Win）**点一次金亮按住（粘滞）、再点松开**，可与鼠标点击组合做 `Ctrl+点选`。
+- **中文 Unicode 注入**：整段中文直接注入到远端文本框，不依赖远端输入法逐字敲拼音。
+- **IME 焦点探测**：自动节流探测电脑当前焦点是否为文本输入框（徽标提示），避免在不该打字时误发字符。
+- **自定义快捷键**：默认内置「任务管理器 `Ctrl+Shift+Esc`」「锁屏 `Win+L`」「显示桌面 `Win+D`」「切换窗口 `Alt+Tab`」；支持「+ 添加快捷键」自定义名称与组合键（带中文实时预览与非法提示）、左右移调整顺序、删除，列表自动保存在浏览器本地。
+- **基础快捷键面板**：`Ctrl+C/V/X/Z`、`Alt+Tab` 等常用组合一键直达。
 
-公网服务器（Linux/Windows 均可）：
+### 🔊 声音、录屏与互动通知
+
+| 模块 | 功能详情 |
+|---|---|
+| **电脑声音推流** | 三档音质：**高音质**（48kHz 立体声 ADPCM ≈ **384 kbps**）、**标准**（32kHz 立体声 ADPCM ≈ **256 kbps**）、**省流**（24kHz 单声道 ADPCM ≈ **96 kbps**）；独立开关 **ADPCM 4:1 压缩**（关掉走原始 PCM）与**静音门控**（保留 300ms 尾音、恢复有声首包立即重同步）；运行中随时切换无需重启声卡；手机端音量滑条与静音。 |
+| **有声 MP4 录屏** | 录制卡开启「录制时混入电脑声音」后，调用本机 `ffmpeg` 把视频与电脑声音混成 **AAC 128k 音轨 MP4**（优先 H.264 编码，iOS Safari 可直接播放，拿不到 H.264 回退 `mp4v`）；无 ffmpeg 或声卡不可用时自动退回无声录制并写明原因。界面实时显示录制时长、帧数、文件大小。 |
+| **音量与亮度** | 调节电脑系统音量（加 / 减 / 静音）、屏幕亮度。 |
+| **喊话与语音互动** | 手机上传 `mp3/wav/wma/m4a`（最大 30MB）到电脑播放（暂停/继续/停止/音量/循环）；TTS 文字转语音在电脑朗读；**按住说话**（按住麦克风录音，松手转 WAV 立即在电脑外放，浏览器要求 **HTTPS**，开启方法见 FAQ）；「强制停止」一键杀掉音乐播放与残留朗读进程。 |
+| **桌面互动与提醒** | **屏幕滚动字幕**（自定义文字、背景/文字颜色、上中下位置、速度、时长）；**角落气泡弹窗**；**双向聊天**（手机 ↔ 电脑桌面弹窗）；**屏幕涂鸦**（桌面手绘多色画笔、清空，窗口被关自动重建）；**闹钟提醒**（1/5/10/30 分钟）。 |
+| **定时截图存证** | 按 5 / 15 / 30 分钟自动截图保存到电脑，手机端按「今天 / 昨天」查看（更早历史在电脑 `proof\设备名\日期\` 目录）。 |
+
+### 📁 文件传输与剪贴板
+
+- **上传（手机 → 电脑）**：支持多文件、**整个文件夹上传**（保留子目录结构）、把文件/文件夹**直接拖进卡片**或**复制后在文件页粘贴上传**；**2MB 分块断点续传**（单文件最大 **2GB**，中断/换网后重选同名文件接着传）；1/2/3 并发数可调；重名自动加 `-1` 后缀；可指定桌面/下载/文档/图片/程序目录或手输路径。
+- **文件任务队列**：每个任务显示实时进度条、已传/总量、传输速度、完成/失败状态；失败任务支持**「重试（不重选文件）」**（断点续传特性）与「取消并清理」；「已完成」明确提示服务端已确认落盘。
+- **下载（电脑 → 手机）**：浏览电脑目录、勾选多文件 **zip 打包下载**、HTTP 流式下载支持 **Range 206 断点续传**，由浏览器下载管理器显示进度，大文件不受内存限制。
+- **剪贴板同步**：文本剪贴板双向自动同步（带内容指纹去重防循环推送），也可手动「发送到电脑剪贴板 / 读取电脑剪贴板并复制到手机」。
+- **同步目录**：支持按 `(size, mtime)` 缓存 sha256 的文件夹增量同步，几 GB 目录扫描也能秒回。
+
+### 🪟 窗口、虚拟屏、电源与隐私
+
+- **窗口切换与置前**：列出远端当前可见窗口及进程名，一键「置前」切到前台。
+- **虚拟显示器（虚拟屏）**：开启独立虚拟屏幕插槽（如 `vd1 · 1920×1080 @ 60Hz`）单独推流到手机，**不占物理显示器**；支持断线宽限时间（0/15/30/60/120 秒）与**断线自动回收**；「物理屏真黑」让物理显示器断开拓扑、鼠标移过也不点亮（回收虚拟屏后恢复）。需先安装虚拟屏驱动，页面提供引导（详见 [docs/虚拟屏.md](docs/虚拟屏.md)）。
+- **电源与隐私**：锁屏、关机、重启、取消关机、**黑屏**（电脑按 Esc 或超时自动解除）；**隐私黑屏联动**（黑屏 + 屏蔽本机物理鼠标键盘，手机远控不受影响，输入锁 10 分钟 / 隐私模式 30 分钟自动解除防锁死）。
+- **系统运维工具**：进程列表查看与结束、打开网址或本地路径、自定义常用软件快捷打开、**更换壁纸**（自动转 JPG，首次换前记录原图，可一键恢复原壁纸）、**命令执行**（实验功能，`config.json` 设 `"allow_commands": true` 才开启，默认关闭）。
+- **设备台账与局域网发现**：自动记录连过的电脑（在线/离线状态点、系统、最近连接时间、自定义备注，备注同步显示到顶部设备列表）；「搜索局域网电脑」1.5 秒内发现同网段同 token 的本程序实例，多网卡自动去重优先内网 IP。
+
+---
+
+<a id="cli"></a>
+## ⌨️ 命令行参数
+
+主程序 `lan/monitor-lan.py`（或 `phone-pc-monitor.exe`）支持完整的本地运行、公网中转、远程运维与服务化命令行参数（`--help` 查看完整帮助）：
+
+### 基础运行
+
+| 参数 | 说明 |
+|---|---|
+| `--host` / `--port` | 覆盖监听地址（默认 `0.0.0.0`）与端口（默认 `8000`，取自 `config.json`） |
+| `--https` | 启用自签 HTTPS（自动生成 `cert.pem`/`key.pem`，手机麦克风「按住说话」必需） |
+| `--demo` / `--no-agent` | `--demo` 用合成画面自测；`--no-agent` 只启动服务器不采集本机画面 |
+| `--probe` | 只做摄像头检测并写出 `摄像头检测.txt` 后退出（也可双击 `检测摄像头.bat`） |
+| `--no-guardian` | 不启动守护进程（仅调试用；正常模式默认带守护进程看门狗） |
+
+### 公网隧道
+
+| 参数 | 说明 |
+|---|---|
+| `--tunnel-server` | 以公网中转服务端模式运行（纯 TCP 转发） |
+| `--tunnel-client WS_URL` | 作为隧道客户端连到公网机，如 `ws://1.2.3.4:7001` 或 `wss://1.2.3.4:7001` |
+| `--tunnel-token` | 隧道鉴权令牌（默认取 `config.json` 的 token，公网建议单独设强 token） |
+| `--tunnel-control-port` / `--tunnel-public-port` | 公网机隧道控制端口（默认 `7001`）与对外访问端口（默认 `8000`） |
+| `--tunnel-bind` | 公网机隧道监听地址（默认 `0.0.0.0`） |
+| `--tunnel-cert` / `--tunnel-key` | 公网机控制通道 TLS 证书与私钥路径（可选，开启 wss） |
+| `--tunnel-insecure` | 电脑端连接自签证书的 `wss` 时跳过证书校验（仅限测试） |
+
+### 远程运维 CLI（在另一台电脑/脚本里调用远端）
+
 ```bash
-# Linux 一键脚本（只装 aiohttp，不装屏幕采集那些依赖）
-./run_tunnel_server.sh <强随机token> 7001 8000
-# 或手动：
-python3 monitor-lan.py --tunnel-server --tunnel-token <强随机token> \
-  --tunnel-control-port 7001 --tunnel-public-port 8000
-# 可选 TLS：--tunnel-cert cert.pem --tunnel-key key.pem
+# 通用连接参数：--url http://IP:8000 --token <远端token> [--json 以 JSON 输出] [--timeout 秒]
+python lan/monitor-lan.py --url http://192.168.1.10:8000 --token <token> --devices              # 列出在线被控设备
+python lan/monitor-lan.py --url http://192.168.1.10:8000 --token <token> --shot screen.jpg      # 远程截屏保存到本地
+python lan/monitor-lan.py --url http://192.168.1.10:8000 --token <token> --exec "ipconfig"      # 远程执行命令并回显结果
+python lan/monitor-lan.py --url http://192.168.1.10:8000 --token <token> --download "C:/a.zip" --out ./a.zip
+python lan/monitor-lan.py --url http://192.168.1.10:8000 --token <token> --diag --out diag.md  # 拉取远端诊断报告
+python lan/monitor-lan.py --doctor                                                             # 本机环境与网络自检后退出
 ```
-公网服务器只需要放行 **7001/TCP（隧道控制）** 和 **8000/TCP（手机访问）**；本机不需要公网 IP，只要能出网连到服务器即可。
-电脑端（正常启动本程序，加隧道客户端参数）：
-```bash
-python monitor-lan.py --tunnel-client wss://公网IP:7001 --tunnel-token <同一个token>
+
+| 参数 | 说明 |
+|---|---|
+| `--devices` / `--exec CMD` | 列出在线设备 / 远程执行命令（`--exec` 同样受远端 `allow_commands` 策略约束） |
+| `--shot [PATH]` / `--download REMOTE` | 远程截图（不传路径默认存 `screenshot.jpg`）/ 下载远端文件到本地 |
+| `--out PATH` / `--json` / `--timeout N` | 指定输出保存路径 / JSON 格式输出 / 等待回包超时秒数 |
+| `--diag` | 拉取远端被控电脑诊断报告（与 `--doctor` 本机自检区分） |
+| `--url` / `--token` | 远端服务地址与访问令牌（缺省自动读取本机 `config.json`） |
+
+### 虚拟屏 CLI 与开机自启服务
+
+| 参数 | 说明 |
+|---|---|
+| `--vdisplay ACTION` | 虚拟屏动作控制，配合 `--vd-id`、`--vd-width`、`--vd-height`、`--vd-refresh` 设置插槽与分辨率刷新率 |
+| `--install-service` | 安装开机自启后台服务（Windows 使用计划任务，Linux 使用 systemd 用户服务），执行完即退出 |
+| `--service-status` / `--uninstall-service` | 查询自启服务状态 / 卸载开机自启服务并退出 |
+
+此外，源码与压缩包还附带双击即用的 Windows 批处理脚本：`开机自启.bat` / `开机自启-取消.bat`（写入用户启动目录）、`后台启动.vbs`（无窗口静默）、`开启热点.ps1` / `关闭热点.ps1`、`启动热点并运行.bat`。
+
+---
+
+## ⚙️ 配置说明（`config.json`）
+
+`config.json` 与程序（或源码 `lan/`）同目录，首次运行自动生成；修改后**重启程序**生效。常用配置项：
+
+| 键名 | 默认值 | 说明 |
+|---|---|---|
+| `host` / `port` | `"0.0.0.0"` / `8000` | 监听地址与 HTTP/WebSocket 端口（改端口后需同步放行防火墙） |
+| `token` | 随机生成强 token | 访问令牌；修改后重启，手机需用带新 `?token=` 的地址打开 |
+| `name` / `source` | 主机名 / `"screen"` | 设备显示名称与默认画面源 |
+| `https` | `false` | 设为 `true` 开启自签 HTTPS（需要手机麦克风权限时必开） |
+| `jpeg_quality` / `fps` | 配置基准值 | 传统静态画质基准与目标帧率；切过新画质面板后优先使用按设备记忆的 `quality_prefs.json` |
+| `adaptive_stream` | `true` | 弱网自适应流控总开关（与画质面板「弱网自动降档」联动） |
+| `show_cursor` | `true` | Windows 截屏是否叠画鼠标指针（mss 原生不抓光标） |
+| `skip_still_frames` / `frame_keepalive_seconds` | `false` / 心跳间隔秒 | 是否跳过完全静止帧及静止补帧间隔；默认持续推流保证手感 |
+| `audio_loopback` / `audio_loopback_volume` | `false` / 音量值 | 电脑声音回环默认开关与推流音量 |
+| `record_with_audio` | `true` | 录屏默认尝试混入电脑声音（需本机可用 `ffmpeg` 与声卡） |
+| `clipboard_auto_sync` | 配置默认 | 文本剪贴板自动同步开关默认状态 |
+| `discovery_port` | `45678` | 局域网 UDP 发现端口（广播带 HMAC-SHA256 鉴权，不含 token 明文） |
+| `vdisplay_grace_seconds` / `vdisplay_auto_reclaim` | `30` / `true` | 虚拟屏断线宽限秒数与到期自动回收 |
+| `allow_commands` | `false` | 是否允许远程 PowerShell/Shell 命令执行（安全起见默认关闭） |
+| `upload_dir` / `recordings_dir` | 默认目录 | 上传文件默认保存目录与录屏文件保存目录 |
+| `tunnel_client` / `tunnel_server` | `""` / `false` | 持久化配置公网隧道客户端地址或服务端开关 |
+
+---
+
+## 📦 打包 exe 与 CI 自动构建
+
+- **本地 Windows 打包**：在 `lan/` 下双击 **`打包exe.bat`**（需本机已装 Python 与 PyInstaller），输出单文件无窗口程序到 `dist/phone-pc-monitor.exe`。
+- **GitHub Actions 云端打包（本地零 Python 环境）**：
+  - 工作流：[`.github/workflows/build-windows-exe.yml`](.github/workflows/build-windows-exe.yml)（`windows-latest` + Python `3.12` + PyInstaller）。
+  - 推 `main` 分支或在 Actions 页手动 **Run workflow**：构建完成后在该次运行页面底部下载 `phone-pc-monitor-windows` Artifact。
+  - 推 **`v*` 标签**（如 `v4.12`）或发布 Release：自动执行 `tools/check_version.py` **校验 tag 与代码 `APP_VERSION` 一致**，再打包并用 `tools/make_dist_zip.py` 生成包含 `phone-pc-monitor.exe`、`static/index.html`、`update-manifest.json` 等完整文件的 `phone-pc-monitor-win.zip` 并发布到 **GitHub Releases**（免登录直接下载）。
+- 保姆级图文教程（Fork、手动触发、下载、首次运行）：[docs/build-windows-exe.md](docs/build-windows-exe.md)。
+
+---
+
+<a id="tests"></a>
+## ✅ 测试与真实性能数据
+
+仓库重视「真跑验证」而不是只写界面。当前全量测试 **`python3 -m pytest -q` → `263 passed`**，覆盖画质引擎、音频编解码、输入协议、局域网发现、虚拟屏、服务化、IME 探测、接线回归与 demo 冒烟：
+
+| 测试文件 | 覆盖范围 |
+|---|---|
+| `test_quality.py` / `test_wiring_q3.py` | 画质四维独立、只调自动项、双环码控、静态哈希提交、设备记忆持久化、第三批全链路接线 |
+| `test_audio_codec.py` | IMA ADPCM Python 编解码、静音门控重同步、与参考实现逐字节一致性 |
+| `test_input.py` | 输入协议 v2 按下/抬起分离、修饰键粘滞、整段中文 Unicode 注入 |
+| `test_lan_discovery.py` / `test_ime_probe.py` | UDP HMAC 发现（错误 token 拒绝）、多网卡去重、输入框焦点探测节流与降级 |
+| `test_vdisplay.py` / `test_vdisplay_setup.py` | 虚拟屏插槽状态机、宽限回收、驱动安装流程 |
+| `test_service_install.py` / `test_ext_modules.py` | 服务自启安装/状态/卸载参数生成、外部扩展模块行为 |
+| `test_core.py` / `test_wiring_ext.py` / `test_smoke_demo.py` | 版本比较、路径防穿越、sha256 缓存、P0/P1 接线、`--demo` 真进程冒烟与画面收帧 |
+
+### 真进程零 mock E2E + 真浏览器 CDP 联调实测
+
+以下数据来自真后端进程与真 Chromium 浏览器（WebSocket 抓包 + 浏览器真实解码采样），非静态 mock：
+
+| 测试场景 | 设定 | 实测结果 |
+|---|---|---|
+| 高清高帧 4:4:4 满帧 | `1080p / 60fps / 80M / 4:4:4` | **60.0 fps 满帧**（推流链路优化前仅 18.0 fps，提升 3.3 倍），采样因子真 `4:4:4` |
+| 码率上限硬约束 | `1080p / 4:4:4` 上限 `20 Mbps` | 实测 **19.69 Mbps**（不超上限），浏览器解码尺寸 100% 为 `1920×1080` |
+| 2K 高清强压省流 | 原生 `2560×1440` `4:4:4` 上限 `3 Mbps` | 从自动基线 35.45 Mbps 压至 **3.06 Mbps**（缩小 **11.6 倍**），画面尺寸不缩水 |
+| 色度切换省流收益 | `1080p` 从 `4:4:4` 切 `4:2:0`（同 20M 上限） | 单帧体积缩小约 **28%**，同上限下帧率 **20.0 → 28.5 fps** |
+| 四维独立与档位兼容 | 真点击面板按钮改单项维度 + 旧三档切换 | 改一项其余三项保持不变；旧「流畅/均衡/省流」正常映射；浏览器解码帧 100% 为目标分辨率 |
+| 持久化记忆恢复 | 设 `1080p/60/40M/4:4:4` 后刷新 + 杀掉服务端重启 | 重新打开页面按钮与画面全部恢复为 `1080p / 60fps / 40M / 4:4:4` |
+| 音频与有声录屏 | ADPCM 压缩、AAC 混音录制 | Python/JS 编解码逐字节一致；`ffprobe` 实测 MP4 同时含视频轨与 **`aac` 音轨** |
+| 局域网发现安全 | 正确 token / 错误 token 广播探测 | 正确 token 正常搜到；**错误 token 发现数为 0** |
+| 前端联调与移动端适配 | 真按钮点击、全屏弹窗、弱网模拟、多尺寸视口 | 联调 11 组全部通过，375px / 430px 手机竖屏**零横向溢出**，控制台 `pageErrors = 0` |
+
+---
+
+## 🗂️ 项目结构与文档索引
+
+```text
+phone-pc-monitor/
+├── lan/                          # 被控端一体服务（源码运行目录）
+│   ├── monitor-lan.py            # 主程序：aiohttp 服务 + 采集推流 + 输入注入 + 热更新 + CLI
+│   ├── quality_presets.py        # 第三批画质四维参数引擎、双环码控与按设备记忆
+│   ├── audio_codec.py            # IMA ADPCM 4:1 编解码与静音门控
+│   ├── lan_discovery.py          # UDP 45678 + HMAC-SHA256 局域网安全发现
+│   ├── ime_probe.py              # 远端文本输入框焦点（IME）探测
+│   ├── service_install.py        # 开机自启服务（计划任务 / systemd）安装与管理
+│   ├── adaptive.py               # 自适应码流策略
+│   ├── ledger.py / sys_tools.py  # 设备台账 / 诊断与系统运维工具
+│   ├── vdisplay.py / vdisplay_setup.py  # 虚拟显示器插槽控制与驱动引导
+│   ├── cli_remote.py             # 远程 CLI 运维客户端（--exec/--shot/--download 等）
+│   ├── static/index.html         # 手机端控制台完整前端（单文件内嵌，无外部 CDN）
+│   ├── requirements.txt          # 被控端完整依赖（锁定版本）
+│   ├── requirements-tunnel.txt   # 公网中转机最小依赖（仅 aiohttp）
+│   ├── run_tunnel_server.sh      # Linux 公网中转一键启动脚本
+│   └── *.bat / *.ps1 / *.vbs     # 启动、热点、防火墙、自启、预设、摄像头检测与打包脚本
+├── tests/                        # pytest 测试套件（263 项测试）
+├── tools/                        # make_dist_zip.py（发布 zip 组装校验）、check_version.py（tag 版本校验）
+├── mobile-app/                   # 可选 Android 桌面壳工程（Capacitor 7，版本 4.12.0）
+├── docs/                         # 设计文档、接口契约与实拍截图
+└── .github/workflows/            # GitHub Actions 自动测试与 Windows exe 打包发布流水线
 ```
-手机访问：`http://公网IP:8000/?token=<电脑端token>`。如果电脑端开了 HTTPS，就用 `https://...`（隧道是纯 TCP 转发，HTTPS 端到端不受影响）。
 
-也可以不用命令行，直接写进 `config.json`：
-- 电脑端：`"tunnel_client": "wss://公网IP:7001"`，`"tunnel_token": "<和公网机一致>"`
-- 公网机：`"tunnel_server": true`，`"tunnel_control_port": 7001`，`"tunnel_public_port": 8000`
+### 深入阅读（仓库内文档）
 
-注意事项：
-- 电脑端本地照常监听，局域网地址仍可用；两端功能完全一致。
-- 中转机只做 TCP 转发，不保存画面/文件/存证；数据仍在受控电脑。
-- 公网中转控制端口建议用 TLS；手机走 HTTPS 需在电脑端 `config.json` 开启 `"https": true`。
-- 一台中转机一个公网端口对应一台电脑；多台电脑可起多个中转实例/端口。
-- 公网地址访问时，首次需在手机浏览器信任电脑端的自签证书（点「高级 → 继续前往」）。
+| 文档 | 内容 |
+|---|---|
+| [docs/新功能速查.md](docs/新功能速查.md) | 第二批 + 第三批全部新功能的「入口位置、行为逻辑、实测结果」速查表 |
+| [docs/输入协议.md](docs/输入协议.md) | 输入协议 v2：按下/抬起分离、粘滞修饰键、整段文字与坐标约定 |
+| [docs/虚拟屏.md](docs/虚拟屏.md) | 虚拟显示器原理、驱动安装、插槽与宽限回收、物理屏真黑说明 |
+| [docs/接口契约-P0P1批次.md](docs/接口契约-P0P1批次.md) | 第二批 P0 清零 + P1 功能的前后端接口契约 |
+| [docs/接口契约-第三批-画质音频.md](docs/接口契约-第三批-画质音频.md) | 第三批画质四维、双环码控、音频压缩与录屏的 WS 消息契约 |
+| [docs/UI-重构说明.md](docs/UI-重构说明.md) | 四域卡片化 UI 重构设计说明 |
+| [docs/能力差距清单.md](docs/能力差距清单.md) | 对标主流远控的能力矩阵、已完成项与后续路线规划 |
+| [docs/build-windows-exe.md](docs/build-windows-exe.md) | 使用 GitHub Actions 免本地环境打包 exe 的图文步骤 |
 
-### 方式 3：第三方隧道
-frp、Cloudflare Tunnel、Tailscale 等把电脑 8000 端口暴露出去同样可用——因为它们转发的是同一个程序。
+### 技术栈
 
-> v4.8 起移除了旧的 `server/` + `agent/` 远程版（功能严重落后、接口也不兼容）；公网请按上面方式用同一程序。
+| 端 | 技术选型 |
+|---|---|
+| 被控端一体服务 | Python 3.8+（CI 使用 3.12）、`aiohttp`、`mss`、`Pillow`、`pynput`、`psutil`、`opencv-python-headless`、`numpy`、`soundcard`、`cryptography`、`qrcode`；可选 `ffmpeg`（有声录屏混音 AAC） |
+| 手机 / 网页端 | 原生 HTML / CSS / JavaScript（无重型前端框架、无外部 CDN，gzip 压缩传输） |
+| Android 壳（可选） | Capacitor 7（复用被控端网页控制台） |
+| 构建与发布 | PyInstaller `--onefile --noconsole`、GitHub Actions（`windows-latest`） |
 
-## 更新记录
+---
 
-**v4.12（2026-12）**
-一致性与性能专项，功能与 v4.11 相同：
-- 修复**画面一片黑**：采集端推帧头时没带 `agent` 字段，手机端拿它跟「当前选中设备」比对不上，会把每一帧都丢掉。现在帧头由服务端统一补齐 `agent` / `source`，手机端也放宽了这一判断（旧采集端同样能出画面）
-- 修复**画质越切越糊**：自适应降级不再回写 `config.json` 的基准画质/边长，切到「流畅 / 省流」再切回「均衡」能回到配置里的原始画质（之前网络抖动一次就会把降级值当成新基准）
-- 录屏优先用 **H.264**（`avc1` / `H264`）：iOS Safari 和绝大多数手机浏览器能直接播放；拿不到 H.264 编码器时自动回退 `mp4v`，实际用哪个写进日志
-- 远程键盘：pynput 键盘控制器改为复用，按键注入挪到线程池——整段文字输入不再卡住推流和控制回执
-- 文件同步：清单里的 sha256 按 `(size, mtime)` 缓存，只有新增/改动的文件才重算，几 GB 的同步目录刷新从"等几秒"降到"秒回"
-- 手机页面：画面绘制合并到 `requestAnimationFrame`，后台标签页不再解码画面，弱网时只保留最新一帧、不再堆积 Blob
-- 新增 `tests/`（版本比较、路径安全、档位回归、同步缓存 + `--demo` 冒烟、**画面链路收帧**）与测试工作流；CI 打 tag 前校验 tag 与 `APP_VERSION` 一致
-- 补齐 `LICENSE`（MIT，与 README 声明一致）
+## 📝 更新记录
+
+### v4.12（2026-12 · 当前正式版）
+
+v4.12 是一次大规模体验与架构升级，包含画质四维重做、音频与录屏升级、键鼠输入协议 v2、P1 实用功能与稳定性修复：
+
+- **画质四维独立体系**：分辨率 / 帧率 / 码率上限 / 色度（4:2:0 与纯软件 4:4:4）互不强绑；弱网自动阶梯只调「自动」项；按设备记忆 `quality_prefs.json` 重启恢复；全屏毛玻璃画质弹窗、画面角标 HUD、推流统计 9 宫格；兼容旧三档按钮与 `#qm-now` 以 fps 开头格式。
+- **推流双环码控与性能**：内环 `BitrateLimiter` 按原始编码字节调质量 + 外环 `TokenBucketShaper` 令牌桶硬限码率；周期补偿消除双睡误差；静态帧哈希仅在发送成功后提交；demo 底图按目标尺寸缓存；1080p/60fps/4:4:4 实测跑满 60 fps。
+- **音频与录屏**：WASAPI 电脑声音回环支持 ADPCM 4:1 三档音质与静音门控（重同步防杂音）；ffmpeg 混 AAC 音轨有声 MP4 录屏；电脑声音开关与音量控制完善。
+- **网络与发现**：UDP 45678 + HMAC-SHA256 局域网安全发现（不含 token 明文、多网卡去重、连接地址一键复制）。
+- **键鼠输入大升级**：输入协议 v2（按下/抬起分离、粘滞修饰键、整段中文 Unicode 注入、防卡推流线程池）；键盘三模式（草稿/直输/全键盘）、全屏可拖动悬浮键盘、镂空滚轮、自定义快捷键增删排序、Pointer Lock 相对鼠标、IME 输入框焦点探测。
+- **窗口、文件与设备管理**：窗口列表与一键置前；文件任务队列（2MB 分块断点续传、文件夹上传、失败不重选重试、拖拽与粘贴上传、zip 打包下载、Range 206）；剪贴板双向自动同步防回环；设备台账（在线状态、备注同步）与 UDP 发现入口。
+- **运维与服务化**：一键诊断报告（隐藏 token 明文）、`--doctor` 自检、远程运维 CLI（`--exec`/`--shot`/`--download`/`--devices`/`--diag`/`--json`）、`--install-service` 服务自启管理（Windows 计划任务 / Linux systemd）。
+- **虚拟屏扩展**：多插槽虚拟显示器独立串流、驱动安装引导、断线宽限与自动回收、物理屏真黑、隐私黑屏与输入锁联动。
+- **一致性、黑屏与稳定性修复**：修复帧头缺 `agent` 导致手机整帧丢弃黑屏（服务端补齐 `agent`/`source`，前端放宽兼容）；修复自适应降档回写 `config.json` 导致越切越糊；键盘 `pynput` 控制器复用并挪入线程池；文件 sha256 按 `(size, mtime)` 缓存；首页 gzip、`TCP_NODELAY`、指数退避重连；补齐 MIT `LICENSE` 与 CI 版本号一致性校验。
+- **CI 加固**：修复版本校验脚本在 Windows runner `cp1252` 编码下打印中文抛 `UnicodeEncodeError` 的问题（强制 UTF-8 输出）。
+
+<details>
+<summary><b>📜 展开查看历史版本记录（v4.11 ~ v2.1）</b></summary>
 
 **v4.11（2026-12）**
-- 修复「画面不自动更新，点一下画质才出一帧」：默认不再对静止画面跳帧，按当前帧率持续推流；需省带宽可在 `config.json` 设 `"skip_still_frames": true`（另配 `frame_keepalive_seconds` 控制静止补帧间隔）
-- Windows 截屏默认叠画鼠标指针（`"show_cursor": true`）：mss 本身不抓光标，鼠标移动现在也会让画面更新并看得见指针
-- 保留自适应画质/帧率、可选的静止跳帧；其他功能不变
+- 修复「画面不自动更新，点一下画质才出一帧」：默认不再对静止画面跳帧，按当前帧率持续推流；需省带宽可在 `config.json` 设 `"skip_still_frames": true`（另配 `frame_keepalive_seconds` 控制静止补帧间隔）。
+- Windows 截屏默认叠画鼠标指针（`"show_cursor": true`）：mss 本身不抓光标，鼠标移动现在也会让画面更新并看得见指针。
 
 **v4.10（2026-12）**
-- 修复**交付 zip 缺少 `static/index.html`**：打包时只写入 `static/` 目录项，没有递归写入内容，导致网页更新包上传后没有页面文件、页面不变。新增 `tools/make_dist_zip.py` 递归打包并校验；CI 增加发布 zip 完整性检查（exe / static/index.html / update-manifest.json）
-- 修复 exe-only 更新后旧页面覆盖：`phone-pc-monitor.old.exe` 更新脚本在没有页面文件时会删除旧的 `static/index.html`，让新 exe 内置页面生效
-- 参考参考项目的交互逻辑，补回**画面直触**（直触开关，点/拖/长按右键/双击右键）和**涂鸦手写**（在画面上画，颜色同步）
-- 全屏新增**浮动工具栏**：直触、画质切换、远程键盘、存图；新增全屏键盘输入面板，全屏下不再只能看画面
-- 文档/CI 同步：发布 zip 校验、打包工具说明
+- 修复交付 zip 缺少 `static/index.html`：新增 `tools/make_dist_zip.py` 递归打包并校验；CI 增加发布 zip 完整性检查。
+- 修复 exe-only 更新后旧页面覆盖问题。
+- 补回画面直触（直触开关，点/拖/长按右键/双击右键）与涂鸦手写。
+- 全屏新增浮动工具栏（直触、画质切换、远程键盘、存图）与全屏键盘输入面板。
 
 **v4.9（2026-12）**
-- 无公网 IP 场景增强：新增公网服务器最小依赖 `requirements-tunnel.txt`（只装 aiohttp）和 `run_tunnel_server.sh` 一键启动脚本
-- 公网中转监听地址支持 `config.json` 的 `tunnel_bind` 配置（默认 0.0.0.0）
-- 文档补充：公网机只需放行 7001/TCP（控制）和 8000/TCP（手机访问）；电脑无需公网 IP，只要能出网连服务器
-- v4.8 已验证经公网隧道访问的页面、接口、WebSocket 推流与局域网访问完全一致
+- 无公网 IP 场景增强：新增公网服务器最小依赖 `requirements-tunnel.txt` 与 `run_tunnel_server.sh` 一键脚本。
+- 公网中转监听地址支持 `tunnel_bind` 配置；明确公网机只需放行 7001/TCP 和 8000/TCP。
 
 **v4.8（2026-12）**
-- 公网/内网统一：删除旧的 `server/` + `agent/` 远程版，只保留一套程序；公网访问复用同一套页面/接口/全部功能
-- 新增内置公网隧道：公网机 `--tunnel-server`、电脑端 `--tunnel-client`，纯 TCP 转发（HTTP/HTTPS/WebSocket/断点续传上传下载/录屏/声音全部透明）
-- 公网中转只转发字节，不存储数据；支持 `--tunnel-cert/--tunnel-key` 给控制通道加 TLS，手机端可继续用 HTTPS
-- 文档重写：内网/公网访问方式、安全提醒、架构图统一
+- 公网/内网统一：移除旧的 `server/` + `agent/` 远程版，只保留一套一体程序。
+- 新增内置公网隧道（`--tunnel-server` / `--tunnel-client`），纯 TCP 转发支持 TLS，中转机不存储数据。
 
 **v4.7（2026-12）**
-- 文件上传改为**分块断点续传**（2MB/块，单文件最大 2GB）：中断/换网后重新选择同名文件会从已传字节继续；新的 `/upload_status`、`/upload_chunk` 接口
-- 新增**上传文件夹**：手机选文件夹，保留子目录结构传到电脑；空文件/重名自动处理（重名加 `-1` 后缀）
-- 文件下载改为**HTTP 流式下载**（`/file_download`，支持 Range 断点续传）：由浏览器下载管理器显示进度，可下载超过 8MB 的大文件
-- 触控板增强：**长按 = 右键**、**双指滚动**（滚轮），单指移动后不再误触发点击
-- `do_mouse` 增加滚轮支持（pynput scroll）
+- 文件上传改为分块断点续传（2MB/块，单文件最大 2GB）；新增上传文件夹保留子目录。
+- 文件下载改为 HTTP 流式下载（支持 Range 断点续传）；触控板新增长按右键与双指滚动。
 
 **v4.6（2026-12）**
-- UI：新增**浅色/深色主题切换**（顶栏太阳按钮，记住选择）；系统页支持**点标题折叠**与「全部收起/展开全部」
-- 新增**隐私屏**一键联动：黑屏 + 屏蔽本机键鼠（手机仍可控；30 分钟/10 分钟自动解除）
-- 新增可选**命令执行（实验）**：`config.json` 设 `"allow_commands": true` 后，系统 → 命令可执行 PowerShell 并回显输出；默认关闭
-- 系统页分组导航加入「连接 / 命令」，折叠状态不影响原有功能
+- UI 新增浅色/深色主题切换、系统页分组折叠与一键收起/展开。
+- 新增隐私屏一键联动（黑屏 + 屏蔽本机键鼠）；新增可选命令执行（默认关闭）。
 
 **v4.5（2026-12）**
-- 性能与网络：观看端改为**每人独立发送队列**（控制消息优先、画面只保留最新帧），慢连接不再拖住推流和其他人
-- 采集：支持**多显示器切换**（`monitor_index`，手机端「显示器」下拉）；流畅/均衡/省流按档位限制长边（1280/1600/960），省流档明显降带宽
-- 传输：首页响应 **gzip**（约 116KB → 34KB）；WebSocket 启用 **TCP_NODELAY**；手机端重连改**指数退避**（3s→30s），页面后台暂停重连、回前台立即恢复
-- 新增：电脑剪贴板**读取**（系统 → 打开与剪贴板 →「读取电脑剪贴板」+ 复制到手机，支持 HTTPS 剪贴板 API 与降级）
-- 新增：系统页「**连接与二维码**」卡片（显示连接链接 + 二维码 PNG，可复制链接/刷新；另一台手机扫码直连）
-- `/health` 增加每个设备的实时 fps / 码率统计
+- 观看端每人独立发送队列；多显示器切换（`monitor_index`）；首页 gzip 压缩、WebSocket `TCP_NODELAY`、重连指数退避。
+- 新增电脑剪贴板读取、连接二维码扫码直连；`/health` 输出实时 fps / 码率。
 
 **v4.4（2026-12）**
-- 修复电脑声音推流不可用：`WasapiSettings.__init__() got an unexpected keyword argument 'loopback'` —— sounddevice 的 WasapiSettings 没有 loopback 参数；改用 `soundcard` 的 WASAPI loopback 抓系统输出，打包依赖同步换成 `soundcard`（`--collect-all soundcard`）
-- 声音推流状态实时回传（starting/on/unavailable），声卡不支持时手机端显示明确原因
-- 全屏重写：全屏时隐藏顶栏/状态条/标签栏/拇指栏/画质栏，画面铺满整个屏幕并完整显示；右下角「退出全屏」一键退出
-- 横屏 = 全屏 + 锁定横屏；小窗/画中画极小视口自动隐藏外框只留画面
-- 顶栏新增「画中画」按钮：把当前画面镜像到系统 PiP 小窗播放
+- 改用 `soundcard` WASAPI loopback 修复系统声音推流；全屏逻辑重写、横屏锁定与画中画（PiP）支持。
 
-**v3.0 · 局域网一体版（2026-11）**
-- 新增 `lan/`：服务器与受控端合一，单个 `monitor-lan.py` 即可运行，单文件 exe 可打包
-- 手机连电脑热点 / 同一局域网直接访问，不依赖公网；页面与依赖全部本地，断网可用
-- 首次运行自动生成随机 token 和 `config.json`，自动写出 `访问地址.txt`，手机用 `?token=` 地址自动登录
-- 网络变化（开/关热点、换网）自动刷新访问地址并打印
-- 静默节能保留；手机连上时状态栏立即出数据，不用等 60 秒
-- 修复：高分屏缩放下手机点击坐标偏移（DPI 感知 + 用真实像素尺寸）
-- 修复：存证截图按本地日期查询（原来的 UTC 日期在东八区凌晨会查错天）；存证接口增加 token 校验
-- 修复：网络速率/CPU 读不到时不再影响状态上报（状态栏显示 --）
-- 加固：单条控制指令出错不会搞挂控制通道；后台任务崩溃自动重启；手机网络慢时丢旧帧防内存爆涨
-- 加固：黑屏可再次点击解除，电脑按 Esc 或 30 分钟后自动解除；无窗口运行日志写到 `monitor-lan.log`
-- 附带 Windows 启动 / 热点 / 防火墙 / 自启 / 打包脚本
+**v4.2 ~ v4.0（2026-11/12）**
+- 修复 PyInstaller 更新后环境变量污染导致的 `python312.dll` 加载失败；热更新增加守护进程兜底、失败回滚、清理 `_MEIPASS` 临时环境；新增上传进度与目录刷新、换壁纸与原壁纸恢复、单实例命名互斥。
 
-**v4.2（2026-12）**
-- 修复更新后启动报 `Failed to load Python DLL ... python312.dll 找不到指定的模块`：更新脚本/守护进程拉起新进程时会清理 PyInstaller 的 `_PYI_APPLICATION_HOME_DIR`、`_MEI*` 等环境变量，新 exe 独立解压到自己的临时目录，不再复用已被删除的旧目录
-- 回滚时启动 `phone-pc-monitor.old.exe` 同样使用干净环境
-- 更新失败仍会自动回滚旧版本（30 秒内端口没起来就还原）
+**v3.x（2026-11）**
+- 局域网一体版成型：服务器与采集合一、随机 token 自动登录、生成 `访问地址.txt`、无人观看零截屏节能。
+- 守护进程与热更新（`phone-pc-monitor.old.exe` 备份、sha256 校验、30 秒端口检测自动回滚）。
+- 自签 HTTPS 与「按住说话」语音对讲、喊话/放音与强制停止、TTS 朗读、涂鸦与气泡弹窗、文件上传、输入锁、全屏横屏与深色 UI 重做、系统托盘与窗口逻辑加固、摄像头多后端自动扫描与排障报告。
 
-**v4.1（2026-12）**
-- 新增手机 → 电脑文件上传：系统 →「手机 → 电脑 上传文件」，可选电脑文件夹（下载/桌面/文档/图片/程序目录）或手输路径
-- 上传带进度条、多文件一次传、重名自动加 `-1` 后缀；中文/空格文件名正常；单次上限 200MB / 20 个文件
-- 上传完成后自动在下方文件列表刷新该目录，可直接下载/查看
-- `config.json` 新增 `upload_dir` 可设置默认保存目录
+**v2.x（2026-10）**
+- 事件驱动静默节能（无人观看停止截屏、状态上报降频，有人观看立即恢复）；音量键虚拟键码兼容、进程列表 `tasklist` 兜底。
 
-**v4.0（2026-11）**
-- 新增保底守护进程：exe 启动后会有「守护进程 + 主程序」两个进程；主程序崩溃/卡死（180 秒无心跳）会被自动拉起；10 分钟内连续崩 5 次会尝试启动 `phone-pc-monitor.old.exe` 旧版
-- 更新失败保护：热更新时主程序以退出码 42 让出文件锁，更新脚本替换并校验，新版本 30 秒内没监听端口则自动回滚旧版；守护进程兜底重启
-- 重复启动：第二个实例静默退出（不弹窗）
-- 换壁纸重做：手机选图 → 自动转 JPG → 设为桌面壁纸（填充）；一键「恢复原壁纸」（首次换壁纸前自动记录原图）
+</details>
 
-**v3.9（2026-11）**
-- 摄像头排障加强：新增 `检测摄像头.bat` / `--probe`，生成 `摄像头检测.txt`（OpenCV 版本、0~4 号 × 各后端检测结果、Windows 相机隐私开关、结论）
-- 「检测摄像头」报告增加 Windows 相机隐私设置（注册表读 ConsentStore）
-- 切换摄像头改为后台线程打开并先提示「正在打开摄像头…」，不会再把推流卡住
-- 摄像头打开后若连续收到全黑画面会写日志提示；打不开时的提示直接给出隐私/占用/驱动排查步骤
+---
 
-**v3.8（2026-11）**
-- 单实例：重复启动会静默退出（Windows 命名互斥量 + 端口占用检测），不弹窗、不抢端口
-- 在线更新修复：exe 升级时页面文件改为「进程退出后由更新脚本一起拷贝」，运行中不会再出现替换不到；更新脚本会先结束同路径旧实例再替换
-- 摄像头：配置编号打不开时自动扫描 0~4；新增「检测摄像头」按钮，返回 OpenCV 版本、各后端检测结果和权限提示
-- 新增输入锁：屏蔽本机物理鼠标/键盘（低层 hook，只拦截物理事件，手机远程注入不受影响），10 分钟自动解除防锁死
+<a id="faq"></a>
+## ❓ 常见问题 FAQ
 
-**v3.7（2026-11）**
-- 修复版本徽标首次打开不显示（启动即拉取版本）
-- 横屏模式隐藏设备条，画面更大
-- 页面响应彻底禁用缓存（no-store），更新后强制刷新更可靠
+| 现象 / 疑问 | 排查与解答 |
+|---|---|
+| **手机打不开页面** | 1. 检查是否运行过 `开放防火墙.bat`（需管理员）；<br>2. 手机和电脑是否真的在同一热点/局域网；<br>3. 看 `访问地址.txt` 里的 IP 是不是电脑当前网段（电脑刚切换 Wi-Fi 时旧 IP 会失效）；<br>4. 电脑安全软件是否拦截了监听端口。 |
+| **连上了 Wi-Fi 但访问不到电脑** | 路由器开启了「**AP 隔离 / 访客网络隔离 / 客户端隔离**」会禁止同 Wi-Fi 设备互访。改用「电脑开热点」或「手机开热点」直连，或在路由器后台关闭 AP 隔离。 |
+| **局域网搜索搜不到另一台电脑** | UDP 45678 依赖局域网广播，部分公司/校园网交换机会过滤广播包；确保两台电脑**token 相同**、防火墙放行 UDP 45678，或直接手动输入对方 IP 地址连接。 |
+| **一直「断开重连」或反复弹 token 框** | 检查电脑端程序是否还在运行；重新打开 `访问地址.txt` 里带完整 `?token=...` 的地址（不要只复制裸 IP）；若改过 `config.json` 的 token 需重启程序。 |
+| **只有画面，鼠标键盘没反应** | 1. 源码运行确认 `pynput` 已安装；<br>2. 被控端如果正在显示**任务管理器、UAC 弹窗或全屏游戏**，普通权限的程序无法注入按键——请右键「以管理员身份运行」本程序。 |
+| **4:4:4 文字清晰需要独立显卡吗？** | **不需要！** 4:4:4 走的是 Pillow CPU 软件 JPEG 编码（`subsampling=0`），没有显卡也能用。代价是单帧体积更大，建议局域网或 20M 以上码率上限使用；弱网下它会自动调节设为「自动」的维度，也可手动切回 4:2:0。 |
+| **录屏没有声音 / 音画不同步** | 有声录屏混音依赖本机安装 **`ffmpeg`**（加入 PATH 或放在程序可找到的位置）且声卡支持 WASAPI 回环。不满足时程序会自动降级为无声 MP4 并在界面注明原因。声卡驱动较旧的机器可在「声音」页先确认系统声音推流能正常听到。 |
+| **「按住说话」没反应 / 浏览器不弹麦克风权限** | 手机浏览器要求**安全上下文（HTTPS 或 localhost）**才允许调用麦克风。编辑 `config.json` 把 `"https": false` 改为 `"https": true`（或启动加 `--https`）重启程序；手机重新打开 `https://...` 地址，首次提示「不安全」时点「高级 → 继续前往」（自签证书正常现象），并允许麦克风权限。 |
+| **画面黑屏 / 没有推流** | 先加 `--demo` 启动排除链路问题；确认依赖 `mss` 正常；Windows **锁屏界面或部分独占全屏游戏**截屏会是黑屏（可改用虚拟屏）；若单台手机连接卡死，服务端看门狗与前端 8 秒无帧重同步会自动恢复。 |
+| **摄像头打不开** | 先确认 Windows 设置 → 隐私和安全性 → 相机 → 打开「相机访问」与「**允许桌面应用访问相机**」，并关掉占用摄像头的微信/QQ/会议软件。双击 `检测摄像头.bat` 会生成详细排查报告 `摄像头检测.txt`。 |
+| **任务管理器里有两个 exe / 想彻底关闭** | 正常：守护进程 + 主程序（双进程是崩溃自愈与热更新回滚机制的一部分）。要停止服务，请把两个 `phone-pc-monitor.exe` 都结束，或在任务管理器右键结束进程树。 |
+| **后台运行出问题去哪看日志** | 无窗口静默模式下所有运行日志写在程序同目录的 **`monitor-lan.log`**；热更新日志在 `updates/apply-update.log`。也可以运行 `phone-pc-monitor.exe --doctor` 或手机端「生成诊断报告」一键导出环境自检（报告自动隐藏 token 明文）。 |
+| **端口被占用** | 修改 `config.json` 的 `port` 或启动加 `--port 8080`，并重新以管理员运行 `开放防火墙.bat` 放行新端口。 |
+| **exe 升级或自启后启动报错、找不到 DLL** | 不要手动从旧进程环境变量里拉起 exe；直接双击新目录里的 `phone-pc-monitor.exe`。程序的热更新脚本与守护进程已内置清理 PyInstaller `_MEIPASS` 临时环境变量的逻辑。 |
 
-**v3.6（2026-11）**
-- 网页界面彻底重做：新配色与版式、底部 5 标签导航（画面/控制/声音/系统/更新）、卡片分组、版本徽标、实时延迟显示
-- 功能去重合并：截图挪到画面页快捷操作，控制台不再是一长串；更新页增加「强制刷新页面」
-- 修复「上传更新后网页没变」：页面响应改为 `no-store` 禁止缓存；顶栏版本徽标可核对；更新后自动带版本参数强制刷新
-- 热更新加固：替换前备份 `phone-pc-monitor.old.exe`，复制后校验 sha256，新程序 30 秒内端口没起来会自动回滚，全过程写 `updates/apply-update.log`
-- 新增 WebSocket 延迟测量（状态条「延迟」）
+---
 
-**v3.5（2026-11）**
-- 网页界面全面重做：顶栏（全屏/横屏/退出）、状态条、设备切换、控制台标签分组（控制/声音/系统/文件/更新）
-- 新增横屏模式：铺满画面 + 悬浮工具栏，自动隐藏顶栏和状态条，可点「退出横屏」恢复
-- 控制台改为标签页，功能不再堆在一起；窄屏下隐藏状态文字避免挤压
-- 页面预加载/横屏状态自适应，横竖屏切换不丢连接
+## 🔒 安全提醒与使用边界
 
-**v3.4（2026-11）**
-- 新增「按住说话」：手机按住录音、松开转 WAV 传到电脑播放（需开启自签 HTTPS，程序自动生成 cert.pem/key.pem）
-- 新增「强制停止」：一次停掉 MCI 音乐播放、TTS 朗读和以前残留的朗读进程；程序启动时也会清理残留朗读
-- 音频控制增加 MCI 错误日志，暂停/继续/停止失败可查 monitor-lan.log
-- 新增 HTTPS 支持（config.json 的 `"https": true` 或 `--https`），为手机麦克风提供安全上下文
-- 发布包依赖增加 cryptography（生成自签证书）
+1. **公网暴露务必加 HTTPS**：公网 IP 直连或隧道对外端口建议在 `config.json` 开启 `"https": true`（或置于 Nginx/Caddy TLS 反代后），否则画面、输入与 token 会以明文经过公网链路。公网中转控制端口建议配 `--tunnel-cert/--tunnel-key` 开启 TLS。
+2. **token 就是你的密码**：`config.json`、`访问地址.txt` 里带有明文 token。**不要把带 token 的完整链接截图发到公开群或公网仓库**，泄露后对方可直接控制你的电脑；如怀疑泄露，立即修改 `config.json` 的 `token` 并重启。
+3. **无线热点密码**：开启手机/电脑热点时请使用 WPA2 及以上强密码，避免陌生人接入同一局域网。
+4. **命令执行默认关闭**：`allow_commands` 默认 `false`，远程执行系统命令需显式开启，请仅在可信网络开启。
+5. **合法合规使用**：本工具仅用于远程管理**你本人的设备**或**已获得设备所有者明确授权**的电脑，请勿用于未经授权的监控或访问，使用后果由使用者自行承担。
 
-**v3.3（2026-11）**
-- 新增热更新：手机浏览器「更多 → 系统更新」上传 Releases 的 zip，电脑端校验 sha256 后自动替换并重启；页面文件可免重启生效
-- 新增更新入口：`/version`、`/upload_update`、`/apply_update`、`/discard_update`（全部需要 token）
-- 发布包自带 `update-manifest.json`（版本 + exe sha256），下载不完整/文件被改动会被拒绝
-- 安全加固：更新包必须是 zip 且拒绝目录穿越；exe 自替换用 PowerShell 等旧进程退出后重试复制；源码模式就地替换后重载进程
+> **客观技术边界（坦诚说明）**：本项目当前画面采用逐帧 JPEG 经 WebSocket/TCP 传输（尚未内置 H.264/HEVC 硬编推流与 UDP/FEC 传输通道），公网远距离跨运营商访问依赖中转服务器带宽；音频压缩采用 IMA ADPCM 4:1（尚未切换 Opus/RED）。在**局域网、热点直连或带宽充足的中转线路**下体验最佳；对极致低延迟电竞级广域网串流有硬需求的场景，可持续关注后续版本的编码与传输演进。
 
-**v3.2（2026-11）**
-- 修复摄像头打不开：exe 内置 OpenCV，Windows 下按 DirectShow → MSMF → 默认 依次尝试，先预热再出帧；失败 5 秒内不反复重试，提示改成具体原因（占用 / 无设备 / 组件缺失）
-- 修复涂鸦窗口被关闭后无法再画：画布窗口被关掉会自动重建，Esc 改为隐藏
-- 修复画面偶发定格：单个手机连接卡住（超过 3 秒发不出去）会被丢弃，不再阻塞整条推流；服务端看门狗 15 秒没画面会自动恢复推流；页面 8 秒收不到帧会自动请求重同步；也可手动点「重新拉画面」
-- 新增喊话 / 放音：手机上传音频（mp3 / wav / wma / m4a，最大 30MB）到电脑播放，支持暂停、继续、停止、音量、循环，播放状态实时同步到手机
+---
 
-**v2.2（2026-10）**
-- 静默节能：无人观看时电脑端彻底静默——停止截屏推流（事件驱动，零 CPU 占用，不再是每秒轮询）、系统状态上报降频到 60 秒一次；有人观看时毫秒级恢复
+## 📄 License 与致谢
 
-**v2.1（2026-10）**
-- 节能：服务器统计每台设备的观看人数，无人观看时自动通知电脑端暂停推流（停止截屏，几乎零占用），有人观看时立即恢复
-- 涂鸦：修复透明画布在部分 Windows 系统上不显示的问题（先映射窗口再设置透明色并强制刷新）
-- 气泡弹窗：加大样式、红色描边高亮、强制置顶刷新，显示更可靠
-- 音量调节：改用 Windows 虚拟键码模拟，解决部分电脑 / 无音频设备上音量键无效的问题
-- 进程管理：psutil 缺失时自动用 tasklist 兜底，进程列表不再空白
+- 开源协议：**[MIT License](LICENSE)** —— 可自由使用、修改、分发与二次开发。
+- 对标参考与原创声明：功能设计参考了同类优秀远控项目的参数维度与交互思路，**全部代码由本仓库独立原创编写（MIT）**，不包含第三方 AGPL 代码。
+- 本项目在开发过程中使用了 AI 编程助手辅助编写，由作者主导架构设计与调试。
+- 感谢每一位试用、提 Issue 和点 Star 的朋友！如果它帮你解决了问题，欢迎点亮右上角 **⭐ Star** 支持一下。
 
-## License
-
-MIT
+<div align="center">
+  <sub>Phone PC Monitor · 手机里的随身电脑控制台 · Made with ❤️ and Python</sub>
+</div>
