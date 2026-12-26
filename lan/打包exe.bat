@@ -91,7 +91,7 @@ echo.
 echo [4/4] 开始打包（大约 1-3 分钟，不要关窗口）...
 echo       关键参数 --add-data "static;static" 会把前端页面打进 exe，少了它打开就是空白/404。
 echo.
-%PY% -m PyInstaller --onefile --noconsole --name phone-pc-monitor --add-data "static;static" monitor-lan.py
+%PY% -m PyInstaller --onefile --noconsole --name phone-pc-monitor --add-data "static;static" --hidden-import adaptive --hidden-import ledger --hidden-import sys_tools --hidden-import cli_remote --hidden-import vdisplay --hidden-import vdisplay_setup --hidden-import quality_presets --hidden-import audio_codec --hidden-import lan_discovery --hidden-import ime_probe --hidden-import service_install --hidden-import tkinter --hidden-import qrcode --collect-submodules pynput --collect-submodules mss monitor-lan.py
 if errorlevel 1 (
     echo.
     echo [失败] 打包失败。怎么办：

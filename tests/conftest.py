@@ -16,7 +16,11 @@ LAN_DIR = os.path.join(REPO_ROOT, "lan")
 
 def _copy_lan(dst):
     os.makedirs(dst, exist_ok=True)
-    for name in ("monitor-lan.py", "config.example.json", "requirements.txt"):
+    for name in ("monitor-lan.py", "vdisplay.py", "vdisplay_setup.py",
+                 "adaptive.py", "ledger.py", "sys_tools.py", "cli_remote.py",
+                 "quality_presets.py", "audio_codec.py", "lan_discovery.py",
+                 "ime_probe.py", "service_install.py",
+                 "config.example.json", "requirements.txt"):
         src = os.path.join(LAN_DIR, name)
         if os.path.isfile(src):
             shutil.copy2(src, os.path.join(dst, name))

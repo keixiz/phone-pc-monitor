@@ -143,3 +143,28 @@ def test_sync_list_reuses_hash_when_unchanged(mon, tmp_path):
         mon._file_sha256 = real
         mon.CONFIG["sync_dir"] = old_dir
         mon._SYNC_HASH_CACHE.clear()
+
+
+def test_demo_grabber_respects_max_dim(mon):
+    """演示模式的合成画面也要按「长边」限制缩放：切省流档时能看出分辨率下降。"""
+    import io as _io
+    from PIL import Image as _Image
+
+    grab = mon.make_demo_grabber()
+    old = dict(mon.STREAM)
+
+    def _size():
+        data = grab()
+        assert data, "演示抓帧不应返回空"
+        return _Image.open(_io.BytesIO(data)).size
+
+    try:
+        mon.STREAM["max_dim"] = 1600          # 比 1280×720 大：不缩放
+        assert _size() == (1280, 720)
+        mon.STREAM["max_dim"] = 960           # 省流档：长边压到 960
+        assert _size() == (960, 540)
+        mon.STREAM["max_dim"] = 1280          # 流畅档：正好等于长边
+        assert _size() == (1280, 720)
+    finally:
+        mon.STREAM.clear()
+        mon.STREAM.update(old)

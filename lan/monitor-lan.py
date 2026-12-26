@@ -49,6 +49,20 @@ from urllib.parse import quote, unquote
 import aiohttp
 from aiohttp import web, WSMsgType
 
+# 虚拟屏管理器（独立模块；缺失或导入失败不影响主程序其它功能）
+_VD_DIR = os.path.dirname(os.path.abspath(__file__))
+if _VD_DIR not in sys.path:
+    sys.path.insert(0, _VD_DIR)
+try:
+    import vdisplay as _vd
+except Exception as _vd_import_err:
+    _vd = None
+try:
+    import vdisplay_setup as _vds
+except Exception as _vds_import_err:
+    _vds = None
+
+
 # Windows 控制台偶尔不是 UTF-8，中文日志别把程序整崩
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -140,6 +154,13 @@ DEFAULT_CONFIG = {
     "fps": 3,
     "camera_index": 0,
     "monitor_index": 1,        # 屏幕采集用哪块显示器（mss 编号：0=全部合并，1=主显示器，2+ 其他）
+    "vdisplay_grace_seconds": 30,     # 手机端全断开后，虚拟屏保留多少秒再回收（0=立即回收）
+    "adaptive_stream": True,          # 画质自适应闭环（带宽/延迟/帧率滑窗联合调节 fps/JPEG质量/边长）
+    "clipboard_auto_sync": False,     # 剪贴板自动双向同步（默认关，开启后电脑新剪贴板自动推给手机）
+    "privacy_auto_blackout": False,   # 有手机连接时自动开启黑遮罩（按 Esc 可解除）
+    "privacy_lock_disconnect": False, # 最后一个手机断开后自动系统锁屏
+    "vdisplay_auto_reclaim": True,    # 断线宽限后自动回收虚拟屏并恢复物理屏拓扑
+    "vdisplay_disconnect_physical": False,  # 启用虚拟屏时拓扑级断开物理屏（物理屏真黑，鼠标移不醒）
     "jpeg_quality": 70,
     "motion_threshold": 8.0,
     "skip_still_frames": False,       # 屏幕画面不变时是否跳过发送（默认关：保证画面持续刷新）
@@ -152,6 +173,8 @@ DEFAULT_CONFIG = {
     "sync_delete": False,     # 同步时是否允许删对方文件（默认 False，只同步新增和修改）
     "audio_loopback": False,  # 电脑系统声音推流总开关（默认关，手机端手动打开才推）
     "audio_loopback_volume": 80,  # 声音推流默认音量 0-100（手机端可调）
+    "record_with_audio": True,    # 屏幕录制默认混入电脑系统声音（需 ffmpeg 合成 AAC 音轨，无 ffmpeg 保留无声）
+    "quality": {"res": "auto", "fps": 0, "mbps": 0, "yuv444": False},  # 四维画质默认偏好（按设备记忆覆盖）
     "quick_apps": {           # 快捷指令：打开常用软件（名字 -> 网址或程序路径/命令）
         "浏览器": "https://www.bing.com",
         "记事本": "notepad.exe",
@@ -213,6 +236,7 @@ def _validate_config(cfg, user_keys=()):
         "jpeg_quality": (10, 95),
         "camera_index": (-1, 9),
         "monitor_index": (0, 9),
+        "vdisplay_grace_seconds": (0, 600),
         "proof_retention_days": (0, 365),
         "record_max_minutes": (0, 600),
         "audio_loopback_volume": (0, 100),
@@ -257,11 +281,19 @@ def _validate_config(cfg, user_keys=()):
         cfg["allow_commands"] = cfg["allow_commands"].strip().lower() in ("1", "true", "yes", "on")
     if not isinstance(cfg.get("allow_commands"), bool):
         cfg["allow_commands"] = False
-    for _bk in ("skip_still_frames", "show_cursor"):
+    for _bk in ("skip_still_frames", "show_cursor", "vdisplay_auto_reclaim", "vdisplay_disconnect_physical",
+                "record_with_audio"):
         if isinstance(cfg.get(_bk), str):
             cfg[_bk] = cfg[_bk].strip().lower() in ("1", "true", "yes", "on")
         else:
             cfg[_bk] = bool(cfg.get(_bk))
+    for _bk2 in ("adaptive_stream", "clipboard_auto_sync", "privacy_auto_blackout", "privacy_lock_disconnect"):
+        if isinstance(cfg.get(_bk2), str):
+            cfg[_bk2] = cfg[_bk2].strip().lower() in ("1", "true", "yes", "on")
+        elif cfg.get(_bk2) is None:
+            cfg[_bk2] = bool(DEFAULT_CONFIG[_bk2])
+        else:
+            cfg[_bk2] = bool(cfg[_bk2])
     if isinstance(cfg.get("tunnel_server"), str):
         cfg["tunnel_server"] = cfg["tunnel_server"].strip().lower() in ("1", "true", "yes", "on")
     else:
@@ -271,6 +303,8 @@ def _validate_config(cfg, user_keys=()):
         cfg["quick_apps"] = dict(DEFAULT_CONFIG["quick_apps"])
     else:
         cfg["quick_apps"] = {str(k): str(v) for k, v in qa.items() if str(v).strip()}
+    if not isinstance(cfg.get("quality"), dict):
+        cfg["quality"] = {"res": "auto", "fps": 0, "mbps": 0, "yuv444": False}
     return cfg, warnings
 
 
@@ -335,6 +369,11 @@ CFG = CONFIG          # 本机采集部分沿用 agent 里的 CFG 命名
 STREAM = {
     "quality": int(CFG.get("jpeg_quality", 70) or 70),
     "max_dim": int(CFG.get("stream_max_dim", 0) or 0),
+    # 四维画质运行参数（target_w/h 为 0 时回退旧 max_dim 长边缩放，保持旧档位完全兼容）
+    "target_w": 0,
+    "target_h": 0,
+    "subsampling": 2,     # JPEG 色度采样：2=4:2:0 省流，0=4:4:4 文字清晰
+    "yuv444": False,
 }
 # config.json 里的基准值：切档位时从这里复位，永远不受自适应影响。
 STREAM_BASE = {
@@ -351,6 +390,372 @@ def stream_quality(default=70):
 def stream_max_dim():
     """采集侧读当前最大边长（0 表示不缩放）"""
     return int(STREAM.get("max_dim") or 0)
+
+
+# ---------- 差距清单第二批：自适应闭环 / 统计 / 台账 / 剪贴板同步 / 隐私联动 / 诊断与 CLI ----------
+
+_EXT_MODS = {}
+
+
+def _ext_mod(name):
+    """加载新增独立模块（优先常规/PyInstaller 包内导入，兼容测试临时目录副本文件加载）。"""
+    if name in _EXT_MODS:
+        return _EXT_MODS[name]
+    m = sys.modules.get(name)
+    if m is None:
+        try:
+            import importlib
+            m = importlib.import_module(name)
+        except Exception:
+            import importlib.util
+            cands = [
+                os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py"),
+                os.path.join(BASE_DIR, name + ".py"),
+                os.path.join(RESOURCE_DIR, name + ".py"),
+            ]
+            path = next((p for p in cands if os.path.isfile(p)), None)
+            if not path:
+                raise ImportError("找不到扩展模块 %s.py（搜索路径：%s）" % (name, ", ".join(cands)))
+            spec = importlib.util.spec_from_file_location(name, path)
+            m = importlib.util.module_from_spec(spec)
+            sys.modules[name] = m
+            try:
+                spec.loader.exec_module(m)
+            except Exception:
+                sys.modules.pop(name, None)
+                raise
+    _EXT_MODS[name] = m
+    return m
+
+
+def _to_bool(v, default=False):
+    if v is None:
+        return bool(default)
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "yes", "on")
+    return bool(v)
+
+
+_LEDGER_SINGLETON = None
+
+
+def _get_ledger():
+    global _LEDGER_SINGLETON
+    if _LEDGER_SINGLETON is None:
+        led = _ext_mod("ledger").DeviceLedger(os.path.join(BASE_DIR, "device_ledger.json"))
+        try:
+            led.save()
+        except Exception:
+            pass
+        _LEDGER_SINGLETON = led
+    return _LEDGER_SINGLETON
+
+
+def _ledger_payload():
+    online = set(hub.agents.keys()) if "hub" in globals() and hub is not None else set()
+    return {"type": "device_ledger", "items": _get_ledger().list_items(online_names=online)}
+
+
+async def _broadcast_ledger():
+    if "hub" not in globals() or hub is None:
+        return
+    payload = _ledger_payload()
+    for v in list(hub.viewers):
+        try:
+            await send_viewer_json(v, payload)
+        except Exception:
+            pass
+
+
+_ADAPT_CTRL = None
+_STREAM_STATS = None
+
+
+def _get_adapt_ctrl(state=None):
+    global _ADAPT_CTRL
+    if _ADAPT_CTRL is None:
+        st = state or {}
+        _ADAPT_CTRL = _ext_mod("adaptive").AdaptiveController(
+            base_fps=int(st.get("base_fps", STREAM_BASE["fps"])),
+            base_quality=int(st.get("base_quality", STREAM_BASE["quality"])),
+            base_max_dim=int(st.get("max_dim", STREAM_MODES["balanced"]["max_dim"])),
+            enabled=_to_bool(CFG.get("adaptive_stream"), True))
+    return _ADAPT_CTRL
+
+
+def _get_stream_stats():
+    global _STREAM_STATS
+    if _STREAM_STATS is None:
+        _STREAM_STATS = _ext_mod("adaptive").StreamStats(window=120)
+    return _STREAM_STATS
+
+
+def _apply_adaptive_v2(state, data):
+    """画-5 闭环反馈入口：记录手机实测 rtt/收帧fps/码率，按滑窗压力半档调节运行参数。
+
+    只改内存运行值（state + STREAM），不污染 config.json 的基准配置。
+    """
+    rtt = data.get("rtt")
+    ctrl = _get_adapt_ctrl(state)
+    ctrl.set_enabled(_to_bool(CFG.get("adaptive_stream"), True))
+    stats = _get_stream_stats()
+    try:
+        rtt_f = float(rtt)
+        if rtt_f >= 0:
+            ctrl.update_feedback(rtt_f, recv_fps=data.get("recv_fps"), kbps=data.get("kbps"))
+            stats.record_rtt(rtt_f)
+    except Exception:
+        pass
+    try:
+        if data.get("recv_fps") is not None:
+            stats.set_recv(data.get("recv_fps"))
+    except Exception:
+        pass
+    try:
+        res = ctrl.tick()
+        # level 对外语义为「降档深度」（0=基准未降档，0.5~6=累计降档数），模块内部 score_q 为负数
+        state["adaptive_v2_level"] = max(0.0, -float(res.get("level") or 0))
+    except Exception as e:
+        log.warning("自适应控制器 tick 异常: %s", e)
+        return
+    if res.get("changed"):
+        fps = max(1, int(res.get("fps", state.get("stream_fps", 3))))
+        quality = max(30, min(95, int(res.get("quality", state.get("stream_quality", 70)))))
+        max_dim = max(320, int(res.get("max_dim", state.get("stream_max_dim", 1280))))
+        state["stream_fps"] = fps
+        state["stream_quality"] = quality
+        state["stream_max_dim"] = max_dim
+        STREAM["quality"] = quality
+        STREAM["max_dim"] = max_dim
+        log.info("画质自适应闭环调节: fps=%d, quality=%d, max_dim=%d (level=%s, rtt_p95=%s)",
+                 fps, quality, max_dim, res.get("level"), res.get("rtt_p95"))
+
+
+def _build_stream_stats_payload(state):
+    stats = _get_stream_stats()
+    ad = _ext_mod("adaptive")
+    target_fps = int(state.get("stream_fps", CFG.get("fps", 3)) or 3)
+    quality = int(state.get("stream_quality", STREAM.get("quality", 70)) or 70)
+    max_dim = int(state.get("stream_max_dim", STREAM.get("max_dim", 1280)) or 1280)
+    snap = stats.snapshot(target_fps=target_fps, quality=quality, max_dim=max_dim)
+    hint, hint_level = "推流链路正常", "ok"
+    try:
+        # 静态桌面哈希跳帧/刚建连 0 帧时不报「出帧低于目标」误报，聚焦真正的 RTT 与出帧耗时异常
+        _diag_target = 0 if (snap.get("skipped", 0) > 0 or snap.get("fps", 0) <= 0) else target_fps
+        hint, hint_level = ad.diagnose_advice(dict(snap, target_fps=_diag_target))
+    except Exception:
+        pass
+    return {
+        "type": "stream_stats",
+        "fps": snap.get("fps", 0), "target_fps": target_fps, "recv_fps": snap.get("recv_fps", 0),
+        "kbps": snap.get("kbps", 0), "skipped": snap.get("skipped", 0), "dropped": snap.get("dropped", 0),
+        "rtt_p50": snap.get("rtt_p50", 0), "rtt_p95": snap.get("rtt_p95", 0),
+        "cap_ms_p50": snap.get("cap_ms_p50", 0), "cap_ms_p95": snap.get("cap_ms_p95", 0),
+        "quality": quality, "max_dim": max_dim,
+        "width": int(state.get("stream_width", 0) or 0), "height": int(state.get("stream_height", 0) or 0),
+        "adaptive": _to_bool(CFG.get("adaptive_stream"), True),
+        "mode": state.get("stream_mode", "balanced"),
+        "level": state.get("adaptive_v2_level", 0) or 0,
+        "hint": hint, "hint_level": hint_level,
+        "max_kbps": int(_QENG.get("max_kbps", 0) or 0) if _QENG.get("v2") else 0,
+        "yuv444": bool(STREAM.get("yuv444", False)),
+        "can444": True,
+        "short": int(min(state.get("stream_width") or _QENG.get("target_w") or 0,
+                         state.get("stream_height") or _QENG.get("target_h") or 0) or 0),
+    }
+
+
+async def _maybe_push_stream_stats(link, state, min_interval=1.5):
+    now = time.time()
+    box = getattr(link, "_stream_stats_last_push", None)
+    if box is not None and (now - box) < min_interval:
+        return
+    try:
+        setattr(link, "_stream_stats_last_push", now)
+    except Exception:
+        pass
+    try:
+        await link_send(link, _build_stream_stats_payload(state))
+    except Exception as e:
+        log.debug("推送 stream_stats 失败: %s", e)
+
+
+_CLIP_SYNC = {"last_sent_hash": "", "last_applied_hash": "", "seq": 0, "last_text": "", "last_apply_ts": 0.0}
+_CLIP_POLL_TASK = None
+
+
+def _win32_read_clipboard_text():
+    """纯 ctypes 读 CF_UNICODETEXT：零子进程、不闪黑框、毫秒级返回，供自动轮询使用。"""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    CF_UNICODETEXT = 13
+    u32 = ctypes.windll.user32
+    k32 = ctypes.windll.kernel32
+    k32.GlobalLock.argtypes = [wintypes.HANDLE]
+    k32.GlobalLock.restype = ctypes.c_void_p
+    k32.GlobalUnlock.argtypes = [wintypes.HANDLE]
+    if not u32.OpenClipboard(None):
+        return None
+    try:
+        h = u32.GetClipboardData(CF_UNICODETEXT)
+        if not h:
+            return ""
+        ptr = k32.GlobalLock(h)
+        if not ptr:
+            return ""
+        try:
+            return ctypes.wstring_at(ptr)
+        finally:
+            k32.GlobalUnlock(h)
+    finally:
+        u32.CloseClipboard()
+
+
+def _read_clipboard_for_poll():
+    if sys.platform == "win32":
+        try:
+            txt = _win32_read_clipboard_text()
+            if txt is not None:
+                return txt
+        except Exception:
+            pass
+    return read_clipboard()
+
+
+async def _clipboard_poll_once(link):
+    """执行一轮剪贴板轮询：仅在开启自动同步且电脑本地出现新文本时推送。"""
+    if not _to_bool(CFG.get("clipboard_auto_sync"), False):
+        return False
+    # 刚由手机指令写入的 2.5s 落盘宽限期内不反推，规避异步 set_clipboard 尚未生效
+    if time.monotonic() - _CLIP_SYNC.get("last_apply_ts", 0.0) < 2.5:
+        return False
+    text = await run_blocking(_read_clipboard_for_poll)
+    if not text:
+        return False
+    st = _ext_mod("sys_tools")
+    ok, _ = st.validate_clip_text(text)
+    if not ok:
+        return False
+    h = st.fnv1a_64(text)
+    if h == _CLIP_SYNC["last_sent_hash"] or h == _CLIP_SYNC["last_applied_hash"]:
+        # 已同步/已对齐：同步 last_sent_hash 指针，确保用户之后复制回旧文本仍能识别为新变化
+        _CLIP_SYNC["last_sent_hash"] = h
+        return False
+    _CLIP_SYNC["last_sent_hash"] = h
+    _CLIP_SYNC["last_text"] = text
+    _CLIP_SYNC["seq"] += 1
+    await link_send(link, {"type": "clipboard_sync", "text": text, "hash": h,
+                           "seq": _CLIP_SYNC["seq"]})
+    return True
+
+
+async def _clipboard_poll_loop(link):
+    """文-15/17：开启自动同步时，周期性检测电脑剪贴板变化并推送，指纹去重防回环。"""
+    while True:
+        try:
+            await asyncio.sleep(1.5)
+            await _clipboard_poll_once(link)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.debug("剪贴板自动同步轮询异常: %s", e)
+            await asyncio.sleep(2.0)
+
+
+def _ensure_clip_poll_task(link):
+    global _CLIP_POLL_TASK
+    try:
+        if _CLIP_POLL_TASK is None or _CLIP_POLL_TASK.done():
+            _CLIP_POLL_TASK = asyncio.create_task(_clipboard_poll_loop(link))
+    except Exception as e:
+        log.debug("启动剪贴板轮询任务失败: %s", e)
+
+
+_PRIVACY_LAST_COUNT = {"n": 0}
+
+
+async def _privacy_on_viewer_count(count):
+    """画-12：0→有连接自动开黑遮罩（不锁键鼠、可按 Esc 解除），全部断开可选锁屏。"""
+    prev = _PRIVACY_LAST_COUNT["n"]
+    _PRIVACY_LAST_COUNT["n"] = max(0, int(count))
+    try:
+        if count > 0 and prev == 0 and _to_bool(CFG.get("privacy_auto_blackout"), False):
+            log.info("隐私联动：检测到手机接入，自动开启黑遮罩")
+            await run_blocking(set_blackout, True)
+        elif count == 0 and prev > 0 and _to_bool(CFG.get("privacy_lock_disconnect"), False):
+            log.info("隐私联动：全部手机已断开，自动锁屏")
+            await run_blocking(run_action, "lock")
+            await run_blocking(set_blackout, False)
+    except Exception as e:
+        log.warning("隐私联动执行失败: %s", e)
+
+
+def _make_folder_zip(src_dir, zip_path, max_files=10000, max_bytes=2 * 1024 * 1024 * 1024):
+    """把目录打包成 zip（保留空目录、跳过符号链接与 .part 临时文件，防越界和超限）。"""
+    src_dir = os.path.abspath(src_dir)
+    n_files = 0
+    total_bytes = 0
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as zf:
+        for root, dirs, files in os.walk(src_dir):
+            # 原地过滤符号链接目录，防把别的盘/系统目录带进来
+            dirs[:] = sorted(d for d in dirs if not os.path.islink(os.path.join(root, d)))
+            rel_root = os.path.relpath(root, src_dir)
+            if rel_root != "." and not dirs and not files:
+                zf.writestr(rel_root.replace(os.sep, "/").rstrip("/") + "/", "")
+            for fn in sorted(files):
+                full = os.path.join(root, fn)
+                if os.path.islink(full) or fn.endswith(".part") or fn.startswith(".") and fn.endswith(".part"):
+                    continue
+                if not os.path.isfile(full):
+                    continue
+                n_files += 1
+                if n_files > max_files:
+                    raise ValueError("文件夹内文件过多（上限 %d 个）" % max_files)
+                try:
+                    sz = os.path.getsize(full)
+                except OSError:
+                    continue
+                total_bytes += sz
+                if total_bytes > max_bytes:
+                    raise ValueError("文件夹总大小超过 2GB 上限，请分批下载")
+                arc = fn if rel_root == "." else rel_root.replace(os.sep, "/") + "/" + fn
+                zf.write(full, arc)
+    return n_files, total_bytes
+
+
+def _strip_sensitive(text):
+    import re
+    text = re.sub(r'(token=)[A-Za-z0-9._-]+', r'\1***', str(text))
+    tok = str(CFG.get("token") or "")
+    if tok:
+        text = text.replace(tok, "***")
+    for k in ("tunnel_token",):
+        v = str(CFG.get(k) or "")
+        if v:
+            text = text.replace(v, "***")
+    return text
+
+
+async def build_diag_report_text():
+    st = _ext_mod("sys_tools")
+    diag = await run_blocking(st.collect_diagnostics, dict(CFG), BASE_DIR)
+    logs_tail = []
+    for fn in ("monitor-lan.log", "guardian.log"):
+        lp = os.path.join(BASE_DIR, fn)
+        if os.path.isfile(lp):
+            try:
+                with open(lp, "rb") as f:
+                    f.seek(0, 2)
+                    size = f.tell()
+                    f.seek(max(0, size - 65536))
+                    raw = f.read().decode("utf-8", "replace")
+                logs_tail.append("== %s ==" % fn)
+                logs_tail.extend(raw.splitlines()[-120:])
+            except Exception:
+                pass
+    return await run_blocking(st.format_diag_text, diag, _strip_sensitive("\n".join(logs_tail)).splitlines()[-120:])
 
 
 def parse_args(argv=None):
@@ -374,6 +779,29 @@ def parse_args(argv=None):
     ap.add_argument("--tunnel-cert", default="", help="公网机隧道 TLS 证书（可选，wss 用）")
     ap.add_argument("--tunnel-key", default="", help="公网机隧道 TLS 私钥（可选）")
     ap.add_argument("--tunnel-insecure", action="store_true", help="电脑端连接 wss 自签证书时跳过校验")
+    # CLI 子命令最小子集（工-4）：传入任一动作参数时，main() 第一时间执行并退出，不启动服务与单实例锁
+    ap.add_argument("--doctor", action="store_true", help="运行环境与网络诊断并退出")
+    ap.add_argument("--exec", dest="cli_exec", metavar="CMD", help="远程在被控电脑执行命令并输出结果")
+    ap.add_argument("--devices", action="store_true", help="列出当前在线的被控设备")
+    ap.add_argument("--shot", nargs="?", const="screenshot.jpg", default=None, metavar="PATH",
+                    help="抓取一张当前画面保存到本地文件（默认 screenshot.jpg）")
+    ap.add_argument("--download", metavar="REMOTE", help="下载被控电脑上的文件到本地")
+    ap.add_argument("--out", default="", help="CLI 输出保存路径（--shot/--download/--doctor）")
+    ap.add_argument("--json", dest="cli_json", action="store_true", help="CLI 以 JSON 格式输出")
+    ap.add_argument("--url", default="", help="远程服务地址，如 http://192.168.1.10:8000（默认本机 config 端口）")
+    ap.add_argument("--token", dest="cli_token", default="", help="连接远端服务用的访问令牌（默认取本机 config.json 的 token）")
+    ap.add_argument("--timeout", dest="cli_timeout", type=float, default=0.0, help="CLI 等待回包超时秒数（配合 --exec/--shot/--devices 等）")
+    ap.add_argument("--vdisplay", dest="cli_vdisplay", default=None,
+                    metavar="ACTION", help="虚拟屏操作：status|enable|disable|release")
+    ap.add_argument("--vd-id", default="", help="虚拟屏插槽 ID（配合 --vdisplay）")
+    ap.add_argument("--vd-width", type=int, default=0, help="虚拟屏宽度（配合 --vdisplay enable）")
+    ap.add_argument("--vd-height", type=int, default=0, help="虚拟屏高度（配合 --vdisplay enable）")
+    ap.add_argument("--vd-refresh", type=int, default=0, help="虚拟屏刷新率（配合 --vdisplay enable）")
+    ap.add_argument("--diag", action="store_true", help="拉取远端被控电脑诊断报告")
+    ap.add_argument("--install-service", action="store_true",
+                    help="安装开机自启（Windows 登录计划任务 / Linux 用户 systemd）后退出")
+    ap.add_argument("--uninstall-service", action="store_true", help="卸载开机自启后退出")
+    ap.add_argument("--service-status", action="store_true", help="查询开机自启状态后退出")
     return ap.parse_args(argv)
 
 
@@ -472,6 +900,11 @@ def apply_stream_mode(state, mode):
     state["adaptive_bad"] = 0
     state["adaptive_good"] = 0
     fps, quality = _apply_adaptive_level(state)
+    try:
+        if _ADAPT_CTRL is not None:
+            _ADAPT_CTRL.configure(state["base_fps"], state["base_quality"], state.get("max_dim", 1280))
+    except Exception:
+        pass
     log.info("推流档位已切换为 %s（fps=%s，画质=%s）", mode, fps, quality)
     return True
 
@@ -522,6 +955,331 @@ def new_stream_state():
         "max_dim": STREAM_MODES["balanced"]["max_dim"],
     }
 
+
+# ---------- 第三批：四维画质引擎接线（分辨率 / 帧率 / 码率上限 / 色度 4:4:4） ----------
+
+_QENG = {
+    "v2": False,               # 是否启用四维引擎（quality_set / quality_query 置 True，旧 stream_mode 置 False）
+    "choice": None,            # 当前四维选择 {res, fps, mbps, yuv444}
+    "fit_w": 0, "fit_h": 0, "fit_hz": 0,
+    "target_w": 0, "target_h": 0, "target_fps": 0, "max_kbps": 0,
+    "level": 0, "steps_total": 1, "downgraded": False, "reason": "steady",
+    "last_link_kb": 0.0, "last_rtt": 0.0, "last_step_ts": 0.0,
+    "native_cache": (0, 0, 0.0),
+    "host_hz_cache": (0, 0.0),  # (hz, ts)
+    "stepper": None,
+    "limiter": None,
+    "shaper": None,
+    "shaper_max_kbps": -1,
+    "prefs": None,
+    "device_key": "",
+    "quality_gen": 0,          # 画质代际计数：每次变更自增，推流循环据此清跳帧缓存立即发新帧
+}
+
+
+def _qp():
+    return _ext_mod("quality_presets")
+
+
+def _qprefs():
+    if _QENG["prefs"] is None:
+        _QENG["prefs"] = _qp().QualityPrefsStore(os.path.join(BASE_DIR, "quality_prefs.json"))
+    return _QENG["prefs"]
+
+
+def _qeng_native_dims():
+    """被控原生采集分辨率。demo 模式在四维引擎下使用 2560×1440 虚拟原生桌面（旧默认模式仍 1280×720）。"""
+    if CFG.get("demo"):
+        return (2560, 1440) if _QENG["v2"] else (1280, 720)
+    now = time.time()
+    cw, ch, cts = _QENG["native_cache"]
+    if cw > 0 and ch > 0 and (now - cts) < 60.0:
+        return (cw, ch)
+    try:
+        w, h = get_screen_size()
+        w, h = int(w or 0), int(h or 0)
+    except Exception:
+        w, h = 0, 0
+    if w <= 0 or h <= 0:
+        w, h = (cw or 1920), (ch or 1080)
+    _QENG["native_cache"] = (w, h, now)
+    return (w, h)
+
+
+def _qeng_host_hz():
+    """被控屏幕物理刷新率 Hz（未知返回 0，由引擎自动帧率回退处理；demo 模式返回 144 便于体验高刷）。"""
+    if CFG.get("demo"):
+        return 144
+    hz, ts = _QENG["host_hz_cache"]
+    now = time.time()
+    if now - ts < 30.0:
+        return hz
+    try:
+        hz = int(_qp().get_host_refresh_hz() or 0)
+    except Exception:
+        hz = 0
+    _QENG["host_hz_cache"] = (hz, now)
+    return hz
+
+
+def _qeng_device_key(data=None):
+    d = str((data or {}).get("device") or "").strip()
+    if d:
+        return d[:64]
+    if _QENG["device_key"]:
+        return _QENG["device_key"]
+    name = str(CFG.get("name") or "").strip() or socket.gethostname()
+    _QENG["device_key"] = name[:64]
+    return _QENG["device_key"]
+
+
+def _qeng_base_jpeg_quality(choice):
+    base = int(CFG.get("jpeg_quality", 70) or 70)
+    base = max(30, min(95, base))
+    # 4:4:4 文字清晰模式建议更高基础质量，文字边缘少振铃
+    return max(base, 84) if choice.get("yuv444") else base
+
+
+def _qeng_apply_info(state, info, choice):
+    """把阶梯引擎算出的当前档位写入 STREAM/state（采集侧下一帧即读取生效）。"""
+    qp = _qp()
+    w = int(info.get("w") or 0)
+    h = int(info.get("h") or 0)
+    fps = max(1, int(info.get("fps") or 30))
+    max_kbps = int(info.get("max_kbps") or qp.auto_kbps(w, h, fps))
+    base_jq = _qeng_base_jpeg_quality(choice)
+    if _QENG["limiter"] is None:
+        _QENG["limiter"] = qp.BitrateLimiter(base_quality=base_jq, window=1.2)
+    else:
+        _QENG["limiter"].set_base_quality(base_jq)
+    # 外环令牌桶整形器：码率上限变化时重置令牌与欠账，新上限立即生效
+    if _QENG.get("shaper") is None:
+        _QENG["shaper"] = qp.TokenBucketShaper(burst_sec=0.5)
+    if int(_QENG.get("shaper_max_kbps") or -1) != int(max_kbps):
+        _QENG["shaper"].reset()
+        _QENG["shaper_max_kbps"] = int(max_kbps)
+
+    sub = 0 if choice.get("yuv444") else 2
+    STREAM["target_w"] = w
+    STREAM["target_h"] = h
+    STREAM["max_dim"] = max(w, h)
+    STREAM["quality"] = int(round(min(_QENG["limiter"].q, base_jq)))
+    STREAM["subsampling"] = sub
+    STREAM["yuv444"] = bool(choice.get("yuv444"))
+
+    if isinstance(state, dict):
+        state["stream_fps"] = fps
+        state["stream_quality"] = STREAM["quality"]
+        state["stream_max_dim"] = STREAM["max_dim"]
+        state["max_dim"] = STREAM["max_dim"]
+
+    _QENG["target_w"] = w
+    _QENG["target_h"] = h
+    _QENG["target_fps"] = fps
+    _QENG["max_kbps"] = max_kbps
+    _QENG["level"] = int(info.get("level") or 0)
+    _QENG["steps_total"] = int(info.get("steps_total") or 1)
+    _QENG["downgraded"] = _QENG["level"] > 0
+    _QENG["reason"] = str(info.get("reason") or "steady")
+    _QENG["quality_gen"] += 1
+
+
+def _qeng_refresh(state):
+    qp = _qp()
+    choice = _QENG["choice"] or qp.normalize_choice(CFG.get("quality"))
+    _QENG["choice"] = choice
+    if _QENG["stepper"] is None:
+        _QENG["stepper"] = qp.QualityAutoStepper()
+    nw, nh = _qeng_native_dims()
+    adaptive = _to_bool(CFG.get("adaptive_stream"), True)
+    info = _QENG["stepper"].pick(
+        choice, nw, nh,
+        fit_w=_QENG["fit_w"], fit_h=_QENG["fit_h"], fit_hz=_QENG["fit_hz"],
+        host_hz=_qeng_host_hz(), adaptive=adaptive, now=time.monotonic(),
+    )
+    _QENG["last_step_ts"] = time.monotonic()
+    _qeng_apply_info(state, info, choice)
+    return info
+
+
+def apply_quality_set(state, data):
+    """处理 quality_set（增量键语义）：分辨率/帧率/码率/色度/自适应开关，并按设备记忆保存。"""
+    qp = _qp()
+    _QENG["v2"] = True
+    dev = _qeng_device_key(data)
+    _QENG["device_key"] = dev
+    if "adaptive" in data and data["adaptive"] is not None:
+        CFG["adaptive_stream"] = _to_bool(data["adaptive"], True)  # 运行时开关，仅内存不改 config 文件
+    base_choice = _QENG["choice"] or qp.normalize_choice(CFG.get("quality"))
+    choice = qp.normalize_choice(data, base_choice)
+    _QENG["choice"] = choice
+    fw, fh, fhz = _QENG["fit_w"], _QENG["fit_h"], _QENG["fit_hz"]
+    _QENG["fit_w"], _QENG["fit_h"], _QENG["fit_hz"] = qp.normalize_fit(data, (fw, fh, fhz))
+
+    has_choice_key = any(k in data for k in ("res", "fps", "mbps", "kbps", "yuv444"))
+    if has_choice_key and _to_bool(data.get("save", True), True):
+        try:
+            _qprefs().set(dev, choice, save=True)  # 立即原子落盘，重启后按设备恢复
+        except Exception as e:
+            log.warning("画质偏好保存失败: %s", e)
+        CFG["quality"] = dict(choice)
+    _qeng_refresh(state)
+    log.info("画质设置更新: choice=%s -> %dx%d @%dfps max=%dkbps level=%d",
+             choice, _QENG["target_w"], _QENG["target_h"], _QENG["target_fps"],
+             _QENG["max_kbps"], _QENG["level"])
+    return choice
+
+
+def handle_quality_query(state, data=None):
+    """处理 quality_query / viewer 初次同步：开启四维引擎，若有该设备已存记忆且本次尚未手动设置则恢复。"""
+    qp = _qp()
+    data = data or {}
+    dev = _qeng_device_key(data)
+    is_new_device = bool(data.get("device")) and str(data.get("device"))[:64] != _QENG["device_key"]
+    _QENG["v2"] = True
+    _QENG["device_key"] = dev
+    if not _QENG["choice"] or is_new_device:
+        saved = _qprefs().get(dev)
+        _QENG["choice"] = qp.normalize_choice(saved, CFG.get("quality")) if saved else qp.normalize_choice(CFG.get("quality"))
+    if data.get("_initial") and not is_new_device:
+        saved = _qprefs().get(dev)
+        if saved and _QENG["level"] == 0 and not _QENG.get("_session_dirty"):
+            _QENG["choice"] = qp.normalize_choice(saved, _QENG["choice"])
+    fw, fh, fhz = _QENG["fit_w"], _QENG["fit_h"], _QENG["fit_hz"]
+    _QENG["fit_w"], _QENG["fit_h"], _QENG["fit_hz"] = qp.normalize_fit(data, (fw, fh, fhz))
+    _qeng_refresh(state)
+    return build_quality_state(state)
+
+
+def _qeng_hint_text():
+    if not _QENG["downgraded"]:
+        return ""
+    reason = _QENG["reason"]
+    choice = _QENG["choice"] or {}
+    manual_note = ""
+    if choice.get("res") != "auto" and choice.get("fps") != 0:
+        manual_note = "（手动锁定项保持不变）"
+    if reason == "encoder":
+        return "电脑采集编码负载较高，已临时优化自动画质项以保证流畅%s" % manual_note
+    return "检测到网络带宽紧张，已临时降低自动画质项，网络恢复后将自动回升%s" % manual_note
+
+
+def build_quality_state(state=None):
+    """构造 quality_state 回包（max_kbps 为已解析好的当前生效上限，单位 kbps）。"""
+    state = state if isinstance(state, dict) else {}
+    qp = _qp()
+    choice = _QENG["choice"] or qp.normalize_choice(CFG.get("quality"))
+    if not _QENG["v2"]:
+        # 兼容旧三档运行态：如实反映当前 fps / 尺寸
+        mode = state.get("stream_mode", "balanced")
+        preset = STREAM_MODES.get(mode, STREAM_MODES["balanced"])
+        fps = int(state.get("stream_fps", preset["fps"]) or preset["fps"])
+        mdim = int(state.get("stream_max_dim", preset["max_dim"]) or preset["max_dim"])
+        nw, nh = _qeng_native_dims()
+        ratio = min(1.0, mdim / float(max(1, max(nw, nh))))
+        tw = int(nw * ratio) & ~1
+        th = int(nh * ratio) & ~1
+        choice_out = {"res": "auto", "fps": 0, "mbps": 0, "yuv444": False}
+        return {
+            "type": "quality_state", "choice": choice_out, "fit_hz": _QENG["fit_hz"],
+            "target_w": max(2, tw), "target_h": max(2, th), "target_fps": max(1, fps),
+            "max_kbps": qp.auto_kbps(max(2, tw), max(2, th), max(1, fps)),
+            "yuv444": False, "can444": True, "subsampling": 2,
+            "auto_fps": False, "auto_res": True,
+            "adaptive": _to_bool(CFG.get("adaptive_stream"), True),
+            "level": int(state.get("adaptive_level", 0) or 0), "steps_total": 1,
+            "downgraded": int(state.get("adaptive_level", 0) or 0) > 0,
+            "reason": "legacy_mode", "hint": "",
+            "host_hz": _qeng_host_hz(), "native_w": nw, "native_h": nh,
+            "jpeg_quality": int(STREAM.get("quality", 70) or 70),
+        }
+    yuv = bool(choice["yuv444"])
+    return {
+        "type": "quality_state",
+        "choice": {"res": choice["res"], "fps": choice["fps"], "mbps": choice["mbps"], "yuv444": yuv},
+        "fit_hz": int(_QENG["fit_hz"] or 0),
+        "target_w": int(_QENG["target_w"] or 0),
+        "target_h": int(_QENG["target_h"] or 0),
+        "target_fps": int(_QENG["target_fps"] or 0),
+        "max_kbps": int(_QENG["max_kbps"] or 0),
+        "yuv444": yuv,
+        "can444": True,
+        "subsampling": 0 if yuv else 2,
+        "auto_fps": choice["fps"] == 0,
+        "auto_res": choice["res"] == "auto",
+        "adaptive": _to_bool(CFG.get("adaptive_stream"), True),
+        "level": int(_QENG["level"] or 0),
+        "steps_total": int(_QENG["steps_total"] or 1),
+        "downgraded": bool(_QENG["downgraded"]),
+        "reason": _QENG["reason"],
+        "hint": _qeng_hint_text(),
+        "host_hz": int(_qeng_host_hz() or 0),
+        "native_w": int(_qeng_native_dims()[0]),
+        "native_h": int(_qeng_native_dims()[1]),
+        "jpeg_quality": int(STREAM.get("quality", 70) or 70),
+    }
+
+
+def _qeng_on_feedback(state, data):
+    """四维引擎下的 stream_feedback 处理：更新统计、驱动自动阶梯升降档。返回是否发生了档位变化。"""
+    stats = _get_stream_stats()
+    try:
+        rtt = float(data.get("rtt"))
+        if rtt >= 0:
+            stats.record_rtt(rtt)
+            _QENG["last_rtt"] = rtt
+    except Exception:
+        pass
+    try:
+        if data.get("recv_fps") is not None:
+            stats.set_recv(data.get("recv_fps"))
+    except Exception:
+        pass
+    lk = data.get("kbps")
+    if lk is not None:
+        try:
+            _QENG["last_link_kb"] = max(0.0, float(lk))
+        except Exception:
+            pass
+    _QENG["last_step_ts"] = time.monotonic()
+    if _QENG["stepper"] is None or not _QENG["choice"]:
+        return False
+    try:
+        changed, info = _QENG["stepper"].step(_QENG["last_link_kb"], _QENG["last_rtt"], time.monotonic())
+    except Exception as e:
+        log.debug("画质阶梯反馈异常: %s", e)
+        return False
+    if changed:
+        log.info("四维画质自动阶梯切换: level=%s (%s)，%dx%d @%dfps",
+                 info.get("level"), info.get("reason"), info.get("w"), info.get("h"), info.get("fps"))
+        _qeng_apply_info(state, info, _QENG["choice"])
+    return bool(changed)
+
+
+async def _qeng_periodic_step(state, link):
+    """推流循环兜底：即使手机端很久没发 stream_feedback，也按本地统计周期推进阶梯并播报变档。"""
+    if not _QENG["v2"] or _QENG["stepper"] is None:
+        return
+    now = time.monotonic()
+    if now - float(_QENG.get("last_step_ts") or 0) < 2.0:
+        return
+    _QENG["last_step_ts"] = now
+    lk = _QENG["last_link_kb"]
+    rt = _QENG["last_rtt"]
+    try:
+        snap = _get_stream_stats().snapshot(
+            target_fps=_QENG["target_fps"] or 30,
+            quality=STREAM.get("quality", 70), max_dim=STREAM.get("max_dim", 1280))
+        if snap.get("kbps"):
+            lk = float(snap["kbps"])
+        if snap.get("rtt_p50"):
+            rt = float(snap["rtt_p50"])
+        changed, info = _QENG["stepper"].step(lk, rt, now)
+        if changed:
+            _qeng_apply_info(state, info, _QENG["choice"])
+            await link_send(link, build_quality_state(state))
+    except Exception as e:
+        log.debug("周期阶梯兜底异常: %s", e)
 
 
 class NetLink:
@@ -636,7 +1394,11 @@ def device_list():
     """生成在线设备列表（带系统信息）"""
     out = []
     for name, a in hub.agents.items():
-        out.append({"name": name, "os": a.get("os", "unknown"),
+        try:
+            _note = _get_ledger().get_note(name)
+        except Exception:
+            _note = ""
+        out.append({"name": name, "os": a.get("os", "unknown"), "note": _note,
                     "screen_w": a.get("screen_w", 1920), "screen_h": a.get("screen_h", 1080)})
     return out
 
@@ -698,6 +1460,7 @@ def viewer_targets(agent_name):
 
 def drop_viewer(v):
     hub.viewers.discard(v)
+    _vd_note_viewers(len(hub.viewers))
     hub.viewer_choice.pop(v, None)
     out = hub.viewer_out.pop(v, None)
     if out is not None:
@@ -705,6 +1468,11 @@ def drop_viewer(v):
             out.close()
         except Exception:
             pass
+    try:
+        loop = asyncio.get_running_loop()
+        loop.create_task(_vd_broadcast_viewers())
+    except Exception:
+        pass
 
 
 # 手机页面卡住/断网时 send 可能一直挂着，把整条推流堵死（表现为画面定格、刷新也没用）。
@@ -903,8 +1671,20 @@ async def agent_loop(link):
                     hub.frames.setdefault(name, {})
                     hub.last_frame_ts[name] = time.time()
                     log.info("电脑端上线: %s (%s)", name, data.get("os", "unknown"))
+                    try:
+                        _get_ledger().upsert_seen(name, os_name=data.get("os", "unknown"), online=True)
+                        _get_ledger().save()
+                        for _v in list(hub.viewers):
+                            await send_viewer_json(_v, _ledger_payload())
+                    except Exception as _e:
+                        log.warning("设备台账上线记录失败: %s", _e)
                     await broadcast_devices()
                     await recompute_streams()
+                    # 告诉这台电脑当前有几个手机 viewer，用于虚拟屏断线宽限回收
+                    try:
+                        await link.server_send_json({"type": "vdisplay_viewers", "count": len(hub.viewers)})
+                    except Exception:
+                        pass
                 elif name is not None and t == "frame":
                     if name not in hub.agents:
                         continue
@@ -915,7 +1695,11 @@ async def agent_loop(link):
                         "process_list", "toast", "audio_state", "camera_probe",
                         "input_lock_state", "recording_state",
                         "audio_loopback_state", "audio_chunk", "quick_result",
-                        "monitors", "clipboard", "command_result"):
+                        "monitors", "clipboard", "command_result",
+                        "input_state", "vdisplay_state", "vdisplay_install_progress",
+                        "stream_stats", "privacy_state", "window_list",
+                        "clipboard_state", "clipboard_sync",
+                        "quality_state", "audio_silence", "lan_discover_result", "ime_state"):
                     if t == "audio_state":
                         hub.audio_state[name] = data
                     for v in viewer_targets(name):
@@ -970,6 +1754,12 @@ async def agent_loop(link):
             entry = hub.agents.get(name)
             if entry is not None and entry.get("link") is link:
                 hub.agents.pop(name, None)
+                try:
+                    _get_ledger().mark_offline(name)
+                    _get_ledger().save()
+                    await _broadcast_ledger()
+                except Exception as _e:
+                    log.warning("设备台账下线记录失败: %s", _e)
                 hub.agent_stream.pop(name, None)
                 hub.pending_proof.pop(name, None)
                 hub.frames.pop(name, None)
@@ -1005,11 +1795,27 @@ async def send_cached_frame(ws):
 async def viewer_session(request, ws):
     """处理手机端连接：选择设备、接收画面、转发控制指令、触发通知"""
     hub.viewers.add(ws)
+    _vd_note_viewers(len(hub.viewers))
+    await _vd_broadcast_viewers()
     hub.viewer_out[ws] = ViewerOut(ws)
     try:
         await send_viewer_json(ws, {"type": "devices", "list": device_list()})
+        try:
+            await send_viewer_json(ws, _ledger_payload())
+        except Exception:
+            pass
         await send_cached_frame(ws)
         await recompute_streams()
+        # 建连初次同步画质四维状态（远端若存有记忆画质则一并加载，旧版被控会静默忽略）
+        try:
+            _qtarget = hub.viewer_choice.get(ws)
+            if _qtarget not in hub.agents and hub.agents:
+                _qtarget = list(hub.agents)[0]
+            if _qtarget in hub.agents:
+                await hub.agents[_qtarget]["link"].server_send_json(
+                    {"type": "quality_query", "_initial": True, "device": _qtarget})
+        except Exception:
+            pass
         async for msg in ws:
             if msg.type == WSMsgType.TEXT:
                 try:
@@ -1024,8 +1830,31 @@ async def viewer_session(request, ws):
                         await send_viewer_json(ws, {"type": "selected", "name": target})
                         await send_cached_frame(ws)
                         await recompute_streams()
+                        try:
+                            await hub.agents[target]["link"].server_send_json(
+                                {"type": "quality_query", "_initial": True, "device": target})
+                        except Exception:
+                            pass
                     else:
                         await send_viewer_json(ws, {"type": "toast", "text": f"设备 {target} 不在线"})
+                elif t == "ledger_list":
+                    await send_viewer_json(ws, _ledger_payload())
+                elif t == "ledger_update":
+                    try:
+                        _get_ledger().set_note(str(data.get("name", ""))[:64], data.get("note", ""))
+                        _get_ledger().save()
+                    except Exception as e:
+                        await send_viewer_json(ws, {"type": "toast", "text": "备注保存失败: %s" % e})
+                        continue
+                    await broadcast_devices()
+                    await _broadcast_ledger()
+                elif t == "ledger_remove":
+                    try:
+                        _get_ledger().remove(str(data.get("name", ""))[:64])
+                        _get_ledger().save()
+                    except Exception as e:
+                        log.warning("移除台账失败: %s", e)
+                    await _broadcast_ledger()
                 elif t == "ping":
                     await send_viewer_json(ws, {"type": "pong", "ts": data.get("ts")})
                 elif t == "resync":
@@ -1078,7 +1907,14 @@ async def viewer_session(request, ws):
                            "audio_loopback_stop", "audio_loopback_volume",
                            "audio_loopback_status", "quick",
                            "input_lock_query", "get_monitors", "set_monitor",
-                           "get_clipboard", "run_command"):
+                           "get_clipboard", "run_command", "input_release", "input_state",
+                           "vdisplay_status", "vdisplay_enable", "vdisplay_disable",
+                           "vdisplay_config", "vdisplay_set_mode", "vdisplay_release_now",
+                           "vdisplay_install_driver", "vdisplay_install_status",
+                           "stream_stats_query", "privacy_config", "window_list",
+                           "window_focus", "clipboard_auto_sync",
+                           "quality_set", "quality_query", "audio_loopback_quality",
+                           "lan_discover", "ime_query", "hotkey"):
                     choice = hub.viewer_choice.get(ws)
                     if choice not in hub.agents and hub.agents:
                         choice = list(hub.agents)[0]
@@ -1090,6 +1926,18 @@ async def viewer_session(request, ws):
                 break
     finally:
         drop_viewer(ws)
+        # 手机端断线/切后台时可能正按着左键拖拽，这里兜底抬起，
+        # 否则电脑端会一直处于「按住」状态（表现为点什么都在框选）。
+        # 注意控制执行在 agent 进程里：同进程 release_all 之外，还要给在线 agent 发 input_release。
+        try:
+            await run_blocking(release_all)
+            for _nm, _info in list(hub.agents.items()):
+                try:
+                    await _info["link"].server_send_json({"type": "input_release"})
+                except Exception:
+                    pass
+        except Exception as e:
+            log.warning("释放残留输入失败: %s", e)
         await recompute_streams()
 
 
@@ -1270,12 +2118,18 @@ def make_screen_grabber():
             shot = sct.grab(mons[idx])
             from PIL import Image
             img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
-            limit = stream_max_dim()
-            if limit and max(img.size) > limit:
-                ratio = limit / float(max(img.size))
-                resample = getattr(Image, "Resampling", Image).BILINEAR
-                img = img.resize((max(1, int(img.width * ratio)),
-                                  max(1, int(img.height * ratio))), resample)
+            tw = int(STREAM.get("target_w", 0) or 0)
+            th = int(STREAM.get("target_h", 0) or 0)
+            resample = getattr(Image, "Resampling", Image).BILINEAR
+            if tw > 0 and th > 0:
+                if (img.width, img.height) != (tw, th):
+                    img = img.resize((tw, th), resample)
+            else:
+                limit = stream_max_dim()
+                if limit and max(img.size) > limit:
+                    ratio = limit / float(max(img.size))
+                    img = img.resize((max(1, int(img.width * ratio)),
+                                      max(1, int(img.height * ratio))), resample)
             if CFG.get("show_cursor", True) and sys.platform == "win32":
                 try:
                     import ctypes
@@ -1303,7 +2157,10 @@ def make_screen_grabber():
                 except Exception:
                     pass
             buf = io.BytesIO()
-            img.save(buf, "JPEG", quality=stream_quality())
+            sub = int(STREAM.get("subsampling", 2))
+            if sub not in (0, 1, 2):
+                sub = 2
+            img.save(buf, "JPEG", quality=stream_quality(), subsampling=sub, optimize=False)
             return buf.getvalue()
         except Exception as e:
             log.error("截屏失败: %s", e)
@@ -1827,32 +2684,257 @@ def get_mouse():
 
 
 
+# ---------- 虚拟屏管理（单例，惰性初始化） ----------
+
+_vd_mgr = None
+_vd_mgr_lock = threading.Lock()
+
+
+def _vd_note_viewers(count):
+    """viewer 数量变化时喂给虚拟屏状态机（注意：在 viewer_session/drop_viewer 里同步调用，必须快）。"""
+    mgr = get_vd_manager(create=False)
+    if mgr is not None:
+        try:
+            mgr.note_viewers(int(count))
+        except Exception as e:
+            log.warning("虚拟屏 viewer 计数处理失败: %s", e)
+
+
+async def _vd_broadcast_viewers():
+    """把当前 viewer 数推给所有在线 agent（本机引擎靠它做宽限回收）。"""
+    msg = {"type": "vdisplay_viewers", "count": len(hub.viewers)}
+    for name, info in list(hub.agents.items()):
+        try:
+            await info["link"].server_send_json(msg)
+        except Exception:
+            pass
+
+
+_vd_installer = None
+_vd_installer_lock = threading.Lock()
+_vd_install_sinks = {}   # link_id -> (loop, link)，记录需要接收安装进度的会话
+
+
+def get_vd_installer(create=True):
+    """驱动安装器单例。安装进度由后台线程产生，用 call_soon_threadsafe 投递回各会话 loop。"""
+    global _vd_installer
+    with _vd_installer_lock:
+        if _vd_installer is not None or not create:
+            return _vd_installer
+        if _vds is None or _vd is None:
+            return None
+        backend = create_backend_safe()
+        inst = _vds.DriverInstaller(backend)
+
+        def _push_progress(snap):
+            for lid, (loop, link) in list(_vd_install_sinks.items()):
+                try:
+                    if loop.is_closed():
+                        _vd_install_sinks.pop(lid, None)
+                        continue
+                    loop.call_soon_threadsafe(_schedule_link_json, link, dict(snap))
+                except Exception:
+                    _vd_install_sinks.pop(lid, None)
+
+        inst.add_listener(_push_progress)
+        _vd_installer = inst
+        return _vd_installer
+
+
+def create_backend_safe():
+    return _vd.create_backend(list_monitors_fn=list_monitors)
+
+
+def _schedule_link_json(link, obj):
+    """在所属事件循环里投递一条 JSON（安装进度推送）。"""
+    try:
+        loop = asyncio.get_running_loop()
+        loop.create_task(link_send(link, obj))
+    except Exception:
+        pass
+
+
+def get_vd_manager(create=True):
+    global _vd_mgr
+    with _vd_mgr_lock:
+        if _vd_mgr is not None or not create:
+            return _vd_mgr
+        if _vd is None:
+            log.warning("虚拟屏模块未加载: %s", _vd_import_err)
+            return None
+
+        def _on_blackout(on):
+            try:
+                set_blackout(bool(on))
+            except Exception as e:
+                log.warning("虚拟屏联动黑屏失败: %s", e)
+
+        backend = _vd.create_backend(list_monitors_fn=list_monitors)
+        _vd_mgr = _vd.VDisplayManager(
+            backend=backend,
+            grace_seconds=int(CFG.get("vdisplay_grace_seconds", 30)),
+            auto_reclaim=bool(CFG.get("vdisplay_auto_reclaim", True)),
+            auto_disconnect_physical=bool(CFG.get("vdisplay_disconnect_physical", False)),
+            on_blackout=_on_blackout,
+            on_monitor_switch=None,   # 推流切换由 dispatch 在会话里做（要改对应会话的 restart_at）
+        )
+        return _vd_mgr
+
+
+# ---------- 输入状态：按住的按钮 / 粘滞的修饰键 ----------
+# 远控里「按住拖动」「框选文字」「Shift+点选」都要求按下和抬起是两次独立指令；
+# 只发 click（down+up 一体）就永远做不到。这里把按下的东西记下来，
+# 断连时统一抬起，避免键留在被控端（用户会以为电脑卡死）。
+_held_buttons = set()
+_held_mods = set()
+_held_lock = threading.Lock()
+
+_btn_map_cache = None
+_mod_map_cache = None
+
+
+def _button_map():
+    """pynput 的 Button 枚举；pynput 不可用时返回空表（调用方按空处理）。"""
+    global _btn_map_cache
+    if _btn_map_cache is None:
+        try:
+            from pynput.mouse import Button
+            _btn_map_cache = {"left": Button.left, "right": Button.right, "middle": Button.middle}
+            for _k, _attr in (("x1", "x1"), ("x2", "x2"), ("back", "x1"), ("forward", "x2")):
+                if hasattr(Button, _attr):
+                    _btn_map_cache[_k] = getattr(Button, _attr)
+        except Exception:
+            _btn_map_cache = {}
+    return _btn_map_cache
+
+
+def _mod_map():
+    global _mod_map_cache
+    if _mod_map_cache is None:
+        try:
+            from pynput.keyboard import Key
+            _mod_map_cache = {"ctrl": Key.ctrl, "alt": Key.alt, "shift": Key.shift, "win": Key.cmd}
+        except Exception:
+            _mod_map_cache = {}
+    return _mod_map_cache
+
+
+def held_state():
+    """当前按住的东西，给前端做状态回显/自检用。"""
+    with _held_lock:
+        return {"buttons": sorted(_held_buttons), "modifiers": sorted(_held_mods)}
+
+
+def release_all():
+    """抬起所有我们按下过的鼠标按钮和修饰键。
+
+    在「前端断开 / 切换被控端 / 退出全屏」时调用。漏掉这一步的后果是：
+    用户拖拽中途手机切后台，电脑端鼠标左键一直是按下状态，桌面表现为
+    「点什么都在框选」，且用户完全不知道该去哪儿松开。
+    """
+    released = []
+    with _held_lock:
+        buttons, mods = list(_held_buttons), list(_held_mods)
+        _held_buttons.clear()
+        _held_mods.clear()
+    m = _mouse
+    if m is not None and buttons:
+        bm = _button_map()
+        for name in buttons:
+            b = bm.get(name)
+            if b is None:
+                continue
+            try:
+                m.release(b)
+                released.append("mouse:" + name)
+            except Exception as e:
+                log.warning("释放鼠标按钮失败 %s: %s", name, e)
+    kb = _kbd
+    if kb is not None and mods:
+        km = _mod_map()
+        for name in mods:
+            k = km.get(name)
+            if k is None:
+                continue
+            try:
+                kb.release(k)
+                released.append("key:" + name)
+            except Exception as e:
+                log.warning("释放修饰键失败 %s: %s", name, e)
+    if released:
+        log.info("已释放残留输入: %s", ", ".join(released))
+    return released
+
+
 def do_mouse(data):
-    """data: {x,y} 绝对定位 / {dx,dy} 相对移动 / {click} left/right/double"""
+    """data 兼容旧格式，并支持按下/释放分离：
+
+    定位/滚动：{x,y} 绝对坐标 / {dx,dy} 相对位移 / {scroll:[x,y]}
+    旧式点击：{click:"left"|"right"|"double"}（down+up 一体，保留兼容）
+    新式按住：{btn:"left"|"right"|"middle", action:"down"|"up"|"click"}
+    全部释放：{release:"all"}（断开/退出全屏时前端兜底调用）
+    """
+    if data.get("release") == "all":
+        release_all()
+        return
     m = get_mouse()
     if not m:
         log.warning("鼠标未就绪: %s", _mouse_err)
         return
     try:
-        from pynput.mouse import Button
-        if "x" in data and "y" in data:
+        if "x" in data and "y" in data and not data.get("rel"):
             m.position = (int(data["x"]), int(data["y"]))
         elif data.get("dx") or data.get("dy"):
-            pos = m.position
-            m.position = (int(pos[0] + data.get("dx", 0)), int(pos[1] + data.get("dy", 0)))
+            dx = max(-2000, min(2000, int(data.get("dx", 0) or 0)))
+            dy = max(-2000, min(2000, int(data.get("dy", 0) or 0)))
+            # Pointer Lock 游戏鼠标：Windows 用 mouse_event(MOUSEEVENTF_MOVE) 真相对位移，
+            # 不会被屏幕边缘卡住；非 Windows 或调用失败回退 pynput 坐标累加。
+            _done_rel = False
+            if data.get("rel") and sys.platform == "win32":
+                try:
+                    import ctypes
+                    ctypes.windll.user32.mouse_event(0x0001, dx, dy, 0, 0)
+                    _done_rel = True
+                except Exception:
+                    _done_rel = False
+            if not _done_rel:
+                pos = m.position
+                m.position = (int(pos[0] + dx), int(pos[1] + dy))
         scroll = data.get("scroll")
         if scroll:
             try:
                 m.scroll(int(scroll[0]), int(scroll[1]))
             except Exception:
                 pass
+
+        # 新式：按下 / 抬起分离（拖拽、框选、Ctrl+点选靠它）
+        btn_name = str(data.get("btn", "")).lower()
+        action = str(data.get("action", "")).lower()
+        if btn_name and action in ("down", "up", "click"):
+            bm = _button_map()
+            b = bm.get(btn_name)
+            if b is None:
+                log.warning("未知鼠标按钮: %s", btn_name)
+                return
+            if action == "down":
+                m.press(b)
+                with _held_lock:
+                    _held_buttons.add(btn_name)
+            elif action == "up":
+                m.release(b)
+                with _held_lock:
+                    _held_buttons.discard(btn_name)
+            else:
+                m.click(b)
+            return
+
         click = data.get("click", "none")
         if click == "left":
-            m.click(Button.left)
+            m.click(_button_map()[("left")])
         elif click == "right":
-            m.click(Button.right)
+            m.click(_button_map()[("right")])
         elif click == "double":
-            m.click(Button.left, 2)
+            m.click(_button_map()[("left")], 2)
     except Exception as e:
         log.error("鼠标失败: %s", e)
 
@@ -1894,8 +2976,62 @@ def get_keyboard():
     return _kbd
 
 
+# 单次整段注入上限：超长文本一次 type 会占用键盘锁很久，截断比卡住好
+TEXT_INJECT_MAX = 8000
+
+def _win32_unicode_type(text):
+    """用 Windows SendInput + KEYEVENTF_UNICODE 一次性注入整段文本（UTF-16 码元序列）。
+
+    不经键盘布局/输入法转换；成功返回 True，失败返回 False 由调用方回退 pynput kb.type。
+    """
+    if sys.platform != "win32" or not text:
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        INPUT_KEYBOARD = 1
+        KEYEVENTF_UNICODE = 0x0004
+        KEYEVENTF_KEYUP = 0x0002
+
+        class KEYBDINPUT(ctypes.Structure):
+            _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD),
+                        ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD),
+                        ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong))]
+
+        class _INPUT_UNION(ctypes.Union):
+            _fields_ = [("ki", KEYBDINPUT), ("padding", ctypes.c_byte * 32)]
+
+        class INPUT(ctypes.Structure):
+            _anonymous_ = ("u",)
+            _fields_ = [("type", wintypes.DWORD), ("u", _INPUT_UNION)]
+
+        raw = text.encode("utf-16-le", errors="ignore")
+        units = [raw[i] | (raw[i + 1] << 8) for i in range(0, len(raw) - 1, 2)]
+        if not units:
+            return False
+        arr = (INPUT * (len(units) * 2))()
+        for idx, u in enumerate(units):
+            arr[idx * 2].type = INPUT_KEYBOARD
+            arr[idx * 2].ki.wVk = 0
+            arr[idx * 2].ki.wScan = u
+            arr[idx * 2].ki.dwFlags = KEYEVENTF_UNICODE
+            arr[idx * 2 + 1].type = INPUT_KEYBOARD
+            arr[idx * 2 + 1].ki.wVk = 0
+            arr[idx * 2 + 1].ki.wScan = u
+            arr[idx * 2 + 1].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
+        sent = ctypes.windll.user32.SendInput(len(arr), arr, ctypes.sizeof(INPUT))
+        if int(sent) != len(arr):
+            log.warning("SendInput Unicode 部分注入：%s/%s", sent, len(arr))
+        return int(sent) > 0
+    except Exception as e:
+        log.warning("SendInput Unicode 注入失败，回退 kb.type: %s", e)
+        return False
+
+
+
 def do_key(data):
-    """支持: key=特殊键名, modifiers=[ctrl/alt/shift/win], char=普通字符
+    """支持: key=特殊键名 / modifiers=[ctrl/alt/shift/win] / char=单个字符 / text=整段文字 / mod_action=down|up
 
     注意：整段文字用 kb.type() 输入是逐字符模拟，几百字会耗时数秒。
     这个函数必须丢到线程池里跑（dispatch 里已经改成 run_blocking），
@@ -1907,52 +3043,97 @@ def do_key(data):
 
 def _do_key_inner(data):
     try:
-        from pynput.keyboard import Key
         kb = get_keyboard()
         if kb is None:
             log.warning("键盘未就绪: %s", _kbd_err)
             return
-        # 普通字符输入
+        # 整段文字一次注入：前端不要再逐字发 key，几百字逐字 echo 要好几秒。
+        # 这里只在 Controller 层做，不需要 pynput 的 Key 枚举，先处理。
+        if "text" in data:
+            txt = str(data.get("text", ""))[:TEXT_INJECT_MAX]
+            if txt:
+                if not (sys.platform == "win32" and _win32_unicode_type(txt)):
+                    kb.type(txt)
+                log.info("整段输入 %d 字", len(txt))
+            return
+        # 粘滞修饰键：单独按下/抬起，配合鼠标点击实现 Ctrl+点选、Shift+框选
+        mod_action = str(data.get("mod_action", "")).lower()
+        if mod_action in ("down", "up"):
+            for name in data.get("modifiers", []):
+                k = _mod_map().get(name)
+                if k is None:
+                    continue
+                if mod_action == "down":
+                    kb.press(k)
+                    with _held_lock:
+                        _held_mods.add(name)
+                else:
+                    kb.release(k)
+                    with _held_lock:
+                        _held_mods.discard(name)
+            log.info("修饰键 %s: %s", mod_action, ",".join(data.get("modifiers", [])))
+            return
+        # 普通字符输入（兼容旧前端）：也不需要 Key 枚举
         if "char" in data:
             kb.type(data["char"])
             return
+        from pynput.keyboard import Key
         # 特殊键
-        key_name = data.get("key", "")
+        key_norm = str(data.get("key", "") or "").strip().lower()
+        _alias = {"del": "delete", "escape": "esc", "return": "enter",
+                  "pgup": "pageup", "pgdn": "pagedown", "ins": "insert",
+                  "prtsc": "print_screen", "capslock": "caps_lock", "caps": "caps_lock",
+                  "numlock": "num_lock"}
+        key_norm = _alias.get(key_norm, key_norm)
         # Windows 音量键：pynput 的 media 键在部分系统/无音频设备时不生效，改用虚拟键码模拟
-        if sys.platform == "win32" and key_name in ("volume_up", "volume_down", "volume_mute"):
+        if sys.platform == "win32" and key_norm in ("volume_up", "volume_down", "volume_mute"):
             try:
                 import ctypes
-                vk = {"volume_up": 0xAF, "volume_down": 0xAE, "volume_mute": 0xAD}[key_name]
+                vk = {"volume_up": 0xAF, "volume_down": 0xAE, "volume_mute": 0xAD}[key_norm]
                 user32 = ctypes.windll.user32
                 user32.keybd_event(vk, 0, 0, 0)
                 user32.keybd_event(vk, 0, 2, 0)
-                log.info("音量键(虚拟键码): %s", key_name)
+                log.info("音量键(虚拟键码): %s", key_norm)
             except Exception as e:
                 log.error("音量键失败: %s", e)
             return
-        k = {
+        kmap = {
             "right": Key.right, "left": Key.left,
             "up": Key.up, "down": Key.down,
-            "f5": Key.f5, "esc": Key.esc, "space": Key.space,
+            "esc": Key.esc, "space": Key.space,
             "enter": Key.enter, "backspace": Key.backspace,
-            "tab": Key.tab, "delete": Key.delete,
+            "tab": Key.tab, "delete": Key.delete, "insert": Key.insert,
+            "caps_lock": Key.caps_lock, "num_lock": Key.num_lock,
+            "print_screen": getattr(Key, "print_screen", Key.esc),
+            "menu": getattr(Key, "menu", Key.ctrl_l),
             "home": Key.home, "end": Key.end,
             "pageup": Key.page_up, "pagedown": Key.page_down,
             "volume_up": Key.media_volume_up,
             "volume_down": Key.media_volume_down,
             "volume_mute": Key.media_volume_mute,
-        }.get(key_name)
+        }
+        for _fi in range(1, 13):
+            _kv = getattr(Key, "f%d" % _fi, None)
+            if _kv is not None:
+                kmap["f%d" % _fi] = _kv
+        k = kmap.get(key_norm)
+        is_mac = (sys.platform == "darwin")
         mods = []
         for m in data.get("modifiers", []):
-            if m == "ctrl": mods.append(Key.ctrl)
-            elif m == "alt": mods.append(Key.alt)
-            elif m == "shift": mods.append(Key.shift)
-            elif m == "win": mods.append(Key.cmd)
+            ml = str(m).strip().lower()
+            if ml == "ctrl":
+                mods.append(Key.cmd if is_mac else Key.ctrl)
+            elif ml == "alt":
+                mods.append(Key.alt)
+            elif ml == "shift":
+                mods.append(Key.shift)
+            elif ml in ("win", "cmd", "super", "meta"):
+                mods.append(Key.ctrl if is_mac else Key.cmd)
         if k is None:
-            # 字母/数字等单字符也能按（Ctrl+C / Ctrl+V / Ctrl+Z / Win+D 这些组合键要用）
-            if len(key_name) != 1:
+            # 字母/数字/标点等单字符也能按（Ctrl+C / Ctrl+V / Ctrl+Z / Win+D 等组合键要用）
+            if len(key_norm) != 1:
                 return
-            k = key_name
+            k = key_norm
         for m in mods: kb.press(m)
         kb.press(k); kb.release(k)
         for m in reversed(mods): kb.release(m)
@@ -2767,20 +3948,103 @@ def enable_dpi_awareness():
 
 def make_demo_grabber():
     from PIL import Image, ImageDraw
-    state = {"n": 0}
+    state = {"n": 0, "bg": None, "bg_key": None, "font": None, "small": None}
+
+    def _font(sz):
+        try:
+            from PIL import ImageFont
+            return ImageFont.load_default(size=sz)
+        except Exception:
+            from PIL import ImageFont
+            return ImageFont.load_default()
+
+    def _build_bg(cw, ch, rich):
+        bg = Image.new("RGB", (cw, ch), (13, 17, 26))
+        d = ImageDraw.Draw(bg)
+        f1 = _font(max(18, int(ch * 0.028)))
+        f2 = _font(max(14, int(ch * 0.021)))
+        fsmall = _font(max(12, int(ch * 0.017)))
+        # 模拟左侧代码/终端窗口：大量彩色小号文字，最能体现 4:4:4 与 4:2:0 的文字清晰度差异
+        d.rounded_rectangle([int(cw*0.03), int(ch*0.06), int(cw*0.66), int(ch*0.94)],
+                            radius=14, fill=(20, 26, 38), outline=(60, 82, 120), width=2)
+        d.rectangle([int(cw*0.03), int(ch*0.06), int(cw*0.66), int(ch*0.10)], fill=(30, 40, 58))
+        d.text((int(cw*0.05), int(ch*0.068)), "editor.py  -  phone-pc-monitor  (UTF-8, Python 3)",
+               fill=(210, 220, 240), font=fsmall)
+        samples = [
+            ("async def stream(link, state):", (130, 220, 160)),
+            ("    # chroma 4:4:4 keeps colored text edges razor sharp", (120, 255, 130)),
+            ("    target_fps = auto_fps_target(choice['fps'], fit_hz, host_hz)", (240, 195, 110)),
+            ("    max_kbps = auto_kbps(target_w, target_h, target_fps)", (110, 195, 255)),
+            ("    subsampling = 0 if yuv444 else 2  # 4:4:4 vs 4:2:0", (255, 120, 150)),
+            ("    quality_state = resolve_target(w, h, fit_w, fit_h)", (215, 160, 255)),
+        ]
+        y = int(ch * 0.135)
+        for i in range(22):
+            txt, col = samples[i % len(samples)]
+            d.text((int(cw*0.05), y), txt if rich else txt[:48], fill=col, font=f2 if rich else fsmall)
+            y += int(ch * 0.034)
+        # 右侧指标面板卡片
+        rx0 = int(cw * 0.69)
+        d.rounded_rectangle([rx0, int(ch*0.06), int(cw*0.97), int(ch*0.62)],
+                            radius=14, fill=(22, 31, 46), outline=(70, 110, 170), width=2)
+        d.text((rx0 + 24, int(ch*0.10)), "PHONE-PC  ·  DEMO DESKTOP", fill=(109, 165, 255), font=f2)
+        d.text((rx0 + 24, int(ch*0.18)), "4K / 144Hz Ready", fill=(230, 238, 250), font=f1)
+        for k, (label, col) in enumerate([("CPU  18%", (110, 220, 170)), ("GPU  42%", (255, 195, 90)),
+                                          ("NET  18M", (110, 185, 255))]):
+            yy = int(ch * (0.30 + k * 0.09))
+            d.text((rx0 + 24, yy), label, fill=col, font=f2)
+            d.rounded_rectangle([rx0 + 180, yy + 4, int(cw*0.94), yy + 20], radius=5, fill=(35, 45, 62))
+            frac = (0.25, 0.48, 0.62)[k]
+            d.rounded_rectangle([rx0 + 180, yy + 4, int(rx0 + 180 + (int(cw*0.94) - (rx0 + 180)) * frac), yy + 20],
+                                radius=5, fill=col)
+        return bg, f1, fsmall
 
     def grab():
         try:
-            w, h = 1280, 720
-            img = Image.new("RGB", (w, h), (13, 17, 26))
-            d = ImageDraw.Draw(img)
+            v2 = bool(_QENG.get("v2"))
+            nw, nh = _qeng_native_dims()
+            # 旧三档兼容模式保持 1280×720 基准画布（不破坏既有测试与旧客户端默认观感）
+            tw = int(STREAM.get("target_w", 0) or 0) if v2 else 0
+            th = int(STREAM.get("target_h", 0) or 0) if v2 else 0
+            if v2 and tw > 0 and th > 0:
+                # 直接按目标输出分辨率构建/缓存静态底图：免去每帧整图缩放（2560×1440 缩放一次 >30ms），且文字边缘更锐利
+                cw, ch = tw, th
+            else:
+                cw, ch = (nw, nh) if v2 else (1280, 720)
+            if state["bg"] is None or state["bg_key"] != (cw, ch, v2):
+                state["bg"], state["font"], state["small"] = _build_bg(cw, ch, v2)
+                state["bg_key"] = (cw, ch, v2)
             state["n"] += 1
-            d.rectangle([40, 40, w - 40, h - 40], outline=(109, 141, 255), width=3)
-            d.text((70, 90), "PHONE-PC MONITOR  ·  DEMO MODE", fill=(109, 141, 255))
-            d.text((70, 130), time.strftime("%Y-%m-%d %H:%M:%S"), fill=(230, 236, 245))
-            d.text((70, 170), "frame #%d" % state["n"], fill=(140, 160, 190))
+            img = state["bg"].copy()
+            d = ImageDraw.Draw(img)
+            # 动态区域：状态时间、帧号、实时输出规格、进度脉冲条
+            d.text((int(cw * 0.715), int(ch * 0.68)), time.strftime("%H:%M:%S"), fill=(235, 240, 250), font=state["font"])
+            d.text((int(cw * 0.715), int(ch * 0.75)), "frame #%d" % state["n"], fill=(150, 175, 210), font=state["font"])
+            tw = int(STREAM.get("target_w", 0) or 0) if v2 else 0
+            th = int(STREAM.get("target_h", 0) or 0) if v2 else 0
+            if v2 and tw > 0 and th > 0:
+                ov = "%dx%d  q=%d" % (tw, th, int(STREAM.get("quality", 70)))
+            else:
+                ov = "max_dim=%d  q=%d" % (int(STREAM.get("max_dim", 1600)), int(STREAM.get("quality", 70)))
+            d.text((int(cw * 0.715), int(ch * 0.84)), ov, fill=(120, 255, 175), font=state["small"])
+            bar_w = int((state["n"] % 60) / 60.0 * (cw * 0.24))
+            d.rectangle([int(cw * 0.715), int(ch * 0.91), int(cw * 0.715) + bar_w, int(ch * 0.93)], fill=(109, 165, 255))
+
+            resample = getattr(Image, "Resampling", Image).BILINEAR
+            if v2 and tw > 0 and th > 0:
+                if (img.width, img.height) != (tw, th):
+                    img = img.resize((tw, th), resample)
+            else:
+                limit = stream_max_dim()
+                if limit and max(img.size) > limit:
+                    ratio = limit / float(max(img.size))
+                    img = img.resize((max(1, int(img.width * ratio)),
+                                      max(1, int(img.height * ratio))), resample)
             buf = io.BytesIO()
-            img.save(buf, "JPEG", quality=stream_quality())
+            sub = int(STREAM.get("subsampling", 2))
+            if sub not in (0, 1, 2):
+                sub = 2
+            img.save(buf, "JPEG", quality=stream_quality(), subsampling=sub, optimize=False)
             return buf.getvalue()
         except Exception as e:
             log.error("合成画面失败: %s", e)
@@ -2831,13 +4095,38 @@ async def dispatch(link, state, screen_grab, cam, data):
         elif src == "screen":
             cam.release()   # 无人观看处于暂停状态时切换，也要把摄像头放掉
     elif t == "stream_mode":
-        # 手机端切画质档位（流畅/均衡/省流）
+        # 旧三档画质切换（流畅/均衡/省流）：保持原语义并退出四维精确尺寸，兼容旧客户端
         if apply_stream_mode(state, str(data.get("mode", ""))):
+            _QENG["v2"] = False
+            STREAM["target_w"] = 0
+            STREAM["target_h"] = 0
+            STREAM["subsampling"] = 2
+            STREAM["yuv444"] = False
+            _QENG["quality_gen"] += 1
             await link_send(link, {"type": "toast",
                                    "text": "画质已切换为 %s" % data.get("mode")})
+            await link_send(link, build_quality_state(state))
+    elif t == "quality_set":
+        apply_quality_set(state, data)
+        await link_send(link, build_quality_state(state))
+    elif t == "quality_query":
+        handle_quality_query(state, data)
+        await link_send(link, build_quality_state(state))
     elif t == "stream_feedback":
-        # 手机端回传的往返延迟：自适应升降 fps/画质
-        apply_stream_feedback(state, data.get("rtt"))
+        # 手机端回传的往返延迟/收帧fps/码率：四维引擎走自动阶梯；旧模式走原闭环
+        if _QENG.get("v2"):
+            _ch = _qeng_on_feedback(state, data)
+            await _maybe_push_stream_stats(link, state)
+            if _ch:
+                await link_send(link, build_quality_state(state))
+        else:
+            if _to_bool(CFG.get("adaptive_stream"), True):
+                _apply_adaptive_v2(state, data)
+            else:
+                apply_stream_feedback(state, data.get("rtt"))
+            await _maybe_push_stream_stats(link, state)
+    elif t == "stream_stats_query":
+        await link_send(link, _build_stream_stats_payload(state))
     elif t == "get_monitors":
         mons = await run_blocking(list_monitors)
         await link_send(link, {"type": "monitors", "list": mons,
@@ -2875,8 +4164,9 @@ async def dispatch(link, state, screen_grab, cam, data):
             await link_send(link, {"type": "toast", "text": "录制只支持屏幕画面，先切回屏幕再录"})
             await link_send(link, RECORDER.status())
         else:
+            _want_a = _to_bool(data.get("with_audio", CFG.get("record_with_audio", True)), True)
             ok, msg = await run_blocking(
-                RECORDER.start, int(state.get("stream_fps", CFG.get("fps", 3))))
+                RECORDER.start, int(state.get("stream_fps", CFG.get("fps", 3))), _want_a)
             await link_send(link, {"type": "toast", "text": msg})
             await link_send(link, RECORDER.status())
     elif t == "record_stop":
@@ -2891,8 +4181,49 @@ async def dispatch(link, state, screen_grab, cam, data):
             _LOOPBACK["volume"] = int(data.get("volume", _LOOPBACK["volume"]))
         except Exception:
             pass
+        _apply_audio_opts(data)
         loopback_start(link)
         await link_send(link, _loopback_status())
+    elif t == "audio_loopback_quality":
+        # 运行中调整音质/压缩/门控无需重启声卡：重采样与编码在发送端按当前参数即时生效
+        _apply_audio_opts(data)
+        await link_send(link, _loopback_status())
+    elif t == "lan_discover":
+        try:
+            _ld = _ext_mod("lan_discovery")
+            _to = max(0.3, min(4.0, float(data.get("timeout", 1.2) or 1.2)))
+            _lst = await _ld.discover_lan(
+                port=45678, timeout=_to, token=str(CFG.get("token") or ""),
+                target_addrs=["255.255.255.255", "127.255.255.255", "127.0.0.1"])
+            for _it in _lst:
+                _it["self"] = bool(
+                    int(_it.get("port") or 0) == int(CFG.get("port") or 0)
+                    and (_it.get("name") == socket.gethostname()
+                         or _it.get("name") == (str(CFG.get("name") or socket.gethostname()))))
+            await link_send(link, {"type": "lan_discover_result", "list": _lst, "error": ""})
+        except Exception as e:
+            await link_send(link, {"type": "lan_discover_result", "list": [], "error": str(e)})
+    elif t == "ime_query":
+        now_m = time.monotonic()
+        cache = _IME_CACHE
+        if now_m - float(cache.get("ts", 0.0)) >= 1.0:
+            try:
+                _ie, _wc = await run_blocking(_ext_mod("ime_probe").probe_foreground_edit)
+                cache.update({"ts": now_m, "in_edit": bool(_ie), "window_class": str(_wc or "")})
+            except Exception:
+                cache.update({"ts": now_m, "in_edit": False, "window_class": ""})
+        await link_send(link, {"type": "ime_state", "in_edit": bool(cache.get("in_edit")),
+                              "window_class": str(cache.get("window_class") or "")})
+    elif t == "hotkey":
+        # 支持直接传组合串 spec（如 "Ctrl+Shift+Esc"）经服务端安全解析为组合键
+        try:
+            _ok, _res = _ext_mod("ime_probe").parse_hotkey_spec(str(data.get("spec", "")))
+            if not _ok:
+                await link_send(link, {"type": "toast", "text": "快捷键无效：" + str(_res)})
+            else:
+                await run_blocking(do_key, _res)
+        except Exception as e:
+            log.warning("自定义快捷键执行失败: %s", e)
     elif t == "audio_loopback_stop":
         loopback_stop()
         await link_send(link, _loopback_status())
@@ -2924,7 +4255,70 @@ async def dispatch(link, state, screen_grab, cam, data):
     elif t == "open_path":
         await run_blocking(open_path, data.get("target", ""))
     elif t == "clipboard":
-        set_clipboard(data.get("text", ""))
+        # 文-15/17/18：文本合法性校验 + 指纹防回环（刚由电脑同步给手机又原样推回的内容不重复写）
+        _ctext = str(data.get("text", "") or "")
+        try:
+            _st = _ext_mod("sys_tools")
+            _ok, _reason = _st.validate_clip_text(_ctext)
+            if not _ok:
+                await link_send(link, {"type": "toast", "text": "剪贴板未写入：" + _reason})
+            else:
+                _h = _st.fnv1a_64(_ctext)
+                # 手机主动发来的写入指令始终执行；防回环由写入时间宽限与指纹对齐负责
+                set_clipboard(_ctext)
+                _CLIP_SYNC["last_applied_hash"] = _h
+                _CLIP_SYNC["last_sent_hash"] = _h
+                _CLIP_SYNC["last_apply_ts"] = time.monotonic()
+                _CLIP_SYNC["seq"] += 1
+                await link_send(link, {"type": "clipboard_state",
+                                      "auto": _to_bool(CFG.get("clipboard_auto_sync"), False),
+                                      "last_hash": _CLIP_SYNC["last_sent_hash"],
+                                      "seq": _CLIP_SYNC["seq"]})
+        except Exception as e:
+            log.warning("处理剪贴板推送失败: %s", e)
+            set_clipboard(_ctext)
+    elif t == "clipboard_auto_sync":
+        if "on" in data:
+            CFG["clipboard_auto_sync"] = _to_bool(data.get("on"), False)
+            save_config(CFG)
+        await link_send(link, {"type": "clipboard_state",
+                              "auto": _to_bool(CFG.get("clipboard_auto_sync"), False),
+                              "last_hash": _CLIP_SYNC["last_sent_hash"],
+                              "seq": _CLIP_SYNC["seq"]})
+    elif t == "privacy_config":
+        _dirty = False
+        if not data.get("query"):
+            if "auto_blackout" in data and data.get("auto_blackout") is not None:
+                CFG["privacy_auto_blackout"] = _to_bool(data.get("auto_blackout"), False)
+                _dirty = True
+            if "lock_disconnect" in data and data.get("lock_disconnect") is not None:
+                CFG["privacy_lock_disconnect"] = _to_bool(data.get("lock_disconnect"), False)
+                _dirty = True
+        if _dirty:
+            save_config(CFG)
+        await link_send(link, {"type": "privacy_state",
+                              "auto_blackout": _to_bool(CFG.get("privacy_auto_blackout"), False),
+                              "lock_disconnect": _to_bool(CFG.get("privacy_lock_disconnect"), False),
+                              "viewers": int(_PRIVACY_LAST_COUNT["n"])})
+    elif t == "window_list":
+        _wins = []
+        _werr = ""
+        try:
+            _wins = await run_blocking(_ext_mod("sys_tools").list_windows)
+        except Exception as e:
+            _werr = str(e)
+        await link_send(link, {"type": "window_list", "windows": _wins, "error": _werr})
+    elif t == "window_focus":
+        _wok, _wmsg = await run_blocking(_ext_mod("sys_tools").focus_window, data.get("id"))
+        if _wok:
+            await link_send(link, {"type": "toast", "text": "已把窗口置前：%s" % _wmsg})
+            try:
+                _wins2 = await run_blocking(_ext_mod("sys_tools").list_windows)
+                await link_send(link, {"type": "window_list", "windows": _wins2, "error": ""})
+            except Exception:
+                pass
+        else:
+            await link_send(link, {"type": "toast", "text": "窗口置前失败：%s" % _wmsg})
     elif t == "blackout":
         set_blackout(bool(data.get("on", False)))
     elif t == "mouse":
@@ -2952,6 +4346,113 @@ async def dispatch(link, state, screen_grab, cam, data):
     elif t == "key":
         # 键盘注入可能很慢（整段文字逐字符模拟），放到线程池，别卡住推流
         await run_blocking(do_key, data)
+    elif t == "input_release":
+        # 前端退出全屏/切页/失焦时主动兜底：抬起所有按住的东西
+        rel = await run_blocking(release_all)
+        await link_send(link, {"type": "input_state", "released": rel, "held": held_state()})
+    elif t == "input_state":
+        await link_send(link, {"type": "input_state", "held": held_state()})
+    elif t == "vdisplay_viewers":
+        mgr = get_vd_manager(create=True)
+        if mgr is not None:
+            await run_blocking(mgr.note_viewers, int(data.get("count", 0)))
+        await _privacy_on_viewer_count(int(data.get("count", 0)))
+    elif t == "vdisplay_install_driver":
+        # 驱动自动安装：管理员运行则后台静默；普通权限返回引导（allow_uac=True 时弹一次 UAC）
+        if _vd_installer is None and _vds is None:
+            await link_send(link, {"type": "vdisplay_install_progress", "state": "failed", "stage": "failed",
+                                   "message": "安装模块未加载（仅支持 Windows）", "percent": 0, "running": False})
+        else:
+            try:
+                loop = asyncio.get_running_loop()
+                _vd_install_sinks[id(link)] = (loop, link)
+            except Exception:
+                pass
+            inst = get_vd_installer(create=True)
+            allow_uac = bool(data.get("allow_uac", False))
+            force_zip = bool(data.get("force_zip", False))
+            accepted, msg, need_elev = inst.start(allow_uac=allow_uac, force_zip=force_zip)
+            await link_send(link, dict(inst.snapshot(), type="vdisplay_install_progress"))
+            if msg:
+                await link_send(link, {"type": "toast", "text": msg})
+    elif t == "vdisplay_install_status":
+        try:
+            _vd_install_sinks[id(link)] = (asyncio.get_running_loop(), link)
+        except Exception:
+            pass
+        inst = get_vd_installer(create=True)
+        if inst is None:
+            await link_send(link, {"type": "vdisplay_install_progress", "state": "failed", "stage": "failed",
+                                   "message": "安装模块未加载", "percent": 0, "running": False})
+        else:
+            await link_send(link, dict(inst.snapshot(), type="vdisplay_install_progress"))
+    elif t in ("vdisplay_status", "vdisplay_enable", "vdisplay_disable", "vdisplay_config",
+               "vdisplay_set_mode", "vdisplay_release_now"):
+        mgr = get_vd_manager(create=True)
+        if mgr is None:
+            await link_send(link, {"type": "toast", "text": "虚拟屏模块不可用（仅支持 Windows 且需安装虚拟显示驱动）"})
+            await link_send(link, {"type": "vdisplay_state", "supported": False,
+                                   "reason": "虚拟屏模块未加载", "slots": [], "outputs": []})
+        else:
+            ok, msg = True, ""
+            sid = str(data.get("id", data.get("slot", "vd1")))
+            if t == "vdisplay_enable":
+                ok, msg = await run_blocking(
+                    mgr.enable_slot, sid,
+                    data.get("width"), data.get("height"), data.get("refresh"), False)
+                if ok:
+                    dev_name = next((s["device"] for s in mgr.status()["slots"] if s["id"] == sid), None)
+                    mss_idx = await run_blocking(lambda: mgr.backend.find_mss_index(dev_name)) if dev_name else None
+                    if mss_idx:
+                        CFG["monitor_index"] = int(mss_idx)
+                        save_config(CFG)
+                        state["source"] = "screen"
+                        state["restart_at"] = time.time() + 0.001
+                        mons = await run_blocking(list_monitors)
+                        await link_send(link, {"type": "monitors", "list": mons, "current": int(mss_idx)})
+                        # 启用新插槽若导致其它插槽进入宽限，这里不动；当前 viewer 在线，状态机会保持 active
+                        mgr.note_viewers(max(1, len(hub.viewers)))
+                    msg = "虚拟屏 %s 已启用%s" % (sid, ("并切到该屏推流" if mss_idx else "（未找到采集序号，请手动切换显示器）"))
+                else:
+                    # 启用失败：把上一轮可能被切走的配置不动，只回报原因
+                    pass
+            elif t == "vdisplay_disable":
+                ok, msg = await run_blocking(mgr.disable_slot, sid, "用户手动关闭")
+                msg = "虚拟屏 %s 已关闭" % sid if ok else msg
+                # 如果当前正在推流的显示器已经不是活动显示器，切回主屏
+                cur = int(CFG.get("monitor_index", 1) or 0)
+                mons = await run_blocking(list_monitors)
+                if not any(m.get("index") == cur for m in mons):
+                    CFG["monitor_index"] = 1
+                    save_config(CFG)
+                    state["restart_at"] = time.time() + 0.001
+                    await link_send(link, {"type": "monitors", "list": mons, "current": 1})
+            elif t == "vdisplay_set_mode":
+                ok, msg = await run_blocking(mgr.set_slot_mode, sid,
+                                             data.get("width"), data.get("height"), data.get("refresh"))
+            elif t == "vdisplay_config":
+                ok, msg = await run_blocking(
+                    mgr.configure,
+                    data.get("grace_seconds"), data.get("auto_reclaim"), data.get("auto_disconnect_physical"))
+                if ok:
+                    CFG["vdisplay_grace_seconds"] = mgr.grace_seconds
+                    CFG["vdisplay_auto_reclaim"] = mgr.auto_reclaim
+                    CFG["vdisplay_disconnect_physical"] = mgr.auto_disconnect_physical
+                    save_config(CFG)
+            elif t == "vdisplay_release_now":
+                ok, msg = True, "已释放全部虚拟屏"
+                for s in list(mgr.status()["slots"]):
+                    if s["state"] != "idle":
+                        await run_blocking(mgr.disable_slot, s["id"], "手动立即回收")
+                cur = int(CFG.get("monitor_index", 1) or 0)
+                mons = await run_blocking(list_monitors)
+                if not any(m.get("index") == cur for m in mons):
+                    CFG["monitor_index"] = 1
+                    save_config(CFG)
+                    state["restart_at"] = time.time() + 0.001
+                    await link_send(link, {"type": "monitors", "list": mons, "current": 1})
+            await link_send(link, await run_blocking(mgr.status))
+            await link_send(link, {"type": "toast", "text": msg if msg else ("操作完成" if ok else "操作失败")})
     elif t == "brightness":
         await run_blocking(do_brightness, data.get("level", 50))
     elif t == "process_list":
@@ -3089,9 +4590,9 @@ async def stream(link, state, screen_grab, cam):
     """推流 + 移动侦测；切到屏幕时自动释放摄像头。
 
     采集（截屏/摄像头编码）在采集线程里跑，事件循环只负责转发；
-    默认每帧都发送，保证画面持续刷新；只有显式配置 skip_still_frames=true 时，
-    屏幕画面无变化才跳过发送（按 frame_keepalive_seconds 定时保活）；
-    fps/画质由 stream_mode 档位和 stream_feedback 自适应决定。
+    采用 monotonic 周期补偿（把采集编码耗时计入周期预算，高帧率不再虚标）；
+    开启 skip_still_frames 时静止画面跳过发送，跳帧分支只走统一的周期剩余 sleep，绝不双睡；
+    画质参数变更（quality_gen 自增）立即清除跳帧哈希缓存，保证新画质下一帧立即可见。
     """
     prev_small = None
     frame_count = 0
@@ -3100,9 +4601,15 @@ async def stream(link, state, screen_grab, cam):
     last_restart = state.get("restart_at", 0)
     last_proof = time.time()
     last_jpg_hash = None
+    last_quality_gen = _QENG.get("quality_gen", 0)
     last_frame_at = 0.0
     unchanged_frames = 0
+    next_tick = time.monotonic()
+    last_dim_ts = 0.0
+    _ensure_clip_poll_task(link)
     while True:
+        if state.get("stream_on", True):
+            await _maybe_push_stream_stats(link, state)
         if state.get("restart_at", 0) != last_restart:
             last_restart = state.get("restart_at", 0)
             try:
@@ -3116,10 +4623,12 @@ async def stream(link, state, screen_grab, cam):
             last_jpg_hash = None
             last_frame_at = 0.0
             unchanged_frames = 0
+            next_tick = time.monotonic()
             log.info("推流已按看门狗要求重新开始")
         if not state.get("stream_on", True):
             # 无人观看：完全静默，阻塞等待有人观看（零 CPU 占用）
             await state["stream_event"].wait()
+            next_tick = time.monotonic()
             continue
         src = state["source"]
         if src != last_src:
@@ -3129,15 +4638,38 @@ async def stream(link, state, screen_grab, cam):
             last_jpg_hash = None
             last_frame_at = 0.0
             unchanged_frames = 0
+            next_tick = time.monotonic()
+
+        gen_now = _QENG.get("quality_gen", 0)
+        if gen_now != last_quality_gen:
+            last_jpg_hash = None
+            next_tick = time.monotonic()
+
         # 采集在采集线程里做，不阻塞事件循环里的控制指令和状态上报。
+        _cap_t0 = time.perf_counter()
         jpg = await run_capture(screen_grab) if src == "screen" else await run_capture(cam.grab)
+        _cap_ms = (time.perf_counter() - _cap_t0) * 1000.0
+        if _QENG.get("v2") and _QENG.get("stepper") is not None:
+            try:
+                _QENG["stepper"].observe(_cap_ms)
+            except Exception:
+                pass
+
+        skipped = False
         if jpg:
-            # 录制用的是原始帧，不受“无变化跳帧”影响：每帧都喂给录制器，
-            # 录制器自己在线程里解码写 mp4，队列满了丢旧帧，不卡推流。
+            # 更新真实输出宽高供 stream_stats 使用（只读 JPEG 头不解码，轻量节流）
+            now_wall = time.time()
+            if now_wall - last_dim_ts >= 1.5:
+                last_dim_ts = now_wall
+                try:
+                    from PIL import Image
+                    with Image.open(io.BytesIO(jpg)) as _im:
+                        state["stream_width"], state["stream_height"] = int(_im.size[0]), int(_im.size[1])
+                except Exception:
+                    pass
+
             if src == "screen":
                 RECORDER.feed(jpg)
-                # 单次录制到上限就自动停（config.json 的 record_max_minutes，
-                # 0=不限），别让一个 mp4 无限长下去。
                 max_min = int(CFG.get("record_max_minutes", 60) or 0)
                 if (RECORDER.recording and max_min > 0 and RECORDER.started_at
                         and time.time() - RECORDER.started_at > max_min * 60):
@@ -3145,49 +4677,103 @@ async def stream(link, state, screen_grab, cam):
                     await link_send(link, {"type": "toast",
                                            "text": "录制已到 %s 分钟上限，自动停止：%s" % (max_min, msg)})
                     await link_send(link, RECORDER.status())
-            # 默认每帧都发；只有显式开启 skip_still_frames 时才按画面哈希跳过，
-            # 并用时间保活（frame_keepalive_seconds），避免固定帧数下低帧率档等待过久。
+
+            # 静止画面跳帧（默认关）：跳帧只记录 skipped，统一走循环末尾的周期补偿 sleep
+            # 注意：哈希与时间戳只在「真正发送成功后」才提交，避免被外环码率整形丢弃的帧被误判为已发送而卡画面
+            cur_digest = None
             if src == "screen" and CFG.get("skip_still_frames", False):
-                digest = hashlib.sha256(jpg).digest()
+                cur_digest = hashlib.sha256(jpg).digest()
                 try:
                     keepalive = max(0.2, float(CFG.get("frame_keepalive_seconds", 1.0) or 1.0))
                 except Exception:
                     keepalive = 1.0
                 now = time.time()
-                if digest == last_jpg_hash and now - last_frame_at < keepalive:
+                if (cur_digest == last_jpg_hash and gen_now == last_quality_gen
+                        and now - last_frame_at < keepalive):
                     unchanged_frames += 1
-                    await asyncio.sleep(1.0 / max(1, int(state.get("stream_fps", CFG.get("fps", 3)))))
+                    skipped = True
+                    try:
+                        _get_stream_stats().record_skipped(1)
+                    except Exception:
+                        pass
+
+            # 四维双环码控：内环每帧观测编码器原始输出字节调 JPEG quality（不看节流后字节防误判）；
+            # 外环令牌桶按 max_kbps 硬限发送流量，超预算帧记 dropped 丢弃、走末尾统一周期 sleep。
+            if not skipped and _QENG.get("v2"):
+                if _QENG.get("limiter") is not None and _QENG.get("max_kbps", 0) > 0:
+                    try:
+                        active_in = (time.time() - float(last_activity)) < 0.6
+                        q_next = _QENG["limiter"].on_sent(
+                            len(jpg), time.monotonic(), _QENG["max_kbps"], active=active_in)
+                        STREAM["quality"] = int(q_next)
+                        state["stream_quality"] = int(q_next)
+                    except Exception:
+                        pass
+                if _QENG.get("shaper") is not None and _QENG.get("max_kbps", 0) > 0:
+                    try:
+                        if not _QENG["shaper"].allow(len(jpg), time.monotonic(), _QENG["max_kbps"]):
+                            skipped = True
+                            try:
+                                _get_stream_stats().record_dropped(1)
+                            except Exception:
+                                pass
+                    except Exception:
+                        pass
+
+            if not skipped:
+                try:
+                    await link.agent_send_frame({"type": "frame", "source": src}, jpg)
+                    last_quality_gen = gen_now
+                    if cur_digest is not None:
+                        last_jpg_hash = cur_digest
+                        last_frame_at = time.time()
+                    try:
+                        _get_stream_stats().record_frame(len(jpg), _cap_ms)
+                    except Exception:
+                        pass
+                    frame_count += 1
+                    if frame_count % 15 == 0 and src == "camera":
+                        small = getattr(cam, "last_small", None)
+                        if small and prev_small and len(small) == len(prev_small):
+                            diff = sum(abs(a - b) for a, b in zip(small, prev_small)) / len(small)
+                            if diff > CFG.get("motion_threshold", 8.0) and motion_cooldown == 0:
+                                await link_send(link, {"type": "motion",
+                                                       "text": "摄像头检测到画面变化"})
+                                motion_cooldown = 10
+                        if small:
+                            prev_small = small
+                    if motion_cooldown > 0:
+                        motion_cooldown -= 1
+                except Exception as e:
+                    log.error("推流失败: %s", e)
+                    try:
+                        _get_stream_stats().record_dropped(1)
+                    except Exception:
+                        pass
+                    await asyncio.sleep(1)
+                    next_tick = time.monotonic()
                     continue
-                last_jpg_hash = digest
-                last_frame_at = now
-                unchanged_frames = 0
-            try:
-                await link.agent_send_frame({"type": "frame", "source": src}, jpg)
-                # 移动检测（每 15 帧一次，只对摄像头）：用采集侧编码前算好的
-                # 80x60 灰度小图比较，不再把 JPEG 解码一遍。
-                frame_count += 1
-                if frame_count % 15 == 0 and src == "camera":
-                    small = getattr(cam, "last_small", None)
-                    if small and prev_small and len(small) == len(prev_small):
-                        diff = sum(abs(a - b) for a, b in zip(small, prev_small)) / len(small)
-                        if diff > CFG.get("motion_threshold", 8.0) and motion_cooldown == 0:
-                            await link_send(link, {"type": "motion",
-                                                   "text": "摄像头检测到画面变化"})
-                            motion_cooldown = 10  # 约 3 秒冷却（按帧数算，3fps）
-                    if small:
-                        prev_small = small
-                if motion_cooldown > 0:
-                    motion_cooldown -= 1
-            except Exception as e:
-                log.error("推流失败: %s", e)
-                await asyncio.sleep(1)
-                continue
         # 自动存证截图
         proof_sec = state.get("proof_interval", 0)
         if proof_sec > 0 and time.time() - last_proof > proof_sec:
             last_proof = time.time()
             await take_snapshot(link, screen_grab, cam, state["source"])
-        await asyncio.sleep(1.0 / max(1, int(state.get("stream_fps", CFG.get("fps", 3)))))
+
+        if _QENG.get("v2"):
+            await _qeng_periodic_step(state, link)
+
+        # 周期补偿：fps 预算扣除本轮已消耗的采集/编码/发送耗时，消除「编码耗时 + 完整周期 sleep」掉帧
+        fps_now = max(1, int(state.get("stream_fps", CFG.get("fps", 3)) or 1))
+        period = 1.0 / fps_now
+        now_m = time.monotonic()
+        if next_tick < now_m - period:
+            next_tick = now_m
+        next_tick += period
+        _delay = next_tick - now_m
+        if _delay > 0:
+            await asyncio.sleep(_delay)
+        else:
+            await asyncio.sleep(0)
 
 
 async def take_snapshot(link, screen_grab, cam, source):
@@ -3319,6 +4905,142 @@ def _open_mp4_writer(cv2, path, fps, size):
     return None, ""
 
 
+def _find_ffmpeg():
+    """查找 ffmpeg 可执行文件：env FFMPEG_PATH -> PATH -> 程序目录 -> Python 同级目录。"""
+    env_p = str(os.environ.get("FFMPEG_PATH") or "").strip()
+    if env_p and os.path.isfile(env_p):
+        return env_p
+    w = shutil.which("ffmpeg")
+    if w:
+        return w
+    cands = [
+        os.path.join(BASE_DIR, "ffmpeg.exe"),
+        os.path.join(BASE_DIR, "ffmpeg"),
+        os.path.join(os.path.dirname(sys.executable), "ffmpeg.exe"),
+        os.path.join(os.path.dirname(sys.executable), "ffmpeg"),
+    ]
+    for p in cands:
+        if p and os.path.isfile(p):
+            return p
+    return None
+
+
+class _RecAudioCapture:
+    """单次录制的音频采集器（独立线程写 48kHz/2ch s16le PCM 文件，不与声音推流互抢队列）。
+
+    - Windows 正式模式：独立 WASAPI loopback 采集（与用户是否开着声音推流无关，WASAPI 支持共享采集）；
+    - --demo 非 Windows 环境：按真实录制时长合成轻柔测试音轨 PCM，便于无 Windows 环境验证混音链路。
+    """
+
+    def __init__(self, pcm_path):
+        self.pcm_path = pcm_path
+        self.stop_event = threading.Event()
+        self.thread = None
+        self.mode = "none"
+        self.error = ""
+        self.bytes_written = 0
+
+    def start(self):
+        try:
+            if sys.platform == "win32":
+                import numpy as np
+                import soundcard  # noqa: F401
+                self.mode = "wasapi"
+            elif CFG.get("demo"):
+                self.mode = "demo_sine"
+            else:
+                self.error = "电脑声音采集仅支持 Windows（WASAPI loopback）"
+                return False
+        except Exception as e:
+            self.error = "声音组件不可用: %s" % e
+            return False
+        # 预创建空文件验证目录可写
+        try:
+            with open(self.pcm_path, "wb"):
+                pass
+        except Exception as e:
+            self.error = "临时音频文件不可写: %s" % e
+            return False
+        self.thread = threading.Thread(target=self._run, daemon=True, name="pcm-rec-audio")
+        self.thread.start()
+        return True
+
+    def _run(self):
+        try:
+            if self.mode == "wasapi":
+                import numpy as np
+                mic = _loopback_mic()
+                if mic is None:
+                    self.error = "找不到默认扬声器回环设备"
+                    return
+                with mic.recorder(samplerate=48000, channels=2) as rec:
+                    with open(self.pcm_path, "wb") as f:
+                        while not self.stop_event.is_set():
+                            data = rec.record(numframes=4800)
+                            if data is None or len(data) == 0:
+                                continue
+                            pcm = (np.clip(np.asarray(data, dtype=np.float32), -1.0, 1.0) * 32767.0)
+                            raw = pcm.astype("<i2").tobytes()
+                            f.write(raw)
+                            self.bytes_written += len(raw)
+            else:
+                import math
+                import struct
+                with open(self.pcm_path, "wb") as f:
+                    phase = 0.0
+                    while not self.stop_event.is_set():
+                        n = 4800  # 100ms @48k
+                        out = []
+                        for i in range(n):
+                            t0 = (i / 48000.0) + phase
+                            # 轻柔双音和弦（440Hz + 554.37Hz），音量很小不刺耳
+                            v = int(1800.0 * math.sin(2 * math.pi * 440.0 * t0)
+                                    + 1200.0 * math.sin(2 * math.pi * 554.37 * t0))
+                            out.append(struct.pack("<hh", v, v))
+                        phase += n / 48000.0
+                        blob = b"".join(out)
+                        f.write(blob)
+                        self.bytes_written += len(blob)
+                        self.stop_event.wait(0.1)
+        except Exception as e:
+            self.error = "音频采集异常: %s" % e
+            log.warning("录制音频采集异常: %s", e)
+
+    def stop(self):
+        self.stop_event.set()
+        if self.thread is not None:
+            self.thread.join(timeout=3.0)
+
+
+def _mux_audio_into_mp4(video_path, pcm_path):
+    """用 ffmpeg 把原始 PCM 混成 AAC 音轨并封装进 mp4（视频流 copy 不重编码）。返回 (ok, note)。"""
+    ff = _find_ffmpeg()
+    if not ff:
+        return False, "未找到 ffmpeg"
+    tmp_out = video_path[:-4] + ".mux.mp4"
+    cmd = [ff, "-y", "-i", video_path,
+           "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", pcm_path,
+           "-map", "0:v:0", "-map", "1:a:0",
+           "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-shortest", tmp_out]
+    try:
+        p = subprocess.run(cmd, capture_output=True, timeout=180)
+        if p.returncode == 0 and os.path.isfile(tmp_out) and os.path.getsize(tmp_out) > 0:
+            os.replace(tmp_out, video_path)
+            return True, "已混入电脑声音（AAC 128k）"
+        err = (p.stderr or b"").decode("utf-8", errors="ignore")[-400:]
+        log.warning("ffmpeg 混音失败 rc=%s: %s", p.returncode, err)
+        return False, "音频合成失败，已保留无声视频"
+    except Exception as e:
+        log.warning("ffmpeg 混音异常: %s", e)
+        return False, "音频合成异常（%s），已保留无声视频" % e
+    finally:
+        try:
+            if os.path.isfile(tmp_out):
+                os.remove(tmp_out)
+        except Exception:
+            pass
+
+
 class ScreenRecorder:
     def __init__(self):
         self._lock = threading.Lock()
@@ -3332,6 +5054,9 @@ class ScreenRecorder:
         self.started_at = 0.0
         self.frames = 0
         self.error = ""
+        self.with_audio = False
+        self.audio_note = ""
+        self._acap = None
 
     def status(self):
         size = 0
@@ -3343,9 +5068,10 @@ class ScreenRecorder:
         return {"type": "recording_state", "recording": bool(self.recording),
                 "filename": self.filename, "seconds": int(time.time() - self.started_at)
                 if self.recording and self.started_at else 0,
-                "frames": self.frames, "size": size, "error": self.error}
+                "frames": self.frames, "size": size, "error": self.error,
+                "with_audio": bool(self.with_audio), "audio_note": str(self.audio_note or "")}
 
-    def start(self, fps):
+    def start(self, fps, with_audio=None):
         """开始录制。返回 (ok, message)。已在录就直接返回当前状态。"""
         with self._lock:
             if self.recording:
@@ -3355,6 +5081,9 @@ class ScreenRecorder:
             except ImportError:
                 return False, "录制不可用：缺少 opencv（pip install opencv-python-headless）"
             self.error = ""
+            self.audio_note = ""
+            self.with_audio = False
+            self._acap = None
             root = _recordings_dir()
             name = time.strftime("rec-%Y%m%d-%H%M%S.mp4", time.localtime())
             path = os.path.join(root, name)
@@ -3364,12 +5093,27 @@ class ScreenRecorder:
             self.filename, self.path = name, path
             self.started_at, self.frames = time.time(), 0
             self.recording = True
+
+            want_audio = _to_bool(CFG.get("record_with_audio", True), True) if with_audio is None else bool(with_audio)
+            if want_audio:
+                if not _find_ffmpeg():
+                    self.audio_note = "未找到 ffmpeg，本次为无声录制"
+                else:
+                    pcm_path = os.path.join(root, ".rec_audio_%d_%d.pcm" % (int(time.time() * 1000), os.getpid()))
+                    cap = _RecAudioCapture(pcm_path)
+                    if cap.start():
+                        self._acap = cap
+                        self.with_audio = True
+                    else:
+                        self.audio_note = cap.error or "电脑声音采集不可用，本次为无声录制"
+
             t = threading.Thread(target=self._writer_loop, args=(cv2, path, max(1, int(fps))),
                                  daemon=True, name="pcm-recorder")
             self._thread = t
             t.start()
-            log.info("开始屏幕录制: %s（fps=%s）", path, fps)
-            return True, "开始录制：%s" % name
+            log.info("开始屏幕录制: %s（fps=%s, with_audio=%s）", path, fps, self.with_audio)
+            tail = "（含系统声音）" if self.with_audio else ""
+            return True, "开始录制：%s%s" % (name, tail)
 
     def feed(self, jpg_bytes):
         """推流循环每帧调用：把 JPEG 交给录制线程（不阻塞，队列满丢旧帧）。"""
@@ -3433,7 +5177,7 @@ class ScreenRecorder:
             log.info("屏幕录制结束: %s（%s 帧）", path, self.frames)
 
     def stop(self):
-        """停止录制并等写盘线程收尾。返回 (ok, message)。"""
+        """停止录制并等写盘线程收尾；开启有声录制时混入 AAC 音轨。返回 (ok, message)。"""
         with self._lock:
             if not self.recording:
                 return False, "现在没有在录制"
@@ -3441,16 +5185,51 @@ class ScreenRecorder:
             if self._stop is not None:
                 self._stop.set()
             thread = self._thread
+            acap = self._acap
+            self._acap = None
         if thread is not None:
             thread.join(timeout=5)
+        pcm_path = acap.pcm_path if acap is not None else ""
+        if acap is not None:
+            try:
+                acap.stop()
+            except Exception:
+                pass
+        # 若录制期间因编码器异常提前终止（self.frames==0 文件已删），按无声处理
+        if self.with_audio and pcm_path and self.frames > 0 and os.path.isfile(self.path):
+            pcm_size = 0
+            try:
+                pcm_size = os.path.getsize(pcm_path)
+            except Exception:
+                pcm_size = 0
+            if pcm_size >= 4800:  # 至少 25ms 数据避免空文件封装报错
+                _ok, _note = _mux_audio_into_mp4(self.path, pcm_path)
+                self.audio_note = _note
+                self.with_audio = bool(_ok)
+            else:
+                self.with_audio = False
+                self.audio_note = self.audio_note or "未采集到有效声音数据，保留无声视频"
+        elif self.with_audio:
+            self.with_audio = False
+            self.audio_note = self.audio_note or "本次录制无有效画面帧，未生成有声文件"
+        if pcm_path:
+            try:
+                if os.path.isfile(pcm_path):
+                    os.remove(pcm_path)
+            except Exception:
+                pass
         name, frames = self.filename, self.frames
         size = 0
         try:
             size = os.path.getsize(self.path)
         except Exception:
             pass
-        log.info("屏幕录制已保存: %s（%s 帧，%.1f MB）", self.path, frames, size / 1048576)
-        return True, "录制已保存：%s（%s 帧）" % (name, frames)
+        log.info("屏幕录制已保存: %s（%s 帧，%.1f MB，with_audio=%s）",
+                 self.path, frames, size / 1048576, self.with_audio)
+        msg = "录制已保存：%s（%s 帧）" % (name, frames)
+        if self.audio_note and ("失败" in self.audio_note or "未找到" in self.audio_note or "不支持" in self.audio_note):
+            msg += "；" + self.audio_note
+        return True, msg
 
 
 RECORDER = ScreenRecorder()
@@ -3484,15 +5263,34 @@ def _recordings_list():
 # 没有默认播放设备、或不是 Windows 时，状态会报 unavailable 并给原因，
 # 不会崩溃，也不会偷偷改用麦克风。
 
+_IME_CACHE = {"ts": 0.0, "in_edit": False, "window_class": ""}
+
 _LOOPBACK = {"on": False, "status": "off", "reason": "",
              "volume": 80, "link": None, "task": None, "thread": None,
-             "queue": None, "stop": None}
+             "queue": None, "stop": None,
+             "mode": "standard", "compress": True, "gate": True, "silent": False}
+
+
+def _apply_audio_opts(data):
+    if not isinstance(data, dict):
+        return
+    m = data.get("mode")
+    if m in ("high", "standard", "saver"):
+        _LOOPBACK["mode"] = m
+    if "compress" in data and data["compress"] is not None:
+        _LOOPBACK["compress"] = _to_bool(data["compress"], True)
+    if "gate" in data and data["gate"] is not None:
+        _LOOPBACK["gate"] = _to_bool(data["gate"], True)
 
 
 def _loopback_status():
     return {"type": "audio_loopback_state", "on": bool(_LOOPBACK["on"]),
             "status": _LOOPBACK["status"], "reason": _LOOPBACK["reason"],
-            "volume": int(_LOOPBACK["volume"])}
+            "volume": int(_LOOPBACK["volume"]),
+            "mode": _LOOPBACK.get("mode", "standard"),
+            "compress": bool(_LOOPBACK.get("compress", True)),
+            "gate": bool(_LOOPBACK.get("gate", True)),
+            "silent": bool(_LOOPBACK.get("silent", False))}
 
 
 def _loopback_mic():
@@ -3573,9 +5371,18 @@ def _loopback_capture():
 
 
 async def _loopback_sender(link):
-    """发送协程：队列里取 PCM 块，base64 后发给手机（100ms 一块）。
-    状态有变化（starting/on/unavailable）就补发一次，手机端不会一直显示"正在推"却没声音。"""
+    """发送协程：队列取 48kHz 双声道 PCM 块，按当前音质重采样 -> 可选 ADPCM 压缩 -> 静音门控发送。
+
+    - high/standard/saver -> (48000,2)/(32000,2)/(24000,1)；
+    - compress=True 走 IMA ADPCM 4:1（codec="ima_adpcm"），否则裸 PCM（codec="pcm"）；
+    - gate=True 时静音保留 hold 尾音后跳过发送，静音期每 2s 发 audio_silence 保活；刚恢复声音首包 resync=True。
+    """
     last_status = None
+    gate_obj = None
+    try:
+        gate_obj = _ext_mod("audio_codec").SilenceGate()
+    except Exception:
+        gate_obj = None
     while _LOOPBACK["on"]:
         status = _LOOPBACK["status"]
         if status != last_status:
@@ -3593,10 +5400,42 @@ async def _loopback_sender(link):
             await asyncio.sleep(0.03)
             continue
         try:
-            await link_send(link, {"type": "audio_chunk", "sr": 48000, "ch": 2,
-                                   "data": base64.b64encode(chunk).decode("ascii")})
+            ac = _ext_mod("audio_codec")
+            resumed = False
+            if gate_obj is not None:
+                gate_obj.enabled = bool(_LOOPBACK.get("gate", True))
+                action, resumed = gate_obj.feed(chunk, time.monotonic())
+                if action == "skip":
+                    _LOOPBACK["silent"] = True
+                    continue
+                if action == "keepalive":
+                    _LOOPBACK["silent"] = True
+                    await link_send(link, {"type": "audio_silence", "silent": True})
+                    continue
+                _LOOPBACK["silent"] = False
+            else:
+                _LOOPBACK["silent"] = False
+
+            mcfg = ac.QUALITY_MODES.get(_LOOPBACK.get("mode", "standard"), ac.QUALITY_MODES["standard"])
+            sr, ch = int(mcfg["sr"]), int(mcfg["ch"])
+            if (sr, ch) != (48000, 2):
+                out_pcm = ac.resample_pcm16(chunk, 48000, 2, sr, ch)
+            else:
+                out_pcm = chunk
+            out_pcm = out_pcm[: len(out_pcm) & ~3]
+            if not out_pcm:
+                continue
+            if _LOOPBACK.get("compress", True):
+                payload = ac.encode_adpcm(out_pcm)
+                codec = "ima_adpcm"
+            else:
+                payload = out_pcm
+                codec = "pcm"
+            await link_send(link, {"type": "audio_chunk", "sr": sr, "ch": ch,
+                                   "codec": codec, "resync": bool(resumed),
+                                   "data": base64.b64encode(payload).decode("ascii")})
         except Exception:
-            return
+            await asyncio.sleep(0.05)
 
 
 def loopback_start(link):
@@ -3607,6 +5446,7 @@ def loopback_start(link):
     _LOOPBACK["stop"] = threading.Event()
     _LOOPBACK["link"] = link
     _LOOPBACK["on"] = True
+    _LOOPBACK["silent"] = False
     _LOOPBACK["status"] = "starting"
     _LOOPBACK["reason"] = ""
     t = threading.Thread(target=_loopback_capture, daemon=True, name="pcm-loopback")
@@ -3626,6 +5466,7 @@ def loopback_stop():
     if not _LOOPBACK["on"]:
         return
     _LOOPBACK["on"] = False
+    _LOOPBACK["silent"] = False
     try:
         if _LOOPBACK["stop"] is not None:
             _LOOPBACK["stop"].set()
@@ -5350,6 +7191,104 @@ async def upload_chunk(request):
         return web.json_response({"ok": False, "error": "保存失败: %s" % e}, status=500)
 
 
+async def upload_cancel(request):
+    """取消上传并删除服务端 .part 残留文件（前端「取消」按钮调用；「暂停」不调用以保留断点）。"""
+    if not check_token(request):
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+    params = dict(request.query)
+    if request.method == "POST":
+        try:
+            if request.content_type and "form" in request.content_type:
+                _form = await request.post()
+                for _k, _v in _form.items():
+                    params.setdefault(_k, str(_v))
+        except Exception:
+            pass
+    dest = str(params.get("dir") or "").strip() or _default_upload_dir()
+    dest = os.path.abspath(os.path.expanduser(dest))
+    if not os.path.isdir(dest):
+        return web.json_response({"ok": False, "error": "目标文件夹不存在"}, status=400)
+    try:
+        _folder, _safe, _cand, _final, part = _upload_folder_and_name(
+            dest, params.get("name", ""), params.get("sub", ""))
+    except ValueError as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=400)
+    base = os.path.abspath(dest)
+    pabs = os.path.abspath(part)
+    if not pabs.startswith(base + os.sep):
+        return web.json_response({"ok": False, "error": "路径越界"}, status=400)
+    removed = False
+    if os.path.isfile(pabs) and not os.path.islink(pabs):
+        try:
+            os.remove(pabs)
+            removed = True
+        except Exception as e:
+            return web.json_response({"ok": False, "error": "删除失败: %s" % e}, status=500)
+    return web.json_response({"ok": True, "removed": removed})
+
+
+async def folder_download(request):
+    """整文件夹打包 zip 流式下载（保留空目录、跳过符号链接、响应后自动清理临时 zip）。"""
+    if not check_token(request):
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+    path = os.path.abspath(os.path.expanduser(str(request.query.get("path") or "")))
+    if not path or not os.path.isdir(path):
+        return web.json_response({"ok": False, "error": "目录不存在"}, status=404)
+    zip_name = (os.path.basename(path.rstrip(os.sep)) or "folder") + ".zip"
+    fd, tmp_zip = __import__("tempfile").mkstemp(suffix=".zip", prefix="pcm_zip_")
+    os.close(fd)
+    try:
+        n_files, _sz = await run_blocking(_make_folder_zip, path, tmp_zip)
+    except ValueError as e:
+        try:
+            os.remove(tmp_zip)
+        except Exception:
+            pass
+        return web.json_response({"ok": False, "error": str(e)}, status=400)
+    except Exception as e:
+        try:
+            os.remove(tmp_zip)
+        except Exception:
+            pass
+        return web.json_response({"ok": False, "error": "打包失败: %s" % e}, status=500)
+    log.info("整文件夹打包下载: %s（%d 个文件）", path, n_files)
+    try:
+        from aiohttp.web import BackgroundTask
+        bg = BackgroundTask(lambda: os.path.exists(tmp_zip) and os.remove(tmp_zip))
+    except Exception:
+        bg = None
+    headers = {
+        "Content-Disposition": "attachment; filename*=UTF-8''" + quote(zip_name),
+        "X-File-Count": str(n_files),
+    }
+    try:
+        return web.FileResponse(tmp_zip, headers=headers, background=bg)
+    except TypeError:
+        # 兼容老版本 aiohttp 不支持 background 参数的情况：读入响应后延迟删除
+        with open(tmp_zip, "rb") as _f:
+            body = _f.read()
+        try:
+            os.remove(tmp_zip)
+        except Exception:
+            pass
+        headers["Content-Type"] = "application/zip"
+        return web.Response(body=body, headers=headers)
+
+
+async def diag_report(request):
+    """一键诊断报告导出（工-9）：依赖/网络/中转/端口状态 + 脱敏日志尾部，纯文本可下载可粘贴。"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    try:
+        text = await build_diag_report_text()
+    except Exception as e:
+        text = "诊断报告生成异常：%s" % e
+    filename = quote("PhonePCMonitor-诊断报告.txt")
+    return web.Response(
+        text=text, content_type="text/plain", charset="utf-8",
+        headers={"Content-Disposition": "attachment; filename*=UTF-8''" + filename})
+
+
 async def file_download(request):
     """按原路径下载电脑文件（支持 Range/断点续传，浏览器下载管理器显示进度）"""
     if not check_token(request):
@@ -5589,6 +7528,20 @@ async def _tunnel_data_conn(base_url, token, cid, local_host, local_port, insecu
         log.warning("公网隧道：数据连接失败: %s", e)
 
 
+def next_tunnel_backoff(current, connected_at, now=None, min_s=2.0, max_s=30.0):
+    """隧道重连退避：连接稳定存活 >=30s 后断开则重置为 2s，连续失败则 2→4→8→16→30s 封顶。"""
+    now = time.time() if now is None else now
+    if connected_at is not None and (now - connected_at) >= 30.0:
+        return float(min_s)
+    try:
+        cur = float(current)
+    except Exception:
+        cur = min_s
+    if cur < min_s:
+        cur = min_s
+    return float(min(max_s, cur * 2))
+
+
 async def tunnel_client_loop():
     base = _tunnel_client_url().rstrip("/")
     token = _tunnel_token()
@@ -5599,11 +7552,14 @@ async def tunnel_client_loop():
     insecure = bool(ARGS.tunnel_insecure or CONFIG.get("tunnel_insecure"))
     ssl_arg = False if insecure else None
     log.info("公网隧道：正在连接 %s（本机端口 %s）", base, local_port)
+    backoff = 2.0
     while True:
+        connected_at = None
         try:
             ctrl_url = base + "/tunnel_ctrl?token=" + quote(token)
             async with aiohttp.ClientSession() as session:
                 async with session.ws_connect(ctrl_url, heartbeat=30, ssl=ssl_arg) as ws:
+                    connected_at = time.time()
                     log.info("公网隧道已连接")
                     async for msg in ws:
                         if msg.type == aiohttp.WSMsgType.TEXT:
@@ -5618,7 +7574,79 @@ async def tunnel_client_loop():
             raise
         except Exception as e:
             log.warning("公网隧道连接失败: %s", e)
-        await asyncio.sleep(3)
+        backoff = next_tunnel_backoff(backoff, connected_at)
+        log.info("公网隧道 %.0f 秒后重连", backoff)
+        await asyncio.sleep(backoff)
+
+
+def _maybe_run_cli_early() -> bool:
+    """在启动事件循环与守护进程之前处理 CLI 一次性动作；返回 True 表示已处理并退出。"""
+    # 开机自启服务化 CLI 独立处理：不触发远程连接、不取单实例锁
+    if ARGS.install_service or ARGS.uninstall_service or ARGS.service_status:
+        class _NullOut:
+            def write(self, _s):
+                return len(_s or "")
+            def flush(self):
+                pass
+        if sys.stdout is None:
+            sys.stdout = _NullOut()
+        if sys.stderr is None:
+            sys.stderr = _NullOut()
+        _act = "install" if ARGS.install_service else ("uninstall" if ARGS.uninstall_service else "status")
+        rc = _ext_mod("service_install").service_cli(_act)
+        sys.exit(int(rc or 0))
+    if not (ARGS.doctor or ARGS.cli_exec is not None or ARGS.devices
+            or ARGS.shot is not None or ARGS.download
+            or getattr(ARGS, "cli_vdisplay", None) is not None or getattr(ARGS, "diag", False)):
+        return False
+    _cli_argv = []
+    if ARGS.doctor:
+        _cli_argv.append("--doctor")
+    if ARGS.cli_exec is not None:
+        _cli_argv += ["--exec=" + str(ARGS.cli_exec)]
+    if ARGS.devices:
+        _cli_argv.append("--devices")
+    if ARGS.shot is not None:
+        _shot_path = ARGS.out if (ARGS.shot == "screenshot.jpg" and ARGS.out) else ARGS.shot
+        _cli_argv += ["--shot=" + str(_shot_path)]
+    if ARGS.download:
+        _cli_argv += ["--download=" + str(ARGS.download)]
+    if getattr(ARGS, "cli_vdisplay", None):
+        _cli_argv += ["--vdisplay=" + str(ARGS.cli_vdisplay)]
+        if getattr(ARGS, "vd_id", ""):
+            _cli_argv += ["--id=" + str(ARGS.vd_id)]
+        if getattr(ARGS, "vd_width", 0):
+            _cli_argv += ["--width=" + str(str(ARGS.vd_width))]
+        if getattr(ARGS, "vd_height", 0):
+            _cli_argv += ["--height=" + str(str(ARGS.vd_height))]
+        if getattr(ARGS, "vd_refresh", 0):
+            _cli_argv += ["--refresh=" + str(str(ARGS.vd_refresh))]
+    if getattr(ARGS, "diag", False):
+        _cli_argv.append("--diag")
+    if ARGS.url:
+        _cli_argv += ["--url=" + str(ARGS.url)]
+    _ctok = ARGS.cli_token or str(CONFIG.get("token") or "")
+    if _ctok:
+        _cli_argv += ["--token=" + str(_ctok)]
+    if ARGS.out:
+        _cli_argv += ["--out=" + str(ARGS.out)]
+    if ARGS.cli_json:
+        _cli_argv.append("--json")
+    if getattr(ARGS, "cli_timeout", 0):
+        _cli_argv.append("--timeout=" + str(ARGS.cli_timeout))
+    _cli = _ext_mod("cli_remote")
+    # Windows --noconsole 单文件 exe 下 sys.stdout/stderr 可能为 None，防止模块内部 print 崩溃
+    class _NullOut:
+        def write(self, _s):
+            return len(_s or "")
+        def flush(self):
+            pass
+    if sys.stdout is None:
+        sys.stdout = _NullOut()
+    if sys.stderr is None:
+        sys.stderr = _NullOut()
+    rc = _cli.main(_cli_argv)
+    sys.exit(int(rc or 0))
 
 
 async def main():
@@ -5662,6 +7690,10 @@ async def main():
     app.router.add_get("/upload_status", upload_status)
     app.router.add_post("/upload_chunk", upload_chunk)
     app.router.add_get("/file_download", file_download)
+    app.router.add_post("/upload_cancel", upload_cancel)
+    app.router.add_get("/upload_cancel", upload_cancel)
+    app.router.add_get("/folder_download", folder_download)
+    app.router.add_get("/diag_report", diag_report)
     app.router.add_get("/version", update_info)
     app.router.add_post("/upload_update", upload_update)
     app.router.add_post("/apply_update", apply_update)
@@ -5709,9 +7741,28 @@ async def main():
     if _tunnel_client_url():
         tasks.append(asyncio.create_task(tunnel_client_loop(), name="tunnel-client"))
 
+    # 局域网自动发现应答器（UDP 45678）：仅回应持有正确 token HMAC 证明的探测，报文不含 token
+    discovery_responder = None
+    try:
+        discovery_responder = _ext_mod("lan_discovery").DiscoveryResponder(
+            token_getter=lambda: str(CFG.get("token") or ""),
+            port_getter=lambda: int(CFG.get("port") or 8000),
+            bind_port=45678, version=APP_VERSION,
+        )
+        await discovery_responder.start()
+        log.info("局域网发现应答已启动（UDP 45678）")
+    except Exception as e:
+        log.warning("局域网发现应答器未启动（不影响其他功能）: %s", e)
+        discovery_responder = None
+
     try:
         await asyncio.Event().wait()
     finally:
+        try:
+            if discovery_responder is not None:
+                await discovery_responder.stop()
+        except Exception:
+            pass
         try:
             if RECORDER.recording:
                 RECORDER.stop()
@@ -5732,6 +7783,8 @@ async def main():
 
 
 if __name__ == "__main__":
+    if _maybe_run_cli_early():
+        sys.exit(0)
     try:
         if ARGS.tunnel_server or ARGS.run or ARGS.probe or ARGS.no_guardian:
             if ARGS.probe:
