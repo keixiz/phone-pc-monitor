@@ -872,7 +872,8 @@
   var loggedOut = false;
   var connFails = 0;
   var connBackoff = 3000;
-  var blobUrl = null, selected = null, fpsWindow = [], toastTimer = null, lastHeader = null;
+  var blobUrl = null, pendingFrame = null, paintScheduled = false;
+  var selected = null, fpsWindow = [], toastTimer = null, lastHeader = null;
   var scW = 0, scH = 0, touchOn = false, lastScreenTap = 0;
   var selBg = '#ff3b30', selFg = '#ffffff';
   var lastFrameAt = 0, lastResyncAt = 0, pageOpenedAt = Date.now();
@@ -1012,15 +1013,42 @@
       }
       if (!lastHeader || lastHeader.agent !== selected) return;
       lastFrameAt = Date.now();
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
-      blobUrl = URL.createObjectURL(new Blob([ev.data], {type:'image/jpeg'}));
-      img.src = blobUrl; img.style.display = 'block'; ph.style.display = 'none';
-      fpsEl.classList.remove('hidden');
-      var now = Date.now(); fpsWindow.push(now);
-      while (fpsWindow.length && now - fpsWindow[0] > 2000) fpsWindow.shift();
-      fpsEl.lastChild.nodeValue = ' LIVE ' + (fpsWindow.length/2).toFixed(1) + ' fps · ' + lastHeader.source;
+      // 只留最新一帧，绘制合并到下一次 rAF：一帧还没画完又来新帧就覆盖，
+      // 手机弱网/后台时不会堆积一堆 Blob 和待解码的 JPEG。
+      pendingFrame = ev.data;
+      if (!paintScheduled) {
+        paintScheduled = true;
+        requestAnimationFrame(paintFrame);
+      }
     };
   }
+
+  function paintFrame() {
+    paintScheduled = false;
+    if (document.hidden) return;   // 后台保留最新一帧不解析，回到前台再画
+    var buf = pendingFrame;
+    pendingFrame = null;
+    if (!buf) return;
+    var old = blobUrl;
+    blobUrl = URL.createObjectURL(new Blob([buf], {type:'image/jpeg'}));
+    img.src = blobUrl; img.style.display = 'block'; ph.style.display = 'none';
+    // 先换上新画面再释放旧 URL：旧帧此时已经显示完，不会闪一下白屏
+    if (old) { try { URL.revokeObjectURL(old); } catch (e) {} }
+    fpsEl.classList.remove('hidden');
+    var now = Date.now(); fpsWindow.push(now);
+    while (fpsWindow.length && now - fpsWindow[0] > 2000) fpsWindow.shift();
+    if (fpsEl.lastChild && lastHeader) {
+      fpsEl.lastChild.nodeValue = ' LIVE ' + (fpsWindow.length/2).toFixed(1) + ' fps · ' + lastHeader.source;
+    }
+  }
+
+  // 从后台切回前台：立即补画最新一帧，不用等下一帧
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && pendingFrame && !paintScheduled) {
+      paintScheduled = true;
+      requestAnimationFrame(paintFrame);
+    }
+  });
 
   function logout() {
     loggedOut = true;

@@ -93,7 +93,7 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.11"
+APP_VERSION = "4.12"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -328,6 +328,30 @@ def load_config():
 CONFIG = load_config()
 CFG = CONFIG          # 本机采集部分沿用 agent 里的 CFG 命名
 
+# ---------- 推流运行参数（与 config.json 的基准值分开） ----------
+# 采集侧（截屏 / 摄像头 / demo）从这里读当前画质和最大边长。
+# 自适应降级只改 STREAM，不回写 CFG —— 否则一次网络抖动就把降级后的画质
+# 变成新基准，用户再切一次“均衡”档会发现比原来更糊（越切越糊）。
+STREAM = {
+    "quality": int(CFG.get("jpeg_quality", 70) or 70),
+    "max_dim": int(CFG.get("stream_max_dim", 0) or 0),
+}
+# config.json 里的基准值：切档位时从这里复位，永远不受自适应影响。
+STREAM_BASE = {
+    "fps": max(1, int(CFG.get("fps", 3) or 3)),
+    "quality": int(CFG.get("jpeg_quality", 70) or 70),
+}
+
+
+def stream_quality(default=70):
+    """采集侧读当前 JPEG 画质（自适应后的运行值，不是配置值）"""
+    return int(STREAM.get("quality") or default)
+
+
+def stream_max_dim():
+    """采集侧读当前最大边长（0 表示不缩放）"""
+    return int(STREAM.get("max_dim") or 0)
+
 
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description="手机监控电脑 · 局域网一体版")
@@ -414,25 +438,32 @@ _ADAPT_DOWN_QUALITY = (0, 15, 30)
 
 
 def _apply_adaptive_level(state):
-    """按当前自适应级别，把 fps/画质写到运行态（只改内存，不写 config.json）。"""
+    """按当前自适应级别，把 fps/画质写到运行态（只改内存，不写 config.json）。
+
+    写的是 STREAM（采集侧读它）和 state（推流循环读它），不碰 CFG：
+    CFG 是 config.json 的基准值，一旦被降级值覆盖，切档位时就找不回原画质了。
+    """
     level = state.get("adaptive_level", 0)
-    fps = max(1, int(state.get("base_fps", CFG.get("fps", 3))) - _ADAPT_DOWN_FPS[level])
-    quality = max(30, int(state.get("base_quality", CFG.get("jpeg_quality", 70))) - _ADAPT_DOWN_QUALITY[level])
+    fps = max(1, int(state.get("base_fps", STREAM_BASE["fps"])) - _ADAPT_DOWN_FPS[level])
+    quality = max(30, int(state.get("base_quality", STREAM_BASE["quality"])) - _ADAPT_DOWN_QUALITY[level])
     state["stream_fps"] = fps
-    CFG["jpeg_quality"] = quality
-    CFG["stream_max_dim"] = int(state.get("max_dim", STREAM_MODES["balanced"]["max_dim"]))
+    state["stream_quality"] = quality
+    state["stream_max_dim"] = int(state.get("max_dim", STREAM_MODES["balanced"]["max_dim"]))
+    STREAM["quality"] = quality
+    STREAM["max_dim"] = state["stream_max_dim"]
     return fps, quality
 
 
 def apply_stream_mode(state, mode):
     """手机端切画质档位：重置自适应级别，立刻按新档位跑。
-    balanced 档用 config.json 里的 fps/画质（默认 3 / 70）。"""
+    balanced 档用 config.json 里的 fps/画质（默认 3 / 70），基准值取 STREAM_BASE，
+    不能用被自适应改过的运行值。"""
     if mode not in STREAM_MODES:
         return False
     state["stream_mode"] = mode
     if mode == "balanced":
-        state["base_fps"] = int(CFG.get("fps", 3))
-        state["base_quality"] = int(CFG.get("jpeg_quality", 70))
+        state["base_fps"] = STREAM_BASE["fps"]
+        state["base_quality"] = STREAM_BASE["quality"]
     else:
         state["base_fps"] = STREAM_MODES[mode]["fps"]
         state["base_quality"] = STREAM_MODES[mode]["quality"]
@@ -477,15 +508,17 @@ def apply_stream_feedback(state, rtt_ms):
 
 def new_stream_state():
     """推流运行态：档位/自适应级别只在内存里，不写 config.json。
-    balanced 档的基准就是 config.json 的 fps/画质（默认 3 / 70）。"""
+    balanced 档的基准就是 config.json 的 fps/画质（默认 3 / 70），存在 STREAM_BASE。"""
     return {
         "stream_mode": "balanced",
-        "base_fps": int(CFG.get("fps", 3)),
-        "base_quality": int(CFG.get("jpeg_quality", 70)),
+        "base_fps": STREAM_BASE["fps"],
+        "base_quality": STREAM_BASE["quality"],
         "adaptive_level": 0,
         "adaptive_bad": 0,
         "adaptive_good": 0,
-        "stream_fps": int(CFG.get("fps", 3)),
+        "stream_fps": STREAM_BASE["fps"],
+        "stream_quality": STREAM_BASE["quality"],
+        "stream_max_dim": STREAM_MODES["balanced"]["max_dim"],
         "max_dim": STREAM_MODES["balanced"]["max_dim"],
     }
 
@@ -1232,7 +1265,7 @@ def make_screen_grabber():
             shot = sct.grab(mons[idx])
             from PIL import Image
             img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
-            limit = int(CFG.get("stream_max_dim", 0) or 0)
+            limit = stream_max_dim()
             if limit and max(img.size) > limit:
                 ratio = limit / float(max(img.size))
                 resample = getattr(Image, "Resampling", Image).BILINEAR
@@ -1265,7 +1298,7 @@ def make_screen_grabber():
                 except Exception:
                     pass
             buf = io.BytesIO()
-            img.save(buf, "JPEG", quality=CFG["jpeg_quality"])
+            img.save(buf, "JPEG", quality=stream_quality())
             return buf.getvalue()
         except Exception as e:
             log.error("截屏失败: %s", e)
@@ -1440,7 +1473,7 @@ class Camera:
                 self.last_small = small.flatten().tolist()
             except Exception:
                 self.last_small = None
-            ok, buf = self.cv2.imencode(".jpg", frame, [self.cv2.IMWRITE_JPEG_QUALITY, CFG["jpeg_quality"]])
+            ok, buf = self.cv2.imencode(".jpg", frame, [self.cv2.IMWRITE_JPEG_QUALITY, stream_quality()])
             return buf.tobytes() if ok else None
         except Exception as e:
             log.error("摄像头采集失败: %s", e)
@@ -1837,11 +1870,43 @@ def start_presence_listener():
         log.warning("在岗检测未启动: %s", e)
 
 
+_kbd = None
+_kbd_err = None
+_kbd_lock = threading.Lock()
+
+
+def get_keyboard():
+    """复用一个 pynput 键盘控制器：每敲一个键都新建 Controller 会有明显延迟。"""
+    global _kbd, _kbd_err
+    if _kbd is None and _kbd_err is None:
+        try:
+            from pynput.keyboard import Controller
+            _kbd = Controller()
+            log.info("pynput 键盘初始化成功")
+        except Exception as e:
+            _kbd_err = str(e)
+            log.error("pynput 键盘初始化失败: %s（请 pip install pynput）", e)
+    return _kbd
+
+
 def do_key(data):
-    """支持: key=特殊键名, modifiers=[ctrl/alt/shift/win], char=普通字符"""
+    """支持: key=特殊键名, modifiers=[ctrl/alt/shift/win], char=普通字符
+
+    注意：整段文字用 kb.type() 输入是逐字符模拟，几百字会耗时数秒。
+    这个函数必须丢到线程池里跑（dispatch 里已经改成 run_blocking），
+    否则会卡住推流和控制回执。
+    """
+    with _kbd_lock:
+        _do_key_inner(data)
+
+
+def _do_key_inner(data):
     try:
-        from pynput.keyboard import Controller, Key
-        kb = Controller()
+        from pynput.keyboard import Key
+        kb = get_keyboard()
+        if kb is None:
+            log.warning("键盘未就绪: %s", _kbd_err)
+            return
         # 普通字符输入
         if "char" in data:
             kb.type(data["char"])
@@ -2710,7 +2775,7 @@ def make_demo_grabber():
             d.text((70, 130), time.strftime("%Y-%m-%d %H:%M:%S"), fill=(230, 236, 245))
             d.text((70, 170), "frame #%d" % state["n"], fill=(140, 160, 190))
             buf = io.BytesIO()
-            img.save(buf, "JPEG", quality=int(CFG.get("jpeg_quality", 70)))
+            img.save(buf, "JPEG", quality=stream_quality())
             return buf.getvalue()
         except Exception as e:
             log.error("合成画面失败: %s", e)
@@ -2880,7 +2945,8 @@ async def dispatch(link, state, screen_grab, cam, data):
     elif t == "snapshot":
         await take_snapshot(link, screen_grab, cam, state["source"])
     elif t == "key":
-        do_key(data)
+        # 键盘注入可能很慢（整段文字逐字符模拟），放到线程池，别卡住推流
+        await run_blocking(do_key, data)
     elif t == "brightness":
         await run_blocking(do_brightness, data.get("level", 50))
     elif t == "process_list":
@@ -3180,10 +3246,22 @@ def _file_sha256(path):
         return ""
 
 
+# 同步清单的 sha256 缓存：path -> (size, mtime_ns, digest)
+_SYNC_HASH_CACHE = {}
+
+
 def _sync_list_files():
-    """电脑端同步目录的文件清单：相对路径、大小、修改时间、sha256。"""
+    """电脑端同步目录的文件清单：相对路径、大小、修改时间、sha256。
+
+    sha256 走缓存（size+mtime 没变就直接用上次的结果），只有新增/改动过的文件才重算；
+    清单扫完把缓存整体换成本次目录里真实存在的文件，已删除的文件自然淘汰。
+    手机每次刷新清单都会调这里，几 GB 的目录全量重算会让手机干等好几秒。
+    """
+    global _SYNC_HASH_CACHE
     root = _sync_dir()
     items = []
+    cache = {}
+    prev = _SYNC_HASH_CACHE
     for dirpath, _dirnames, filenames in os.walk(root):
         for fn in filenames:
             path = os.path.join(dirpath, fn)
@@ -3192,16 +3270,49 @@ def _sync_list_files():
                 st = os.stat(path)
             except Exception:
                 continue
+            key = (st.st_size, getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9)))
+            hit = prev.get(path)
+            if hit and hit[0] == key:
+                digest = hit[1]
+            else:
+                digest = _file_sha256(path)
+            if digest:
+                cache[path] = (key, digest)
             items.append({"rel": rel, "size": st.st_size,
-                          "mtime": st.st_mtime, "sha256": _file_sha256(path)})
+                          "mtime": st.st_mtime, "sha256": digest})
+    _SYNC_HASH_CACHE = cache
     items.sort(key=lambda x: x["rel"])
     return items
 
 
 # ---------- 屏幕录制 ----------
 # 复用已有 mss 截屏管线：推流循环每帧把 JPEG 交给录制器，录制器在自己
-# 的线程里解码、写入 mp4（cv2.VideoWriter，mp4v 编码），不阻塞推流；
-# 队列满了就丢最旧的帧，保证画面不卡。只录屏幕源，不录摄像头。
+# 的线程里解码、写入 mp4（cv2.VideoWriter，优先 H.264，拿不到再回退 mp4v），
+# 不阻塞推流；队列满了就丢最旧的帧，保证画面不卡。只录屏幕源，不录摄像头。
+
+def _open_mp4_writer(cv2, path, fps, size):
+    """按顺序尝试 mp4 编码器，返回 (writer, codec)。
+
+    优先 H.264（avc1 / H264）：iOS Safari 和绝大多数手机浏览器都能直接播放；
+    mp4v（MPEG-4 Part 2）在 Windows 上几乎总能打开，但 iOS Safari 播不了，
+    所以只当兜底。实际用的是哪个写日志，出问题好排查。
+    """
+    for code in ("avc1", "H264", "mp4v"):
+        try:
+            writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*code), float(fps), size)
+        except Exception as e:
+            log.warning("录制编码器 %s 初始化失败: %s", code, e)
+            continue
+        if writer is not None and writer.isOpened():
+            return writer, code
+        try:
+            if writer is not None:
+                writer.release()
+        except Exception:
+            pass
+        log.info("录制编码器 %s 不可用，尝试下一个", code)
+    return None, ""
+
 
 class ScreenRecorder:
     def __init__(self):
@@ -3286,13 +3397,13 @@ class ScreenRecorder:
                     h, w = frame.shape[:2]
                     if size is None:
                         size = (w, h)
-                        fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-                        writer = cv2.VideoWriter(path, fourcc, float(fps), size)
-                        if not writer.isOpened():
-                            self.error = "打不开 mp4 编码器（mp4v），录制失败"
+                        writer, codec = _open_mp4_writer(cv2, path, fps, size)
+                        if writer is None:
+                            self.error = "打不开 mp4 编码器（H.264 / mp4v 都不可用），录制失败"
                             self.recording = False
                             log.error(self.error)
                             break
+                        log.info("录制编码器: %s", codec)
                     if (w, h) != size:
                         frame = cv2.resize(frame, size)
                     writer.write(frame)
