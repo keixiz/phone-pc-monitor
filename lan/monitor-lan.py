@@ -107,7 +107,7 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.15"
+APP_VERSION = "4.16"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -848,6 +848,7 @@ def parse_args(argv=None):
     ap.add_argument("--out", default="", help="CLI 输出保存路径（--shot/--download/--doctor）")
     ap.add_argument("--json", dest="cli_json", action="store_true", help="CLI 以 JSON 格式输出")
     ap.add_argument("--self-test-codec", nargs="?", const="codec_selftest.json", default=None, metavar="JSON_PATH", help=argparse.SUPPRESS)
+    ap.add_argument("--vdisplay-install-worker", dest="vd_install_worker", default=None, metavar="JOB_JSON", help=argparse.SUPPRESS)
     ap.add_argument("--url", default="", help="远程服务地址，如 http://192.168.1.10:8000（默认本机 config 端口）")
     ap.add_argument("--token", dest="cli_token", default="", help="连接远端服务用的访问令牌（默认取本机 config.json 的 token）")
     ap.add_argument("--timeout", dest="cli_timeout", type=float, default=0.0, help="CLI 等待回包超时秒数（配合 --exec/--shot/--devices 等）")
@@ -8784,7 +8785,20 @@ def _run_codec_selftest(out_path):
                 "avg_encode_ms": round(dt_ms / max(1, len(segs)), 2),
                 "total_encoded_bytes": sum(len(s) for s, _ in segs),
             })
-            res["ok"] = bool(len(segs) >= 25 and decoded >= 25 and segs[0][1] and init_bytes)
+            # 顺带验证官方虚拟屏离线驱动包已随 exe 内嵌打包（避免漏打 drivers_vdd）
+            bundled_ok = False
+            try:
+                bz = _vds.default_bundled_driver_zip() if _vds is not None else None
+                if bz:
+                    import zipfile as _zf
+                    with _zf.ZipFile(bz) as _z:
+                        bundled_ok = "MttVDD.inf" in _z.namelist() and "MttVDD.cat" in _z.namelist()
+            except Exception:
+                bundled_ok = False
+            res["vdd_bundled_ok"] = bool(bundled_ok)
+            res["ok"] = bool(len(segs) >= 25 and decoded >= 25 and segs[0][1] and init_bytes and bundled_ok)
+            if not bundled_ok:
+                res["error"] = (res["error"] + ";" if res["error"] else "") + "内置虚拟屏驱动包缺失或不完整"
             if not res["ok"]:
                 res["error"] = "编码或解码回读帧数异常: %s" % res
     except Exception:
@@ -8804,6 +8818,16 @@ def _run_codec_selftest(out_path):
 
 
 if __name__ == "__main__":
+    if getattr(ARGS, "vd_install_worker", None):
+        # UAC 提权安装子进程入口：必须在 CLI、守护进程、单实例锁与网络服务启动之前执行并退出
+        _code = 3
+        if _vds is not None:
+            try:
+                _code = _vds.run_worker_job(ARGS.vd_install_worker, list_monitors_fn=list_monitors)
+            except Exception:
+                log.exception("虚拟屏提权安装 worker 异常")
+                _code = 3
+        sys.exit(_code)
     if getattr(ARGS, "self_test_codec", None) is not None:
         sys.exit(_run_codec_selftest(ARGS.self_test_codec))
     if _maybe_run_cli_early():

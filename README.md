@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.15">
+<a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.16">
   <img src="docs/readme/banner.png" alt="Phone PC Monitor - 手机浏览器就是你的随身电脑控制台" width="100%" />
 </a>
 
@@ -12,17 +12,17 @@
 </p>
 
 <p>
-  <a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.15"><img src="https://img.shields.io/github/v/release/keixiz/phone-pc-monitor?style=flat-square&color=d8b878&label=Release" alt="Release"></a>
+  <a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.16"><img src="https://img.shields.io/github/v/release/keixiz/phone-pc-monitor?style=flat-square&color=d8b878&label=Release" alt="Release"></a>
   <a href="https://github.com/keixiz/phone-pc-monitor/releases"><img src="https://img.shields.io/github/downloads/keixiz/phone-pc-monitor/total?style=flat-square&color=6ec3ff&label=Downloads" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-6ec3ff?style=flat-square&logo=windows&logoColor=white" alt="Platform">
   <img src="https://img.shields.io/badge/Python-3.8%2B%20(CI%203.12)-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
-  <a href="#tests"><img src="https://img.shields.io/badge/pytest-283%20passed-52d273?style=flat-square" alt="Tests"></a>
+  <a href="#tests"><img src="https://img.shields.io/badge/pytest-302%20passed-52d273?style=flat-square" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-d8b878?style=flat-square" alt="License"></a>
   <a href="https://github.com/keixiz/phone-pc-monitor/stargazers"><img src="https://img.shields.io/github/stars/keixiz/phone-pc-monitor?style=flat-square&color=f1d59b&label=Stars" alt="Stars"></a>
 </p>
 
 <p>
-  <a href="https://github.com/keixiz/phone-pc-monitor/releases/download/v4.15/phone-pc-monitor-win.zip"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20%E7%AB%8B%E5%8D%B3%E4%B8%8B%E8%BD%BD-Windows%20v4.15%20%E6%AD%A3%E5%BC%8F%E7%89%88%20(zip)-d8b878?style=for-the-badge&labelColor=1a1b20" alt="立即下载 Windows v4.15" height="38"></a>
+  <a href="https://github.com/keixiz/phone-pc-monitor/releases/download/v4.16/phone-pc-monitor-win.zip"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20%E7%AB%8B%E5%8D%B3%E4%B8%8B%E8%BD%BD-Windows%20v4.16%20%E6%AD%A3%E5%BC%8F%E7%89%88%20(zip)-d8b878?style=for-the-badge&labelColor=1a1b20" alt="立即下载 Windows v4.16" height="38"></a>
   &nbsp;
   <a href="#quickstart"><img src="https://img.shields.io/badge/%F0%9F%9A%80%20%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B-%E4%BD%BF%E7%94%A8%E6%95%99%E7%A8%8B-f5f2ea?style=for-the-badge&labelColor=1a1b20" alt="快速开始" height="38"></a>
 </p>
@@ -56,7 +56,7 @@
 | ⌨️ **专业级远控输入体验** | 输入协议 v2 按下/抬起分离、**粘滞修饰键**（点一下金亮按住、再点松开）、中文 Unicode 整段直输；**键盘三模式**（草稿 / 直输 / 全键盘）、全屏悬浮键盘、镂空滚轮、**自定义快捷键**增删排序、**Pointer Lock 相对鼠标**（游戏转视角）、**IME 输入框焦点探测**。 |
 | 🌐 **一套程序打通内网与公网** | 同一 Wi-Fi / 手机热点 / 电脑热点直连零外网依赖；**UDP 45678 + HMAC-SHA256** 局域网安全搜电脑（广播不含 token 明文）；无公网 IP 时内置 `--tunnel-server` / `--tunnel-client` 纯 TCP 中转，也兼容 frp、Cloudflare Tunnel、Tailscale。 |
 | 🗂️ **文件、剪贴板与窗口运维** | **2MB 分块断点续传**（单文件最大 2GB）、上传整个文件夹保留目录、拖拽/粘贴上传、任务队列重试、zip 打包下载、HTTP Range 断点续传；剪贴板双向自动同步带防回环；远端窗口一键**切换置前**。 |
-| 🪟 **虚拟屏与隐私守护** | 虚拟显示器多插槽独立串流（不占物理显示器），断线宽限自动回收、物理屏真黑；一键隐私黑屏 + 本机输入锁（手机仍可控，定时自动解除防锁死）。 |
+| 🪟 **虚拟屏与隐私守护** | 虚拟显示器多插槽独立串流（不占物理显示器），断线宽限自动回收、物理屏真黑；一键隐私黑屏 + 本机输入锁（手机仍可控，定时自动解除防锁死）。**v4.16 驱动安装大修**：内嵌官方签名驱动包离线兜底、独立 UAC worker 子进程直装、非 API 网页资产解析防 403 限流。 |
 | 🛡️ **工程级稳定与省心升级** | **守护进程看门狗**（卡死 180 秒自动拉起、连续崩溃回退旧版）+ 单实例防冲突；**热更新**直接上传 Release zip，sha256 校验 + 替换 + 30 秒未起监听**自动回滚**；无人观看时零截屏节能；一键诊断报告**不显示 token 明文**。 |
 
 ---
@@ -72,6 +72,19 @@
   <tr>
     <td align="center" width="50%"><img src="docs/ui-shots/h264-v415-mobile.png" alt="H.264 视频流生效面板" height="520" /><br><sub><b>H.264 视频流模式</b> · 绿色「H.264 生效中」徽标 · 显示实时分辨率与编码帧率</sub></td>
     <td align="center" width="50%"><img src="docs/ui-shots/h264-v415-jpeg-mode.png" alt="JPEG 兼容模式面板" height="520" /><br><sub><b>JPEG 兼容模式</b> · 「兼容模式」徽标 · 一键切回逐帧独立编码</sub></td>
+  </tr>
+</table>
+
+### 🪟 虚拟屏驱动一键安装 · 提权修复与清晰指引（v4.16 实拍）
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/ui-shots/vd-v416-not-installed.png" alt="虚拟屏驱动初始安装面板" /><br><sub><b>双通道安装入口</b> · 一键安装（winget 优先）或跳过 winget 直接用内置官方驱动包直装</sub></td>
+    <td align="center" width="50%"><img src="docs/ui-shots/vd-v416-uac-wait.png" alt="UAC 提权等待与进度提示" /><br><sub><b>UAC 等待与实时进度</b> · 明确指引到电脑蓝框点「是」 · 展示详细日志文件路径</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="docs/ui-shots/vd-v416-uac-cancelled.png" alt="UAC 取消原因说明与重试" /><br><sub><b>拒绝再猜「为什么失败」</b> · 明确区分用户取消（1223）与安装错误，附驱动包直装备选</sub></td>
+    <td align="center" width="50%"><img src="docs/ui-shots/vd-v416-failed.png" alt="失败原因解释与一键复制错误详情" /><br><sub><b>问题码翻译与一键反馈</b> · 把 PnP 错误码翻成中文原因，一键复制错误详情与日志路径</sub></td>
   </tr>
 </table>
 
@@ -141,7 +154,7 @@
 
 ### 方式一：下载编译好的 exe（推荐，被控电脑不用装 Python）
 
-1. **下载**：点上方 [立即下载 v4.15 正式版 zip](https://github.com/keixiz/phone-pc-monitor/releases/download/v4.15/phone-pc-monitor-win.zip)，解压到一个**可写的文件夹**（如桌面或 `D:\phone-pc-monitor`，避免直接放 `C:\Program Files` 导致热更新无写权限）。
+1. **下载**：点上方 [立即下载 v4.16 正式版 zip](https://github.com/keixiz/phone-pc-monitor/releases/download/v4.16/phone-pc-monitor-win.zip)，解压到一个**可写的文件夹**（如桌面或 `D:\phone-pc-monitor`，避免直接放 `C:\Program Files` 导致热更新无写权限）。
    - 包内包含 `phone-pc-monitor.exe`（单文件自带 Python 运行时，**无黑窗口静默运行**）、`static/index.html`、`update-manifest.json`、`开放防火墙.bat`、`预设配置.bat`、`开机自启.bat`、`后台启动.vbs`、热点与摄像头检测脚本等。
 2. **放行防火墙（仅首次）**：右键 **`开放防火墙.bat`** → **以管理员身份运行**（放行默认 TCP `8000` 端口）。
 3. **启动程序**：双击 **`phone-pc-monitor.exe`**（或先双击 `预设配置.bat` 生成带强随机 token 的 `config.json`）。首次运行会在 exe 旁自动生成：
@@ -305,7 +318,7 @@ Windows 下也可以直接双击 `lan/启动.bat`（自动检查并安装依赖�
 ### 🪟 窗口、虚拟屏、电源与隐私
 
 - **窗口切换与置前**：列出远端当前可见窗口及进程名，一键「置前」切到前台。
-- **虚拟显示器（虚拟屏）**：开启独立虚拟屏幕插槽（如 `vd1 · 1920×1080 @ 60Hz`）单独推流到手机，**不占物理显示器**；支持断线宽限时间（0/15/30/60/120 秒）与**断线自动回收**；「物理屏真黑」让物理显示器断开拓扑、鼠标移过也不点亮（回收虚拟屏后恢复）。需先安装虚拟屏驱动，页面提供引导（详见 [docs/虚拟屏.md](docs/虚拟屏.md)）。
+- **虚拟显示器（虚拟屏）**：开启独立虚拟屏幕插槽（如 `vd1 · 1920×1080 @ 60Hz`）单独推流到手机，**不占物理显示器**；支持断线宽限时间（0/15/30/60/120 秒）与**断线自动回收**；「物理屏真黑」让物理显示器断开拓扑、鼠标移过也不点亮（回收虚拟屏后恢复）。需先安装虚拟屏驱动，页面支持**一键自动安装**：内置官方原版 SignPath 签名驱动包（仅约 0.18MB）离线兜底，独立 UAC 提权子进程运行、实时回传进度与日志路径，无需开启 Windows 测试模式（详见 [docs/虚拟屏.md](docs/虚拟屏.md) 及下文 v4.16 更新说明）。
 - **电源与隐私**：锁屏、关机、重启、取消关机、**黑屏**（电脑按 Esc 或超时自动解除）；**隐私黑屏联动**（黑屏 + 屏蔽本机物理鼠标键盘，手机远控不受影响，输入锁 10 分钟 / 隐私模式 30 分钟自动解除防锁死）。
 - **系统运维工具**：进程列表查看与结束、打开网址或本地路径、自定义常用软件快捷打开、**更换壁纸**（自动转 JPG，首次换前记录原图，可一键恢复原壁纸）、**命令执行**（实验功能，`config.json` 设 `"allow_commands": true` 才开启，默认关闭）。
 - **设备台账与局域网发现**：自动记录连过的电脑（在线/离线状态点、系统、最近连接时间、自定义备注，备注同步显示到顶部设备列表）；「搜索局域网电脑」1.5 秒内发现同网段同 token 的本程序实例，多网卡自动去重优先内网 IP。
@@ -404,7 +417,7 @@ python lan/monitor-lan.py --doctor                                              
 - **GitHub Actions 云端打包（本地零 Python 环境）**：
   - 工作流：[`.github/workflows/build-windows-exe.yml`](.github/workflows/build-windows-exe.yml)（`windows-latest` + Python `3.12` + PyInstaller）。
   - 推 `main` 分支或在 Actions 页手动 **Run workflow**：构建完成后在该次运行页面底部下载 `phone-pc-monitor-windows` Artifact。
-  - 推 **`v*` 标签**（如 `v4.15`）或发布 Release：自动执行 `tools/check_version.py` **校验 tag 与代码 `APP_VERSION` 一致**，再打包并**真实运行 `phone-pc-monitor.exe --self-test-codec` 验证 PyAV/libx264 已正确内嵌可编码**，最后用 `tools/make_dist_zip.py` 生成包含 `phone-pc-monitor.exe`、`static/index.html`、`update-manifest.json` 等完整文件的 `phone-pc-monitor-win.zip` 并发布到 **GitHub Releases**（免登录直接下载）。
+  - 推 **`v*` 标签**（如 `v4.16`）或发布 Release：自动执行 `tools/check_version.py` **校验 tag 与代码 `APP_VERSION` 一致**，再打包并**真实运行 `phone-pc-monitor.exe --self-test-codec` 验证 PyAV/libx264 已正确内嵌可编码，且内置虚拟屏离线签名驱动包完整可用**，最后用 `tools/make_dist_zip.py` 生成包含 `phone-pc-monitor.exe`、`static/index.html`、`update-manifest.json` 等完整文件的 `phone-pc-monitor-win.zip` 并发布到 **GitHub Releases**（免登录直接下载）。
   - 打包依赖 `lan/requirements.txt` 已锁定 `av==19.1.0`，PyInstaller 通过 `lan/pyinst_hooks/hook-av.py` + `--collect-all av` 连同 FFmpeg DLL（`av.libs`）一起内嵌进单文件 exe，**被控电脑无需另行安装 FFmpeg**。因内置视频编码库，安装包体积会比纯 JPEG 旧版有所增大（属正常现象）。
 - 保姆级图文教程（Fork、手动触发、下载、首次运行）：[docs/build-windows-exe.md](docs/build-windows-exe.md)。
 
@@ -413,7 +426,7 @@ python lan/monitor-lan.py --doctor                                              
 <a id="tests"></a>
 ## ✅ 测试与真实性能数据
 
-仓库重视「真跑验证」而不是只写界面。当前全量测试 **`python3 -m pytest -q` → `283 passed`**（同时验证屏蔽 `cv2`/`numpy`/`av` 的纯标准库 CI 环境：**`282 passed, 1 skipped`**），覆盖画质引擎、音频编解码、输入协议、局域网发现、虚拟屏、服务化、IME 探测、接线回归与 demo 冒烟：
+仓库重视「真跑验证」而不是只写界面。当前全量测试 **`python3 -m pytest -q` → `302 passed`**（同时验证屏蔽 `cv2`/`numpy`/`av` 的纯标准库 CI 环境：**`301 passed, 1 skipped`**），覆盖画质引擎、音频编解码、输入协议、局域网发现、虚拟屏、服务化、IME 探测、接线回归与 demo 冒烟：
 
 | 测试文件 | 覆盖范围 |
 |---|---|
@@ -421,7 +434,7 @@ python lan/monitor-lan.py --doctor                                              
 | `test_audio_codec.py` | IMA ADPCM Python 编解码、静音门控重同步、与参考实现逐字节一致性 |
 | `test_input.py` | 输入协议 v2 按下/抬起分离、修饰键粘滞、整段中文 Unicode 注入 |
 | `test_lan_discovery.py` / `test_ime_probe.py` | UDP HMAC 发现（错误 token 拒绝）、多网卡去重、输入框焦点探测节流与降级 |
-| `test_vdisplay.py` / `test_vdisplay_setup.py` | 虚拟屏插槽状态机、宽限回收、驱动安装流程 |
+| `test_vdisplay.py` / `test_vdisplay_setup.py` | 虚拟屏插槽状态机、宽限回收、驱动安装流程、UTF-16 INF 编码解析、非 API 资产发现、内置离线包兜底、UAC worker 子进程状态回传与真实 CLI 子进程冒烟 |
 | `test_service_install.py` / `test_ext_modules.py` | 服务自启安装/状态/卸载参数生成、外部扩展模块行为 |
 | `test_core.py` / `test_wiring_ext.py` / `test_smoke_demo.py` | 版本比较、路径防穿越、sha256 缓存、P0/P1 接线、`--demo` 真进程冒烟与画面收帧 |
 | `test_h264_stream.py` / `test_touch_modes.py` | H.264 Annex-B/AVCC 解析、fMP4 init/moof/mdat 盒封装与解码回读、码率原地调节、WebSocket 路由双引擎切换、`ViewerOut` 保序队列丢帧等 IDR、版本一致性；触控三档前后端防误触 |
@@ -519,7 +532,19 @@ phone-pc-monitor/
 
 ## 📝 更新记录
 
-### v4.15（2026-12-28 · 当前正式版）
+### v4.16（2026-12-28 · 当前正式版）
+
+**虚拟屏驱动安装链路彻底重构：修掉「UAC 点了「是」也装不上」的四大根因，新增 0.18MB 官方签名驱动离线兜底**：
+
+- **根因 1 修复：exe 下 UAC 提权误用 `sys.executable` 跑 `.py` 脚本必挂**：旧版提权子进程写 `_elevated_runner.py` 后令 `sys.executable` 去执行它——打包后 `sys.executable` 是 `phone-pc-monitor.exe`（不是 Python 解释器），收到 `.py` 位置参数直接被 `argparse` 以退出码 2 拒绝，而且发布 zip 根本没有那两个源文件，导致 `install_status.json` 永远不生成，最后误报「可能在电脑屏幕上取消了 UAC 弹窗」。v4.16 改为让 `phone-pc-monitor.exe` 携带 **`--vdisplay-install-worker <job.json>`** 参数作为 UAC 子进程运行，在 `__main__` 最开头（单实例锁、守护进程与端口绑定之前）拦截执行，子进程通过独立任务文件与**原子写入**的状态 JSON 汇报进度与最终结果，提权方式升级为 `ShellExecuteExW`（可精准区分「用户点了否/关闭（错误码 1223）」并立即给出可操作提示）。
+- **根因 2 修复：官方 INF 为 UTF-16LE BOM 却被按 UTF-8 读取**：实测官方 `26.12.3` 包的 `MttVDD.inf` 前 4 字节为 `FF FE 3B 00`（UTF-16LE），按 UTF-8 读会出现 ` ` 分隔符导致正则 `Root\` 永远匹配不到，报「未能从 INF 文件解析出 Root\ 硬件 ID」。新增多编码自适应 `read_inf_text`（支持 UTF-8 BOM、UTF-16LE/BE 带 BOM 与无 BOM NUL 比例识别、GBK 中文系统编码兜底），`parse_inf_hardware_id` 同时过滤残留 NUL 并支持 `Root\MttVDD` 等写法。
+- **根因 3 修复：匿名 `api.github.com` 易遭 403 限流 & 资产挑选误中 audio/x86**：官方资产查询改为**优先走 `github.com/releases/latest` 重定向获取 tag + `releases/expanded_assets/<tag>` 网页解析资产链接**（不经 API 配额限制），网页通道不可用时才回退 `fetch_json` API；下载阶段支持 `ghfast.top` / `gh-proxy.com` 加速镜像依次兜底（仅网络异常时切换，已下载成功不重复下载）。`choose_driver_asset` 严格排除 `arm64`、`x86`、`audio`、控制面板 exe 与 GUI 包，按 release 顺序自动跳过没有合格 x64 驱动包的版本（如只发 ARM64/x86/声卡的 `25.7.23`）。
+- **内置官方原版签名驱动包离线兜底（仅 0.18MB）**：将上游 `VirtualDrivers/Virtual-Display-Driver` 发布的官方原版 `VirtualDisplayDriver-x64.Driver.Only.zip`（189,381 字节，含 `MttVDD.cat` SignPath 签名文件、`MttVDD.dll`、`MttVDD.inf` 与 `vdd_settings.xml`，未改一字节）连同上游 MIT LICENSE 一起内嵌进 exe（PyInstaller `--add-data "drivers_vdd;drivers_vdd"`，Workflow 与本地 `打包exe.bat` 同步配置）。在线下载或 winget 全部失败时自动回退到该内置包离线解压安装；即使断外网也能直接选择「驱动包直装」。`--self-test-codec` 同步新增 `vdd_bundled_ok` 检查，CI 打包后会实测验证内置包内含 `.inf` 与 `.cat`。
+- **安装顺序与验收逻辑符合 Windows PnP 规范，不再误报失败**：改为先 `pnputil /add-driver <inf>`（仅入库、带 `/install` 交给后步）→ 用 `SetupAPI` 检查是否已存在同硬件 ID 的 Root 枚举设备（**存在则复用，不重复 `CreateRootDeviceNode` 造幽灵节点**）→ 不存在才创建设备节点 → `SetupDiCallClassInstaller` / `newdev.dll` 绑定驱动 + `pnputil /scan-devices` 触发 PnP 重枚举 → 轮询 `has_virtual_output()` 或 PnP 设备状态健康（`problem == 0`）持续稳定后判定成功；对「驱动健康但屏幕未激活」情况自动尝试把虚拟屏 attach 到桌面右侧。**不再把「未激活屏幕」误判为安装失败**；失败时读取设备管理器问题码（如 `28` 驱动未安装、`52` 签名验证未通过、`10/31` 设备启动失败）翻译成具体中文解决方案，并在界面提供日志路径展示与「**复制错误详情与日志路径**」按钮。
+- **前端交互与视觉升级**：初始态新增「跳过 winget · 用官方驱动包直装（更快）」按钮；提权态区分普通「弹窗提权安装」与「弹窗提权 · 驱动包直装（跳过 winget）」；`uac_cancelled` 场景给出明确的场景化说明与琥珀色原因提示；安装进度区显示详细日志文件路径；次级按钮统一为黑金描边胶囊风格，移动端 390px 窄屏实测无横向溢出。命令行另支持手动诊断用法（若自动安装仍异常，可管理员终端运行 `pnputil /add-driver <解压目录>\MttVDD.inf /install`）。
+- **质量验证**：新增 19 个虚拟屏安装专项测试（含 **5 种编码 INF 读取**、真实内置签名包解压解析 `Root\MttVDD`、PyInstaller `_MEIPASS` 内嵌路径查找、排除 audio/x86 资产跨版本挑选、非 API 网页解析不触 API 与回退逻辑、下载全挂回退内置包离线安装、已有节点不重复创建、PnP 错误码 52 提示、frozen/source 提权命令行构造、UAC 1223 取消与原子状态文件消费，以及**真子进程执行 `monitor-lan.py --vdisplay-install-worker` 验证参数被接受且状态/日志文件真实生成**）。全量测试提升至 **302 passed**（模拟 CI 最小依赖环境 **301 passed, 1 skipped**），并通过 Chromium 真机渲染截图验收全部安装状态。
+
+### v4.15（2026-12-28）
 
 **视频编码引擎升级：H.264 视频流（PyAV `libx264` → fMP4 → WebSocket → 浏览器 MSE）+ JPEG 兼容双引擎**：针对「视频又卡又糊」专项重构：
 
@@ -660,6 +685,7 @@ v4.12 是一次大规模体验与架构升级，包含画质四维重做、音�
 | **后台运行出问题去哪看日志** | 无窗口静默模式下所有运行日志写在程序同目录的 **`monitor-lan.log`**；热更新日志在 `updates/apply-update.log`。也可以运行 `phone-pc-monitor.exe --doctor` 或手机端「生成诊断报告」一键导出环境自检（报告自动隐藏 token 明文）。 |
 | **端口被占用** | 修改 `config.json` 的 `port` 或启动加 `--port 8080`，并重新以管理员运行 `开放防火墙.bat` 放行新端口。 |
 | **exe 升级或自启后启动报错、找不到 DLL** | 不要手动从旧进程环境变量里拉起 exe；直接双击新目录里的 `phone-pc-monitor.exe`。程序的热更新脚本与守护进程已内置清理 PyInstaller `_MEIPASS` 临时环境变量的逻辑。 |
+| **虚拟屏驱动安装：UAC 点了「是」却提示安装未完成 / 装不上？** | 这是 v4.15 及更早版本在**打包成 exe 后**的程序缺陷（旧版 UAC 提权后会拿 `phone-pc-monitor.exe` 去运行一个不存在的临时 `.py` 脚本，Windows 直接以非法参数退出；同时官方新版 `MttVDD.inf` 是 UTF-16 编码，旧代码按 UTF-8 读取会乱码解析不到硬件 ID，且下载接口走匿名 GitHub API 容易被 403 限流），**你点「是」完全没点错**。请通过「更新」页上传 v4.16 的 `phone-pc-monitor-win.zip` 热更新后重试：① 推荐在「系统 → 虚拟屏」点「**跳过 winget · 用官方驱动包直装**」（exe 内置官方原版签名驱动包仅 0.18MB，即使 GitHub 完全连不上也能离线安装）；② 弹 UAC 蓝色窗口时到**电脑前**点击「是」（手机上点不到安全桌面）；③ 若驱动装完提示代码 52（签名/内存完整性拦截），按提示关闭 Windows 安全中心「内存完整性」后重试，或点「复制错误详情与日志路径」反馈（日志位于 `C:\ProgramData\PhonePCMonitor\drivers\install.log`）。 |
 | **H.264 视频流和 JPEG 兼容模式怎么选？为什么安装包变大了？** | 日常远控优先保持默认「**H.264 视频流**」：帧间压缩只传画面变化部分，同画面流量比逐帧 JPEG 省约 92%，帧率更高更流畅，画质上限也更高。若遇到极个别老浏览器无法播放 H.264，程序会自动回退 JPEG，也可手动点「JPEG 兼容模式」。安装包因内嵌 PyAV / FFmpeg 编码动态库（无需电脑另装 FFmpeg）体积有所增大，解压后仍是一个独立 exe，热更新上传 zip 即可原位升级。 |
 
 ---
@@ -672,7 +698,7 @@ v4.12 是一次大规模体验与架构升级，包含画质四维重做、音�
 4. **命令执行默认关闭**：`allow_commands` 默认 `false`，远程执行系统命令需显式开启，请仅在可信网络开启。
 5. **合法合规使用**：本工具仅用于远程管理**你本人的设备**或**已获得设备所有者明确授权**的电脑，请勿用于未经授权的监控或访问，使用后果由使用者自行承担。
 
-> **客观技术边界（坦诚说明）**：本项目当前画面采用逐帧 JPEG 经 WebSocket/TCP 传输（尚未内置 H.264/HEVC 硬编推流与 UDP/FEC 传输通道），公网远距离跨运营商访问依赖中转服务器带宽；音频压缩采用 IMA ADPCM 4:1（尚未切换 Opus/RED）。在**局域网、热点直连或带宽充足的中转线路**下体验最佳；对极致低延迟电竞级广域网串流有硬需求的场景，可持续关注后续版本的编码与传输演进。
+> **客观技术边界（坦诚说明）**：本项目 v4.15 起默认采用 **H.264 视频流（PyAV `libx264` CPU 软编 + 浏览器 MSE 解码）**，保留逐帧 JPEG 兼容回退（尚未内置 HEVC/显卡硬件编码与 UDP/FEC 传输通道），公网远距离跨运营商访问仍依赖中转服务器带宽与网络质量；音频压缩采用 IMA ADPCM 4:1（尚未切换 Opus/RED）。在**局域网、热点直连或带宽充足的中转线路**下体验最佳；对极致低延迟电竞级广域网串流有硬需求的场景，可持续关注后续版本的编码与传输演进。
 
 ---
 

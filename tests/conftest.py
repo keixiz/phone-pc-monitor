@@ -28,6 +28,9 @@ def _copy_lan(dst):
     static_src = os.path.join(LAN_DIR, "static")
     if os.path.isdir(static_src):
         shutil.copytree(static_src, os.path.join(dst, "static"), dirs_exist_ok=True)
+    vd_pkg_src = os.path.join(LAN_DIR, "drivers_vdd")
+    if os.path.isdir(vd_pkg_src):
+        shutil.copytree(vd_pkg_src, os.path.join(dst, "drivers_vdd"), dirs_exist_ok=True)
     return dst
 
 

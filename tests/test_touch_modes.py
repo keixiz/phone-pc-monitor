@@ -38,7 +38,7 @@ def test_dispatch_blocks_mouse_in_camera_source(mon, monkeypatch):
 
 def test_app_version_is_414():
     src = (REPO / "lan" / "monitor-lan.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "4.15"' in src
+    assert 'APP_VERSION = "4.16"' in src
 
 
 def test_frontend_three_modes_and_no_legacy_tp_down():

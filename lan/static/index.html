@@ -1856,6 +1856,32 @@ html[data-theme="light"] .vd-act.btn.primary { background: var(--acc); border-co
 .vd-manual summary { font-size: 12px; color: var(--dim); cursor: pointer; user-select: none; }
 html[data-theme="light"] .vd-prog-bar { background: rgba(0,0,0,.09); }
 html[data-theme="light"] .vd-elev-box { background: #f3f4f6; border-color: rgba(0,0,0,.08); }
+
+/* ===== v4.16 虚拟屏安装面板按钮组精修 ===== */
+#vd-install-panel .vd-inst-subbtn {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 10px 0 2px;
+  padding: 12px 14px !important;
+  border-radius: 12px !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(212, 175, 55, 0.24) !important;
+  color: #f0e6d2 !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  line-height: 1.35 !important;
+  text-align: center !important;
+  letter-spacing: 0.2px;
+  transition: background 0.18s ease, border-color 0.18s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+#vd-install-panel .vd-inst-subbtn:hover,
+#vd-install-panel .vd-inst-subbtn:active {
+  background: rgba(212, 175, 55, 0.12) !important;
+  border-color: rgba(212, 175, 55, 0.5) !important;
+}
+#vd-install-panel .vd-inst-sub { margin-top: 8px; line-height: 1.5; }
 /* ===== p1/p1.css ===== */
 /* ================= P0 清零 + P1 批次前端样式（p1.css，最后注入） ================= */
 #view-system .section, #view-control .section { scroll-margin-top: 72px; }
@@ -2875,14 +2901,16 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
         <!-- 初始：一键安装 -->
         <div id="vd-inst-start" class="vd-inst-block">
           <button type="button" class="btn primary vd-inst-main" id="vd-btn-install">一键安装驱动</button>
-          <div class="vd-inst-sub">自动从官方 winget 或 GitHub 驱动包静默安装，带微软签名，无需开测试模式</div>
+          <div class="vd-inst-sub">优先尝试 winget，失败自动换官方签名驱动包，内置离线包兜底，无需开测试模式</div>
           <div id="vd-install-confirm" class="vd-inst-confirm hidden">
-            <div class="vd-inst-confirm-txt">将在被控电脑上下载约几十 MB 官方驱动包并安装（需要电脑联网），确认继续？</div>
+            <div class="vd-inst-confirm-txt">驱动包很小（仅约 0.2MB，且内置离线包兜底），将自动安装 1 台虚拟显示器（需管理员权限），确认继续？</div>
             <div class="vd-inst-confirm-btns">
               <button type="button" class="btn sm primary" id="vd-btn-install-yes">确认安装</button>
               <button type="button" class="btn sm ghost" id="vd-btn-install-no">取消</button>
             </div>
           </div>
+          <button type="button" class="btn ghost vd-inst-subbtn" id="vd-btn-zip-direct">跳过 winget · 用官方驱动包直装（更快）</button>
+          <div class="vd-inst-sub">推荐：跳过 winget 直接用官方驱动包（约 0.2MB，联网失败自动用内置离线包）</div>
         </div>
 
         <!-- running 进度条 -->
@@ -2893,16 +2921,19 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
           </div>
           <div class="vd-prog-bar"><div class="vd-prog-fill" id="vd-prog-fill" style="width:0%"></div></div>
           <div class="vd-prog-msg" id="vd-prog-msg">正在准备安装…</div>
-          <div class="vd-uac-tip hidden" id="vd-uac-tip">请到电脑屏幕点击蓝色 UAC 窗口的「是」（手机点不到安全桌面）</div>
+          <div class="vd-uac-tip hidden" id="vd-uac-tip">请到电脑屏幕点击蓝色 UAC 窗口的「是」（手机点不到安全桌面；点「是」后会自动进入安装）</div>
+          <div class="vd-inst-sub hidden" id="vd-prog-log" style="word-break:break-all;opacity:.72;margin-top:6px"></div>
         </div>
 
         <!-- need_elevation -->
         <div id="vd-inst-elev" class="vd-inst-block hidden">
-          <div class="vd-elev-box">
-            当前程序未以管理员身份运行，不能直接安装驱动。你可以任选一种方式，二选一即可：
+          <div class="vd-elev-box" id="vd-elev-box">
+            当前程序未以管理员身份运行，不能直接安装驱动。点下面按钮，Windows 会在电脑屏幕弹一次确认框，点「是」即可（无需重启主程序）：
           </div>
+          <div class="vd-inst-sub hidden" id="vd-elev-msg" style="color:#e5c88c;white-space:pre-wrap;margin-bottom:8px"></div>
           <button type="button" class="btn primary vd-inst-main" id="vd-btn-uac">弹窗提权安装</button>
-          <div class="vd-inst-sub">需有人在电脑前点一次 UAC 窗口的「是」</div>
+          <div class="vd-inst-sub">需有人在电脑前点一次 UAC 窗口的「是」，点完手机上会自动显示安装进度</div>
+          <button type="button" class="btn ghost vd-inst-subbtn" id="vd-btn-uac-zip">弹窗提权 · 驱动包直装（跳过 winget）</button>
           <button type="button" class="btn ghost vd-inst-subbtn" id="vd-btn-retry-perm">重试检测权限</button>
           <div class="vd-inst-sub">已在电脑上以管理员身份重启本程序后点这里</div>
         </div>
@@ -2917,6 +2948,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
             <button type="button" class="btn sm primary" id="vd-btn-retry">重试安装</button>
             <button type="button" class="btn sm" id="vd-btn-zip">跳过 winget，改用驱动包安装</button>
           </div>
+          <button type="button" class="btn sm ghost vd-inst-subbtn" id="vd-btn-copy-err" style="width:100%;margin-top:8px">复制错误详情与日志路径</button>
         </div>
 
         <!-- success -->
@@ -6224,16 +6256,34 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
         showBlock('vd-inst-running');
         var pct = Math.max(0, Math.min(100, Math.round(instProg.percent || 0)));
         var stage = instProg.stage || '';
-        var names = { precheck: '预检环境', winget: 'winget 安装', winget_fallback: '备用源安装', metadata: '获取包信息', download: '下载驱动包', extract: '解压驱动包', devnode: '创建设备节点', pnputil: '注册驱动', verify: '校验驱动', uac_wait: '等待 UAC 确认', running: '安装中' };
+        var names = { precheck: '预检环境', winget: 'winget 安装', winget_fallback: '备用源安装', metadata: '获取包信息', download: '下载驱动包', extract: '解压驱动包', devnode: '准备设备节点', pnputil: '安装绑定驱动', verify: '校验驱动', uac_wait: '等待 UAC 确认', uac_cancelled: 'UAC 未确认', running: '安装中' };
         $('vd-prog-stage').textContent = (names[stage] || '安装中') + ' · ' + pct + '%';
         $('vd-prog-pct').textContent = pct + '%';
         $('vd-prog-fill').style.width = pct + '%';
         $('vd-prog-msg').textContent = instProg.message || '正在安装…';
         $('vd-uac-tip').classList.toggle('hidden', stage !== 'uac_wait');
+        var lg = instProg.log_file || '';
+        if ($('vd-prog-log')) {
+          $('vd-prog-log').textContent = lg ? ('详细日志：' + lg) : '';
+          $('vd-prog-log').classList.toggle('hidden', !lg);
+        }
         return;
       }
       if (st === 'need_elevation') {
         showBlock('vd-inst-elev');
+        if ($('vd-elev-box')) {
+          if (instProg.stage === 'uac_cancelled') {
+            $('vd-elev-box').textContent = '刚才的提权安装没有完成（主程序本身仍是普通权限）。你可以重新发起 UAC 提权并在蓝色弹窗点「是」，或者用下方驱动包直装跳过 winget：';
+          } else {
+            $('vd-elev-box').textContent = '当前程序未以管理员身份运行，不能直接安装驱动。点下面按钮，Windows 会在电脑屏幕弹一次确认框，点「是」即可（无需重启主程序）：';
+          }
+        }
+        if ($('vd-elev-msg')) {
+          var em = instProg.message || '';
+          var showMsg = !!em && instProg.stage !== 'check_admin';
+          $('vd-elev-msg').textContent = showMsg ? em : '';
+          $('vd-elev-msg').classList.toggle('hidden', !showMsg);
+        }
         return;
       }
       if (st === 'failed') {
@@ -6276,6 +6326,29 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     $('vd-btn-retry-perm').addEventListener('click', function () { startInstall(); });
     $('vd-btn-retry').addEventListener('click', function () { startInstall(); });
     $('vd-btn-zip').addEventListener('click', function () { startInstall({ force_zip: true }); });
+    if ($('vd-btn-zip-direct')) $('vd-btn-zip-direct').addEventListener('click', function () { startInstall({ force_zip: true }); });
+    if ($('vd-btn-uac-zip')) $('vd-btn-uac-zip').addEventListener('click', function () { startInstall({ allow_uac: true, force_zip: true }); });
+    if ($('vd-btn-copy-err')) $('vd-btn-copy-err').addEventListener('click', function () {
+      var txt = (instProg && instProg.message ? instProg.message : '') +
+        ((instProg && instProg.last_error && instProg.last_error !== instProg.message) ? ('\n错误码/详情：' + instProg.last_error) : '') +
+        ((instProg && instProg.log_file) ? ('\n电脑端安装日志位置：' + instProg.log_file) : '');
+      function fallbackCopy(s) {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = s; ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.opacity = '0';
+          document.body.appendChild(ta); ta.focus(); ta.select();
+          var ok = document.execCommand('copy');
+          document.body.removeChild(ta);
+          return ok;
+        } catch (e) { return false; }
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(function () { toast('已复制错误详情，可直接粘贴发给开发者'); },
+          function () { toast(fallbackCopy(txt) ? '已复制错误详情' : '复制失败，请手动长按错误文字复制'); });
+      } else {
+        toast(fallbackCopy(txt) ? '已复制错误详情，可直接粘贴发给开发者' : '复制失败，请手动长按错误文字复制');
+      }
+    });
 
     function setSwitch(el, on, isDanger) {
       if (!el) return;
