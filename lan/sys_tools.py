@@ -290,12 +290,18 @@ def collect_diagnostics(cfg: dict, base_dir: str, check_server_health=True) -> d
             )
         except Exception:
             base_dir_writable = False
+        try:
+            camera_index = int(cfg.get("camera_index", 0) or 0)
+        except Exception:
+            camera_index = 0
         diag["config"] = {
             "host": host,
             "port": port,
             "allow_commands": allow_commands,
             "token_len": token_len,
             "base_dir_writable": base_dir_writable,
+            "camera_index": camera_index,
+            "camera_auto_scan": bool(cfg.get("camera_auto_scan", False)),
         }
 
         # 端口占用
@@ -497,7 +503,25 @@ def format_diag_text(diag: dict, logs_tail=None) -> str:
     lines.append(f"- 允许远程命令：{'是' if cfg.get('allow_commands') else '否'}")
     lines.append(f"- Token 长度：{cfg.get('token_len', 0)}（报告不展示明文）")
     lines.append(f"- 工作目录可写：{'是' if cfg.get('base_dir_writable') else '否'}")
+    if "camera_index" in cfg:
+        lines.append(f"- 摄像头配置编号：{cfg.get('camera_index')}（自动寻找实体摄像头：{'是' if cfg.get('camera_auto_scan') else '否'}）")
     lines.append("")
+
+    cam_rt = diag.get("camera_runtime")
+    if cam_rt:
+        lines.append("## 摄像头运行状态")
+        src_cn = "摄像头" if cam_rt.get("source") == "camera" else "电脑屏幕"
+        lines.append(f"- 当前推流画面源：{src_cn}（{cam_rt.get('source', '')}）")
+        lines.append(f"- 采集状态：{cam_rt.get('state', '未知')}，实际打开编号：{cam_rt.get('used_index')}"
+                     f"，后端：{cam_rt.get('backend') or '未打开'}")
+        ago = cam_rt.get("last_frame_ago_sec")
+        lines.append(f"- 最近一次出帧距今：{str(ago) + ' 秒' if ago is not None else '尚未出帧'}")
+        if cam_rt.get("placeholder_suspect"):
+            lines.append("- 注意：画面长时间完全静止，若显示的是「请切换至实体摄像头」等提示图，请在画面页切换摄像头编号")
+        msg = cam_rt.get("message")
+        if msg and msg != "无":
+            lines.append(f"- 最近提示/原因：{msg}")
+        lines.append("")
 
     # 问题提示
     lines.append("## 问题提示")

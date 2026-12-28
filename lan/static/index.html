@@ -764,6 +764,48 @@ html[data-theme="light"] #stage { background: #0b0d12; }
 body.fs .disp-row, body.compact .disp-row, body.landscape .disp-row,
 body.fs #disp-chips, body.compact #disp-chips, body.landscape #disp-chips { display: none !important; }
 body.fs .stage-fs, body.compact .stage-fs, body.landscape .stage-fs { display: none !important; }
+
+/* ---- 屏幕 / 摄像头源按钮选中态（v4.12.1） ---- */
+.pill-row .pill.on {
+  background: rgba(216, 184, 120, .16);
+  color: var(--acc, #d8b878);
+  border-color: var(--acc, #d8b878);
+}
+html[data-theme="light"] .pill-row .pill.on {
+  background: rgba(160, 124, 54, .12);
+}
+
+/* ---- 摄像头状态与编号条（v4.12.1） ---- */
+.cam-ctrl {
+  margin: 8px 0 4px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 14px;
+  background: var(--card); color: var(--text, inherit);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 12px; line-height: 1.45;
+}
+.cam-ctrl.hidden { display: none !important; }
+body.fs .cam-ctrl, body.compact .cam-ctrl, body.landscape .cam-ctrl { display: none !important; }
+.cam-ctrl-line { display: flex; align-items: flex-start; gap: 7px; flex: 1 1 100%; min-width: 0; }
+.cam-status-text { color: var(--text, inherit); opacity: .92; word-break: break-word; }
+.cam-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: 0 0 auto; background: #8a8f98; }
+.cam-dot.on { background: #46c27a; box-shadow: 0 0 0 3px rgba(70, 194, 122, .16); }
+.cam-dot.ing { background: #d8b878; box-shadow: 0 0 0 3px rgba(216, 184, 120, .18); }
+.cam-dot.err { background: #e0685c; box-shadow: 0 0 0 3px rgba(224, 104, 92, .16); }
+.cam-ctrl-ops { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 1 1 100%; width: 100%; }
+.cam-index-label { color: var(--mut); font-size: 12px; white-space: nowrap; flex: 0 0 auto; }
+.cam-select {
+  background: var(--bg, transparent); color: inherit;
+  border: 1px solid var(--line); border-radius: 9px;
+  padding: 5px 8px; font-family: inherit; font-size: 12px; min-height: 32px;
+}
+.cam-btn {
+  border: 1px solid var(--line); border-radius: 9px;
+  background: rgba(216, 184, 120, .1); color: var(--acc, #d8b878);
+  font-family: inherit; font-size: 12px; font-weight: 600;
+  padding: 5px 12px; min-height: 32px; cursor: pointer;
+}
+.cam-btn { white-space: nowrap; flex: 0 0 auto; }
+.cam-btn:active { transform: scale(.96); }
 /* ===== d3/d3.css ===== */
 /*
   D3 · 全屏工具条 / 虚拟键鼠浮层 / 触摸反馈层样式
@@ -2324,6 +2366,27 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     <button id="btn-ov" class="pill" type="button"><svg class="ic" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><line x1="6" y1="9" x2="13" y2="9"/><line x1="6" y1="13" x2="18" y2="13"/></svg>字幕</button>
   </div>
 
+  <!-- 摄像头状态与编号切换：切到摄像头或打开失败时展开；选择编号自动保存到 config.json -->
+  <div id="cam-ctrl" class="cam-ctrl hidden" role="region" aria-label="摄像头设置">
+    <div class="cam-ctrl-line">
+      <span id="cam-dot" class="cam-dot idle"></span>
+      <span id="cam-status-text" class="cam-status-text">摄像头未开启</span>
+    </div>
+    <div class="cam-ctrl-ops">
+      <label class="cam-index-label" for="cam-index-select">编号</label>
+      <select id="cam-index-select" class="cam-select" aria-label="摄像头编号">
+        <option value="-1">自动寻找</option>
+        <option value="0">摄像头 0</option>
+        <option value="1">摄像头 1</option>
+        <option value="2">摄像头 2</option>
+        <option value="3">摄像头 3</option>
+        <option value="4">摄像头 4</option>
+        <option value="5">摄像头 5</option>
+      </select>
+      <button id="cam-retry-btn" type="button" class="cam-btn" title="立即释放并重新打开所选摄像头">重连</button>
+    </div>
+  </div>
+
   <!-- ===== 第三批：画质四维卡片（qm-* 兼容 id 保留） ===== -->
   <div class="section card q2-quality-card" id="q2-quality-card">
     <div class="q2-qm-head">
@@ -3400,6 +3463,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       setStatus('已连接', 'on');
       $('token-box').classList.add('hidden');   // 连上就收起登录框（自动重连成功后也能回到画面）
       send({type: 'get_monitors'});
+      send({type: 'camera_query'});
     };
     ws.onclose = function () {
       setStatus('断开重连…', 'err');
@@ -3431,6 +3495,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
         }
         else if (m.type === 'toast') toast(m.text);
         else if (m.type === 'frame') { lastHeader = {source: m.source, agent: m.agent}; }
+        else if (m.type === 'camera_state') { if (typeof window.__pcmCameraState === 'function') window.__pcmCameraState(m); }
         else if (m.type === 'stats') {
           $('st-cpu').textContent = m.cpu >= 0 ? m.cpu + '%' : '--';
           $('st-mem').textContent = m.mem >= 0 ? m.mem + '%' : '--';
@@ -3578,7 +3643,10 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   };
   $('token-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('btn-token').click(); });
 
-  $('btn-screen').onclick = function () { send({type:'set_source', source:'screen'}); };
+  $('btn-screen').onclick = function () {
+    send({type:'set_source', source:'screen'});
+    if (typeof window.__pcmScreenClicked === 'function') window.__pcmScreenClicked();
+  };
   // 画质档位：流畅 5fps/画质60、均衡 默认、省流 1fps/画质50，切换立即生效不用重启。
   var streamMode = 'balanced';
   var STREAM_INFO = {smooth: [5, 60, 1280], balanced: [3, 70, 1600], saver: [1, 50, 960]};
@@ -3605,7 +3673,10 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   $('qm-balanced').onclick = function () { setStreamMode('balanced', '均衡'); };
   $('qm-saver').onclick = function () { setStreamMode('saver', '省流'); };
   (function () { var b = $('qm-balanced'); if (b) b.classList.add('primary'); refreshQmNow(); })();
-  $('btn-cam').onclick = function () { send({type:'set_source', source:'camera'}); };
+  $('btn-cam').onclick = function () {
+    send({type:'set_source', source:'camera'});
+    if (typeof window.__pcmCamClicked === 'function') window.__pcmCamClicked();
+  };
 
   // ---------- 显示器选择 ----------
   function renderMonitors(list, current) {
@@ -9146,6 +9217,157 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
 
   init();
 })();
+
+  /* ===== p2/camera2.js ===== */
+  /* ===== p2/camera2.js：摄像头源状态同步、编号选择与手动重连 ===== */
+  (function () {
+    var camHideTimer = null;
+    var camPendingTimer = null;
+
+    function clearTimers() {
+      if (camHideTimer) { clearTimeout(camHideTimer); camHideTimer = null; }
+      if (camPendingTimer) { clearTimeout(camPendingTimer); camPendingTimer = null; }
+    }
+
+    function markSource(source) {
+      var bs = $('btn-screen'), bc = $('btn-cam');
+      if (bs) {
+        if (source === 'screen') bs.classList.add('on'); else bs.classList.remove('on');
+        bs.setAttribute('aria-pressed', source === 'screen' ? 'true' : 'false');
+      }
+      if (bc) {
+        if (source === 'camera') bc.classList.add('on'); else bc.classList.remove('on');
+        bc.setAttribute('aria-pressed', source === 'camera' ? 'true' : 'false');
+      }
+    }
+
+    function showBar(visible) {
+      var bar = $('cam-ctrl');
+      if (!bar) return;
+      if (camHideTimer) { clearTimeout(camHideTimer); camHideTimer = null; }
+      if (visible) bar.classList.remove('hidden');
+      else bar.classList.add('hidden');
+    }
+
+    function setDot(kind) {
+      var d = $('cam-dot');
+      if (d) d.className = 'cam-dot ' + kind;
+    }
+
+    function setText(txt, title) {
+      var el = $('cam-status-text');
+      if (el) {
+        el.textContent = txt;
+        el.title = title || '';
+      }
+    }
+
+    function syncSelect(cfgIdx) {
+      var sel = $('cam-index-select');
+      if (!sel || cfgIdx === undefined || cfgIdx === null) return;
+      // 用户正在展开下拉选择时不要抢选中项
+      if (document.activeElement === sel) return;
+      var v = String(cfgIdx);
+      for (var i = 0; i < sel.options.length; i++) {
+        if (sel.options[i].value === v) { sel.value = v; return; }
+      }
+    }
+
+    window.__pcmCamClicked = function () {
+      clearTimers();
+      markSource('camera');
+      showBar(true);
+      setDot('ing');
+      setText('正在打开摄像头…');
+      camPendingTimer = setTimeout(function () {
+        setDot('err');
+        setText('等待摄像头响应超时：请检查电脑端是否在线，或点「重连」再试');
+      }, 15000);
+    };
+
+    window.__pcmScreenClicked = function () {
+      clearTimers();
+      markSource('screen');
+      setDot('idle');
+      setText('已切换到电脑屏幕');
+      camHideTimer = setTimeout(function () {
+        var bar = $('cam-ctrl');
+        if (bar) bar.classList.add('hidden');
+      }, 1800);
+    };
+
+    window.__pcmCameraState = function (m) {
+      if (!m || typeof m !== 'object') return;
+      clearTimers();
+      var src = m.source === 'camera' ? 'camera' : 'screen';
+      markSource(src);
+      syncSelect(m.config_index);
+      var idx = (m.used_index !== undefined && m.used_index !== null) ? m.used_index : m.index;
+      if (m.state === 'opening') {
+        showBar(true);
+        setDot('ing');
+        setText(m.message && m.message !== '正在打开摄像头…' ? m.message : ('正在打开摄像头 #' + (m.index !== undefined ? m.index : '') + '…'));
+      } else if (src === 'camera' && m.state === 'on') {
+        showBar(true);
+        setDot('on');
+        var t = '摄像头 #' + idx + ' 运行中' + (m.backend ? ' · ' + m.backend : '');
+        if (m.placeholder_suspect) {
+          t += ' · 画面长时间完全静止：若显示的是提示图，请切换下方编号';
+        }
+        setText(t);
+      } else if (m.state === 'unavailable') {
+        // 切摄像头失败已自动回滚屏幕
+        showBar(true);
+        setDot('err');
+        var shortMsg = (src === 'screen') ? '摄像头未连上，已保持电脑屏幕画面（可选编号后点「重连」）' : (m.message || '摄像头不可用');
+        setText(shortMsg, m.message || '');
+      } else if (src === 'camera') {
+        showBar(true);
+        setDot('ing');
+        setText('正在准备摄像头…');
+      } else {
+        // 正常处于屏幕模式
+        showBar(false);
+      }
+    };
+
+    function bindCamCtrls() {
+      var sel = $('cam-index-select');
+      if (sel) {
+        sel.onchange = function () {
+          var ci = parseInt(sel.value, 10);
+          if (isNaN(ci)) ci = 0;
+          clearTimers();
+          markSource('camera');
+          showBar(true);
+          setDot('ing');
+          setText(ci < 0 ? '正在自动寻找实体摄像头…' : ('正在切换到摄像头 #' + ci + '…'));
+          send({type: 'set_source', source: 'camera', camera_index: ci, reopen: true});
+          if (typeof haptic === 'function') haptic(8);
+        };
+      }
+      var retry = $('cam-retry-btn');
+      if (retry) {
+        retry.onclick = function () {
+          var ci = 0;
+          if (sel) { ci = parseInt(sel.value, 10); if (isNaN(ci)) ci = 0; }
+          clearTimers();
+          markSource('camera');
+          showBar(true);
+          setDot('ing');
+          setText('正在重新连接摄像头' + (ci >= 0 ? ' #' + ci : '') + '…');
+          send({type: 'set_source', source: 'camera', camera_index: ci, reopen: true});
+          if (typeof haptic === 'function') haptic(8);
+        };
+      }
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', bindCamCtrls);
+    } else {
+      bindCamCtrls();
+    }
+  })();
 })();
 </script>
 

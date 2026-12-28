@@ -107,7 +107,7 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.12"
+APP_VERSION = "4.13"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -152,7 +152,11 @@ DEFAULT_CONFIG = {
     "name": "",               # 设备名，留空用电脑主机名
     "source": "screen",       # 启动时采集源：screen / camera
     "fps": 3,
-    "camera_index": 0,
+    "camera_index": 0,            # 实体摄像头编号（0~9）；-1 = 自动寻找实体摄像头（跳过静态占位设备）
+    "camera_auto_scan": False,    # False：打不开指定编号时绝不擅自跳到其它编号（防止误开虚拟摄像头占位画面）
+    "camera_mjpg": True,          # DirectShow 下优先使用 MJPG 编码，缓解高分辨率 YUY2 USB 带宽不足导致“灯亮不出图”
+    "camera_width": 1280,         # 请求预览宽度（不支持时摄像头自动就近协商）
+    "camera_height": 720,         # 请求预览高度
     "monitor_index": 1,        # 屏幕采集用哪块显示器（mss 编号：0=全部合并，1=主显示器，2+ 其他）
     "vdisplay_grace_seconds": 30,     # 手机端全断开后，虚拟屏保留多少秒再回收（0=立即回收）
     "adaptive_stream": True,          # 画质自适应闭环（带宽/延迟/帧率滑窗联合调节 fps/JPEG质量/边长）
@@ -220,6 +224,22 @@ def save_config(cfg):
         log.error("写入 config.json 失败: %s", e)
 
 
+def _persist_camera_index(idx):
+    """只把 camera_index 写回磁盘 config.json，避免把内存临时状态写进配置文件。"""
+    disk = {}
+    try:
+        if os.path.isfile(CONFIG_PATH):
+            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+                disk = json.load(f) or {}
+            if not isinstance(disk, dict):
+                disk = {}
+    except Exception as e:
+        log.warning("读取 config.json 以保存摄像头编号失败，使用内存副本: %s", e)
+        disk = {k: v for k, v in CFG.items() if not str(k).startswith("_")}
+    disk["camera_index"] = int(idx)
+    save_config(disk)
+
+
 def _validate_config(cfg, user_keys=()):
     """校验数值型配置：越界值报错并夹到合法范围，而不是静默用默认值。
 
@@ -235,6 +255,8 @@ def _validate_config(cfg, user_keys=()):
         "fps": (1, 10),
         "jpeg_quality": (10, 95),
         "camera_index": (-1, 9),
+        "camera_width": (160, 3840),
+        "camera_height": (120, 2160),
         "monitor_index": (0, 9),
         "vdisplay_grace_seconds": (0, 600),
         "proof_retention_days": (0, 365),
@@ -755,6 +777,27 @@ async def build_diag_report_text():
                 logs_tail.extend(raw.splitlines()[-120:])
             except Exception:
                 pass
+    cam_rt = {}
+    try:
+        c = (ENGINE_STATE or {}).get("cam")
+        s = (ENGINE_STATE or {}).get("state") or {}
+        if c is not None:
+            info = c.status_info(s.get("source", "screen"))
+            ago = round(time.time() - c.last_frame_at, 1) if getattr(c, "last_frame_at", 0) else None
+            cam_rt = {
+                "source": info.get("source"),
+                "state": info.get("state"),
+                "config_index": info.get("config_index"),
+                "used_index": info.get("used_index"),
+                "backend": info.get("backend"),
+                "camera_auto_scan": bool(CFG.get("camera_auto_scan", False)),
+                "last_frame_ago_sec": ago,
+                "placeholder_suspect": info.get("placeholder_suspect"),
+                "message": info.get("message") or c.fail_reason or "无",
+            }
+    except Exception:
+        cam_rt = {}
+    diag["camera_runtime"] = cam_rt
     return await run_blocking(st.format_diag_text, diag, _strip_sensitive("\n".join(logs_tail)).splitlines()[-120:])
 
 
@@ -1699,7 +1742,8 @@ async def agent_loop(link):
                         "input_state", "vdisplay_state", "vdisplay_install_progress",
                         "stream_stats", "privacy_state", "window_list",
                         "clipboard_state", "clipboard_sync",
-                        "quality_state", "audio_silence", "lan_discover_result", "ime_state"):
+                        "quality_state", "audio_silence", "lan_discover_result", "ime_state",
+                        "camera_state"):
                     if t == "audio_state":
                         hub.audio_state[name] = data
                     for v in viewer_targets(name):
@@ -1863,15 +1907,27 @@ async def viewer_session(request, ws):
                     await send_cached_frame(ws)
                 elif t == "set_source":
                     target = data.get("source", "screen")
+                    if target not in ("screen", "camera"):
+                        continue
                     choice = hub.viewer_choice.get(ws)
                     if choice not in hub.agents and hub.agents:
                         choice = list(hub.agents)[0]
                     if choice in hub.agents:
                         try:
-                            await hub.agents[choice]["link"].server_send_json(
-                                {"type": "set_source", "source": target})
+                            payload = {"type": "set_source", "source": target}
+                            if "camera_index" in data:
+                                payload["camera_index"] = data.get("camera_index")
+                            if data.get("reopen"):
+                                payload["reopen"] = True
+                            await hub.agents[choice]["link"].server_send_json(payload)
                         except Exception:
                             pass
+                elif t == "camera_query":
+                    choice = hub.viewer_choice.get(ws)
+                    if choice not in hub.agents and hub.agents:
+                        choice = list(hub.agents)[0]
+                    if choice in hub.agents:
+                        await hub.agents[choice]["link"].server_send_json({"type": "camera_query"})
                 elif t == "stream_mode":
                     # 手机端切画质档位：转给正在看的电脑端采集引擎
                     choice = hub.viewer_choice.get(ws)
@@ -2192,46 +2248,121 @@ def list_monitors():
 
 
 class Camera:
-    """摄像头懒加载：切到摄像头才打开，切回屏幕就释放"""
+    """线程安全、设备锁定的摄像头封装（懒加载：切到摄像头才打开，切回屏幕就释放）。
+
+    稳定性要点：
+    1. 所有 cv2.VideoCapture 的 open/read/release 都在同一把 RLock 内执行，并由上层投递到
+       采集单线程池串行调用——杜绝跨线程并发 read/release 引发的 0xC0000374 堆损坏崩溃与句柄竞争；
+    2. 默认严格锁定配置的 camera_index（同一编号可换 DSHOW/MSMF 后端），打不开绝不擅自跳到其它编号，
+       避免误开电脑上的虚拟摄像头而一直推「请切换至实体摄像头使用该应用」之类的占位画面；
+    3. DirectShow 优先请求 MJPG 与合理分辨率，冷启动耐心预热最多约 3 秒，减少「指示灯亮但不出图」；
+    4. 手动切源/重连传 force=True 立即绕过失败冷却；连续多轮读帧失败才释放重试，容忍瞬时抖动；
+    5. 长时间完全静止的画面只做提示标记（placeholder_suspect），绝不私自中断真实画面。
+    """
 
     def __init__(self):
         self.cap = None
         self.cv2 = None
+        self._lock = threading.RLock()
+        self.index_in_use = None        # 当前实际打开的摄像头编号
+        self.backend_label = ""         # 当前后端名：DSHOW / MSMF / 默认
+        self.state = "idle"             # idle / opening / on / unavailable
         self.last_fail = 0.0
         self.fail_reason = ""
         self.black_frames = 0
         self.black_warned = False
-        # 最近一帧的 80x60 灰度小图（移动侦测用）：编码前直接从原始帧算出，
-        # 推流侧不再把 JPEG 解码一遍来比较。
-        self.last_small = None
+        self.last_small = None          # 80x60 灰度小图（推流侧移动/变化检测用）
+        self.last_frame_at = 0.0        # 最近一次成功出帧的 time.time()
+        self._read_errs = 0             # 连续多轮 grab 全部失败计数
+        self._still_count = 0           # 连续近似静止帧计数
+        self.placeholder_suspect = False
+
+    # ---- 状态快照 ----
+    def status_info(self, source):
+        with self._lock:
+            used = self.index_in_use
+            cfg_idx = int(CFG.get("camera_index", 0) or 0)
+            shown_idx = used if used is not None else (cfg_idx if cfg_idx >= 0 else 0)
+            return {
+                "type": "camera_state",
+                "source": source if source in ("screen", "camera") else "screen",
+                "state": self.state,
+                "index": shown_idx,
+                "used_index": used,
+                "config_index": cfg_idx,
+                "backend": self.backend_label or "",
+                "placeholder_suspect": bool(self.placeholder_suspect),
+                "message": self.fail_reason if self.state == "unavailable" else "",
+            }
 
     def _open(self):
-        idx = int(CFG.get("camera_index", 0))
-        if idx < 0:                       # -1 = 自动扫描
-            for candidate in range(0, 5):
-                if self._open_index(candidate):
-                    CFG["_camera_index_used"] = candidate
-                    return True
-            return False
-        if self._open_index(idx):
-            CFG["_camera_index_used"] = idx
-            return True
-        # 配置的编号不行就自动试其他编号（不少笔记本内置摄像头是 1 而不是 0）
-        for candidate in range(0, 5):
-            if candidate == idx:
-                continue
-            if self._open_index(candidate):
-                CFG["_camera_index_used"] = candidate
+        """在 _lock 内调用。默认严格只开目标编号的物理摄像头。"""
+        target = int(CFG.get("camera_index", 0) or 0)
+        if target >= 0:
+            if self._open_index(target):
                 return True
+        # 仅当用户明确设置 camera_index=-1 或 camera_auto_scan=true 时才扫描其它编号
+        auto = target < 0 or bool(CFG.get("camera_auto_scan", False))
+        if auto:
+            skip = target if target >= 0 else -1
+            for candidate in range(0, 6):
+                if candidate == skip:
+                    continue
+                if self._open_index(candidate, skip_placeholder=True):
+                    return True
         return False
 
-    def _open_index(self, idx):
+    def _try_capture_props(self, cap):
         cv2 = self.cv2
-        # Windows 下默认 MSMF 经常打不开或初始化很慢，优先 DirectShow
+        try:
+            if CFG.get("camera_mjpg", True) and hasattr(cv2, "VideoWriter_fourcc"):
+                fourcc = cv2.VideoWriter_fourcc(*"MJPG")
+                cap.set(cv2.CAP_PROP_FOURCC, fourcc)
+        except Exception:
+            pass
+        try:
+            w = int(CFG.get("camera_width", 1280) or 1280)
+            h = int(CFG.get("camera_height", 720) or 720)
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, w)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
+        except Exception:
+            pass
+        try:
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        except Exception:
+            pass
+
+    def _looks_static_placeholder(self, cap):
+        """自动扫描时的小工具：连读几帧，若像素级几乎零变化则疑似虚拟设备静态提示图。
+        注意：仅在自动扫描其它候选编号时调用，绝不用于用户明确指定的编号。
+        """
+        cv2 = self.cv2
+        prev = None
+        static_hits = 0
+        for _ in range(4):
+            time.sleep(0.1)
+            ok, fr = cap.read()
+            if not ok or fr is None:
+                return False
+            small = cv2.resize(fr, (64, 48))
+            if len(small.shape) == 3:
+                small = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+            if prev is not None:
+                diff = float(cv2.absdiff(small, prev).mean())
+                if diff < 0.05:
+                    static_hits += 1
+            prev = small
+        return static_hits >= 3
+
+    def _open_index(self, idx, skip_placeholder=False):
+        cv2 = self.cv2
+        # Windows 下默认 MSMF 经常打不开或初始化很慢，优先 DirectShow；
+        # 同一物理编号换 API 后端不会跳到别的设备，安全。
         if sys.platform == "win32":
             backends = [("DSHOW", cv2.CAP_DSHOW), ("MSMF", cv2.CAP_MSMF), ("默认", cv2.CAP_ANY)]
         else:
             backends = [("默认", cv2.CAP_ANY)]
+        last_err = ""
         for label, backend in backends:
             cap = None
             try:
@@ -2239,108 +2370,196 @@ class Camera:
                 cap = cv2.VideoCapture(idx, backend)
                 if cap is None or not cap.isOpened():
                     raise RuntimeError("无法打开设备")
-                # 预热：部分摄像头前几帧是黑的/读不到
+                self._try_capture_props(cap)
+                # 冷启动耐心预热：USB 摄像头出流常需 1~2.5 秒，最多等 20×0.15≈3 秒
                 ok, frame = False, None
-                for _ in range(10):
+                for _ in range(20):
                     ok, frame = cap.read()
-                    if ok:
+                    if ok and frame is not None:
                         break
-                    time.sleep(0.1)
-                if not ok:
-                    raise RuntimeError("能打开但读不到画面（可能被其他程序占用）")
+                    time.sleep(0.15)
+                if not ok or frame is None:
+                    raise RuntimeError("能打开但 3 秒内未读到画面（可能被其它程序独占占用）")
+                if skip_placeholder and self._looks_static_placeholder(cap):
+                    log.warning("编号 %s 持续输出完全静止画面，疑似虚拟摄像头占位提示图，自动模式跳过", idx)
+                    raise RuntimeError("疑似虚拟摄像头占位画面")
                 self.cap = cap
-                log.info("摄像头已打开（后端 %s，编号 %s）", label, idx)
+                self.index_in_use = idx
+                self.backend_label = label
+                self.state = "on"
+                self.black_frames = 0
+                self.black_warned = False
+                self._read_errs = 0
+                self._still_count = 0
+                self.placeholder_suspect = False
+                self.last_frame_at = time.time()
+                self._update_small(frame)
+                log.info("摄像头已打开（后端 %s，编号 %s，分辨率 %sx%s）",
+                         label, idx, getattr(frame, "shape", [0, 0])[1], getattr(frame, "shape", [0, 0])[0])
                 self.fail_reason = ""
+                self.last_fail = 0.0
                 return True
             except Exception as e:
+                last_err = str(e)
                 try:
                     if cap is not None:
                         cap.release()
                 except Exception:
                     pass
-                log.warning("摄像头后端 %s 打开失败: %s", label, e)
+                log.warning("摄像头后端 %s（编号 %s）打开失败: %s", label, idx, e)
+        if last_err:
+            log.warning("摄像头编号 %s 全部后端尝试失败，最后原因: %s", idx, last_err)
         return False
 
-    def _ensure(self):
-        if self.cap is not None:
-            try:
-                if self.cap.isOpened():
-                    return True
-            except Exception:
-                pass
-            self.release()
-        now = time.time()
-        if now - self.last_fail < 5:   # 失败后 5 秒内不反复尝试，避免卡顿和刷日志
-            return False
+    def _update_small(self, frame):
+        """在锁内更新 80x60 灰度小图、黑帧统计与静态占位嫌疑标记。"""
         try:
-            import cv2
-        except ImportError:
-            self.last_fail = now
-            self.fail_reason = "摄像头组件没装：请安装 opencv-python-headless（新版 exe 已内置）"
-            log.warning(self.fail_reason)
-            return False
-        self.cv2 = cv2
-        try:
-            ok = self._open()
-        except Exception as e:
-            ok = False
-            log.error("摄像头初始化异常: %s", e)
-        if not ok:
-            self.last_fail = now
-            self.fail_reason = ("摄像头打不开：请检查 1) Windows 设置 → 隐私和安全性 → 相机 → "
-                                "允许桌面应用访问相机；2) 关掉微信/QQ/相机等占用程序；"
-                                "3) 设备管理器/外接 USB 摄像头是否正常")
-            log.warning("摄像头打不开（配置编号 %s）", CFG.get("camera_index", 0))
-        return ok
+            cv2 = self.cv2
+            small = cv2.resize(frame, (80, 60))
+            if len(small.shape) == 3:
+                small = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+            mean_val = float(small.mean())
+            if mean_val < 3.0:
+                self.black_frames += 1
+                if self.black_frames >= 30 and not self.black_warned:
+                    self.black_warned = True
+                    log.warning("摄像头 #%s 已打开但连续收到全黑画面：检查镜头遮挡、隐私开关或驱动", self.index_in_use)
+            else:
+                self.black_frames = 0
+            prev = self.last_small  # 列表或 None
+            cur_list = small.flatten().tolist()
+            if prev is not None and len(prev) == len(cur_list) and prev:
+                # 用抽样平均绝对差判断静止，避免 numpy 依赖
+                diff = sum(abs(a - b) for a, b in zip(cur_list[::7], prev[::7])) / float(len(cur_list[::7]))
+                if diff < 0.2:
+                    self._still_count += 1
+                else:
+                    self._still_count = 0
+                    self.placeholder_suspect = False
+                if self._still_count >= 25:
+                    self.placeholder_suspect = True
+            self.last_small = cur_list
+        except Exception:
+            self.last_small = None
 
-    def release(self):
+    def _release_locked(self):
         if self.cap is not None:
             try:
                 self.cap.release()
             except Exception:
                 pass
             self.cap = None
-            log.info("摄像头已关闭")
+            log.info("摄像头已关闭（编号 %s）", self.index_in_use)
+        self.index_in_use = None
+        self.backend_label = ""
+        if self.state != "unavailable":
+            self.state = "idle"
+        self.last_small = None
+        self.black_frames = 0
+        self.black_warned = False
+        self._read_errs = 0
+        self._still_count = 0
+        self.placeholder_suspect = False
+
+    def release(self):
+        with self._lock:
+            self._release_locked()
+
+    def _ensure_locked(self, force=False):
+        target = int(CFG.get("camera_index", 0) or 0)
+        if self.cap is not None:
+            try:
+                opened = bool(self.cap.isOpened())
+            except Exception:
+                opened = False
+            # 若仍开着但用户改了目标编号（固定编号模式下），必须换设备重开
+            if opened and (target < 0 or self.index_in_use == target):
+                if self.state != "unavailable":
+                    self.state = "on"
+                return True
+            self._release_locked()
+        now = time.time()
+        if not force and (now - self.last_fail < 5):
+            self.state = "unavailable"
+            return False
+        self.state = "opening"
+        cv2 = self.cv2
+        if cv2 is None:
+            try:
+                import cv2 as _cv2
+                cv2 = _cv2
+            except ImportError:
+                self.last_fail = now
+                self.state = "unavailable"
+                self.fail_reason = "摄像头组件没装：请安装 opencv-python-headless（新版 exe 已内置）"
+                log.warning(self.fail_reason)
+                return False
+            self.cv2 = cv2
+        try:
+            ok = self._open()
+        except Exception as e:
+            ok = False
+            log.error("摄像头初始化异常: %s", e)
+        if not ok:
+            self.last_fail = time.time()
+            self.state = "unavailable"
+            self.cap = None
+            self.index_in_use = None
+            cfg_idx = CFG.get("camera_index", 0)
+            self.fail_reason = ("摄像头 #%s 打不开：可能被其它程序占用、Windows 相机权限未允许或 USB 尚未就绪。"
+                                "已保持电脑屏幕画面；可点「重连」立即重试，或切换下方摄像头编号"
+                                "（若画面出现「请切换至实体摄像头」提示，说明选中了虚拟设备，请换一个编号）。" % cfg_idx)
+            log.warning("摄像头打不开（配置编号 %s，auto_scan=%s）", cfg_idx, CFG.get("camera_auto_scan", False))
+        else:
+            self.last_fail = 0.0
+        return ok
+
+    def _ensure(self, force=False):
+        with self._lock:
+            return self._ensure_locked(force=force)
 
     def grab(self):
-        if not self._ensure():
-            return None
-        try:
-            ok, frame = False, None
-            for _ in range(3):
-                ok, frame = self.cap.read()
-                if ok:
-                    break
-                time.sleep(0.05)
-            if not ok:
-                log.warning("摄像头读帧失败，释放后重试")
-                self.release()
-                self.last_fail = time.time()
+        frame = None
+        cv2 = None
+        q = stream_quality()
+        with self._lock:
+            if not self._ensure_locked(force=False):
                 return None
             try:
-                if frame is not None and frame.mean() < 3:
-                    self.black_frames += 1
-                    if self.black_frames >= 30 and not self.black_warned:
-                        self.black_warned = True
-                        log.warning("摄像头已打开但连续收到全黑画面：检查相机隐私设置或被其他程序遮挡")
-                else:
-                    self.black_frames = 0
-            except Exception:
-                pass
-            # 移动侦测用的小图：编码前从原始帧直接缩到 80x60 灰度，避免推流侧二次解码 JPEG。
-            try:
-                small = self.cv2.resize(frame, (80, 60))
-                if len(small.shape) == 3:
-                    small = self.cv2.cvtColor(small, self.cv2.COLOR_BGR2GRAY)
-                self.last_small = small.flatten().tolist()
-            except Exception:
-                self.last_small = None
-            ok, buf = self.cv2.imencode(".jpg", frame, [self.cv2.IMWRITE_JPEG_QUALITY, stream_quality()])
+                ok, buf_frame = False, None
+                for _ in range(3):
+                    ok, buf_frame = self.cap.read()
+                    if ok and buf_frame is not None:
+                        break
+                    time.sleep(0.05)
+                if not ok or buf_frame is None:
+                    self._read_errs += 1
+                    # 容忍偶发抖动：连续 4 轮读不到帧（约 1~2 秒完全无画面）才释放句柄进入重试
+                    if self._read_errs >= 4:
+                        used = self.index_in_use
+                        log.warning("摄像头 #%s 连续读帧失败，释放句柄稍后重试", used)
+                        self._release_locked()
+                        self.last_fail = time.time()
+                        self.state = "unavailable"
+                        self.fail_reason = "摄像头读帧中断，正在尝试自动恢复；也可点「重连」立即重连"
+                    return None
+                self._read_errs = 0
+                self.state = "on"
+                self.last_frame_at = time.time()
+                self._update_small(buf_frame)
+                frame = buf_frame
+                cv2 = self.cv2
+            except Exception as e:
+                log.error("摄像头采集失败: %s", e)
+                self._release_locked()
+                self.last_fail = time.time()
+                return None
+        # JPEG 编码在锁外做：不碰 cap，不占用摄像头锁，画面切换/释放秒响应
+        try:
+            ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, q])
             return buf.tobytes() if ok else None
         except Exception as e:
-            log.error("摄像头采集失败: %s", e)
-            self.release()
-            self.last_fail = time.time()
+            log.error("摄像头 JPEG 编码失败: %s", e)
             return None
 
 
@@ -3694,10 +3913,12 @@ def _camera_privacy():
     return out
 
 
-def camera_probe():
-    """返回一份摄像头检测报告，方便定位打不开的原因"""
+def camera_probe(exclude_active_index=None):
+    """扫描 0~5 号摄像头并返回完整检测报告（列出所有可用编号，方便区分实体与虚拟设备）。
+    exclude_active_index：当前正在被推流使用的摄像头编号，直接标记可用而不再重复打开抢占。
+    """
     report = {"platform": sys.platform, "cv2": None, "count": 0, "results": [],
-              "hint": "", "privacy": _camera_privacy()}
+              "ok_indices": [], "hint": "", "privacy": _camera_privacy()}
     try:
         import cv2
         report["cv2"] = cv2.__version__
@@ -3705,38 +3926,61 @@ def camera_probe():
         report["error"] = "OpenCV 不可用: %s" % e
         report["hint"] = "更新到最新 exe（内置摄像头组件），或手动 pip install opencv-python-headless"
         return report
+    backends = [("DSHOW", cv2.CAP_DSHOW), ("MSMF", cv2.CAP_MSMF), ("默认", cv2.CAP_ANY)]
     try:
-        import cv2
-        backends = [("DSHOW", cv2.CAP_DSHOW), ("MSMF", cv2.CAP_MSMF), ("ANY", cv2.CAP_ANY)]
-        for idx in range(0, 4):
+        for idx in range(0, 6):
+            if exclude_active_index is not None and idx == int(exclude_active_index):
+                report["results"].append({"index": idx, "backend": "当前使用",
+                                          "opened": True, "read": True, "active": True})
+                report["count"] += 1
+                report["ok_indices"].append(idx)
+                continue
+            found_for_idx = False
             for label, be in backends:
+                if found_for_idx:
+                    break
+                cap = None
                 try:
                     cap = cv2.VideoCapture(idx, be)
                     opened = bool(cap and cap.isOpened())
                     ok = False
                     if opened:
-                        ok, _frame = cap.read()
-                    cap.release() if cap else None
-                    report["results"].append({"index": idx, "backend": label, "opened": opened, "read": bool(ok)})
+                        for _ in range(6):
+                            ok, _frame = cap.read()
+                            if ok:
+                                break
+                            time.sleep(0.1)
+                    if cap is not None:
+                        cap.release()
+                    report["results"].append({"index": idx, "backend": label,
+                                              "opened": opened, "read": bool(ok)})
                     if ok:
+                        found_for_idx = True
                         report["count"] += 1
-                        report["hint"] = "摄像头可用：编号 %d（把 config.json 的 camera_index 设为 %d）" % (idx, idx)
-                        return report
+                        report["ok_indices"].append(idx)
                 except Exception as e:
+                    try:
+                        if cap is not None:
+                            cap.release()
+                    except Exception:
+                        pass
                     report["results"].append({"index": idx, "backend": label, "error": str(e)[:120]})
     except Exception as e:
         report["error"] = str(e)
-    if not report["hint"]:
-        report["hint"] = ("没有可用摄像头。检查：1) Windows 设置 → 隐私和安全性 → 相机 → "
+    if report["ok_indices"]:
+        idxs = report["ok_indices"]
+        cur_cfg = int(CFG.get("camera_index", 0) or 0)
+        if cur_cfg in idxs and len(idxs) > 1:
+            report["hint"] = ("检测到可用摄像头编号：%s。当前使用编号 %d；若画面是「请切换至实体摄像头」等提示图，"
+                              "说明 %d 是虚拟设备，请在画面页把编号切换为 %s 试试。"
+                              % (idxs, cur_cfg, cur_cfg, [x for x in idxs if x != cur_cfg]))
+        else:
+            report["hint"] = ("检测到可用摄像头编号：%s。可在画面页「摄像头编号」下拉框中直接选择，选择后会自动保存。" % idxs)
+    else:
+        report["hint"] = ("没有检测到能出画面的摄像头。检查：1) Windows 设置 → 隐私和安全性 → 相机 → "
                           "允许桌面应用访问相机；2) 关掉微信/QQ/相机等占用摄像头的程序；"
-                          "3) 设备管理器里摄像头是否正常；4) 台式机外接摄像头换个 USB 口")
+                          "3) 设备管理器里摄像头是否正常；4) 台式机外接摄像头换个 USB 口后点「重连」")
     return report
-
-
-# ---------- 喊话 / 放音（Windows MCI，支持播放/暂停/继续/停止/音量/循环） ----------
-
-_audio_alias = "pcm_audio"
-_audio_state = {"playing": False, "paused": False, "name": "", "loop": False, "volume": 80}
 
 
 def _mci(cmd):
@@ -4084,16 +4328,52 @@ async def listen(link, state, screen_grab, cam):
 async def dispatch(link, state, screen_grab, cam, data):
     t = data.get("type")
     if t == "set_source":
-        src = data.get("source", "screen")
-        state["source"] = src
+        src = str(data.get("source", "screen"))
+        if src not in ("screen", "camera"):
+            return
+        if cam is None:
+            if src == "screen":
+                state["source"] = "screen"
+            return
+        if "camera_index" in data:
+            try:
+                ci = max(-1, min(9, int(data.get("camera_index"))))
+                CFG["camera_index"] = ci
+                _persist_camera_index(ci)
+            except Exception as e:
+                log.warning("保存摄像头编号失败: %s", e)
         if src == "camera":
-            await link_send(link, {"type": "toast", "text": "正在打开摄像头（首次可能要几秒）…"})
-            ok = await run_blocking(cam._ensure)
-            if not ok:
+            already_cam = (state.get("source") == "camera")
+            target_ci = int(CFG.get("camera_index", 0) or 0)
+            # 已经处于摄像头模式再点一次「摄像头」或点了「重连」= 手动强制重开；
+            # 编号变了也必须先释放旧设备再开新设备。
+            need_reopen = bool(data.get("reopen")) or already_cam
+            if cam.index_in_use is not None and target_ci >= 0 and cam.index_in_use != target_ci:
+                need_reopen = True
+            state["source"] = "camera"
+            opening = cam.status_info("camera")
+            opening["state"] = "opening"
+            opening["message"] = "正在打开摄像头…"
+            await link_send(link, opening)
+            if need_reopen:
+                await run_capture(cam.release)
+            ok = await run_capture(cam._ensure, True)
+            if ok:
+                state["source"] = "camera"
+                await link_send(link, cam.status_info("camera"))
+            else:
+                # 关键：切摄像头失败立即回滚到屏幕源并继续推屏幕，绝不留黑/定格画面！
+                state["source"] = "screen"
                 await link_send(link, {"type": "toast",
-                                       "text": cam.fail_reason or "摄像头不可用"})
-        elif src == "screen":
-            cam.release()   # 无人观看处于暂停状态时切换，也要把摄像头放掉
+                                       "text": cam.fail_reason or "摄像头不可用，已保持屏幕画面"})
+                await link_send(link, cam.status_info("screen"))
+        else:
+            state["source"] = "screen"
+            await run_capture(cam.release)   # 投递到采集线程释放，绝不在事件循环线程与 read 并发操作 cap
+            await link_send(link, cam.status_info("screen"))
+    elif t == "camera_query":
+        if cam is not None:
+            await link_send(link, cam.status_info(state.get("source", "screen")))
     elif t == "stream_mode":
         # 旧三档画质切换（流畅/均衡/省流）：保持原语义并退出四维精确尺寸，兼容旧客户端
         if apply_stream_mode(state, str(data.get("mode", ""))):
@@ -4503,8 +4783,9 @@ async def dispatch(link, state, screen_grab, cam, data):
     elif t == "input_lock_query":
         await link_send(link, _input_lock_state())
     elif t == "camera_probe":
-        await link_send(link, {"type": "toast", "text": "正在检测摄像头…"})
-        report = await run_blocking(camera_probe)
+        await link_send(link, {"type": "toast", "text": "正在检测摄像头（约需几秒，请勿重复点击）…"})
+        active_idx = cam.index_in_use if (cam is not None and cam.cap is not None) else None
+        report = await run_capture(camera_probe, active_idx)
         log.info("摄像头检测结果: %s", report.get("hint", report))
         await link_send(link, {"type": "camera_probe", "report": report})
     elif t == "popup":
@@ -4613,11 +4894,11 @@ async def stream(link, state, screen_grab, cam):
         if state.get("restart_at", 0) != last_restart:
             last_restart = state.get("restart_at", 0)
             try:
-                cam.release()
+                await run_capture(cam.release)
             except Exception:
                 pass
             if state["source"] == "camera":
-                await run_capture(cam._ensure)
+                await run_capture(cam._ensure, True)
             prev_small = None
             frame_count = 0
             last_jpg_hash = None
@@ -4633,7 +4914,7 @@ async def stream(link, state, screen_grab, cam):
         src = state["source"]
         if src != last_src:
             if src == "screen":
-                cam.release()
+                await run_capture(cam.release)
             last_src = src
             last_jpg_hash = None
             last_frame_at = 0.0
@@ -5808,7 +6089,10 @@ async def start_engine():
     state.update(new_stream_state())
     state["stream_event"].set()
     if state["source"] == "camera":
-        cam._ensure()
+        ok_cam = await run_capture(cam._ensure, True)
+        if not ok_cam:
+            state["source"] = "screen"
+            log.warning("启动时默认摄像头打开失败，已回退屏幕采集：%s", cam.fail_reason)
 
     link = LocalLink()
     set_ws(link, asyncio.get_running_loop())

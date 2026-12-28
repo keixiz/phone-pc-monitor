@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.12">
+<a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.13">
   <img src="docs/readme/banner.png" alt="Phone PC Monitor - 手机浏览器就是你的随身电脑控制台" width="100%" />
 </a>
 
@@ -12,17 +12,17 @@
 </p>
 
 <p>
-  <a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.12"><img src="https://img.shields.io/github/v/release/keixiz/phone-pc-monitor?style=flat-square&color=d8b878&label=Release" alt="Release"></a>
+  <a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.13"><img src="https://img.shields.io/github/v/release/keixiz/phone-pc-monitor?style=flat-square&color=d8b878&label=Release" alt="Release"></a>
   <a href="https://github.com/keixiz/phone-pc-monitor/releases"><img src="https://img.shields.io/github/downloads/keixiz/phone-pc-monitor/total?style=flat-square&color=6ec3ff&label=Downloads" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-6ec3ff?style=flat-square&logo=windows&logoColor=white" alt="Platform">
   <img src="https://img.shields.io/badge/Python-3.8%2B%20(CI%203.12)-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
-  <a href="#tests"><img src="https://img.shields.io/badge/pytest-263%20passed-52d273?style=flat-square" alt="Tests"></a>
+  <a href="#tests"><img src="https://img.shields.io/badge/pytest-275%20passed-52d273?style=flat-square" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-d8b878?style=flat-square" alt="License"></a>
   <a href="https://github.com/keixiz/phone-pc-monitor/stargazers"><img src="https://img.shields.io/github/stars/keixiz/phone-pc-monitor?style=flat-square&color=f1d59b&label=Stars" alt="Stars"></a>
 </p>
 
 <p>
-  <a href="https://github.com/keixiz/phone-pc-monitor/releases/download/v4.12/phone-pc-monitor-win.zip"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20%E7%AB%8B%E5%8D%B3%E4%B8%8B%E8%BD%BD-Windows%20v4.12%20%E6%AD%A3%E5%BC%8F%E7%89%88%20(zip)-d8b878?style=for-the-badge&labelColor=1a1b20" alt="立即下载 Windows v4.12" height="38"></a>
+  <a href="https://github.com/keixiz/phone-pc-monitor/releases/download/v4.13/phone-pc-monitor-win.zip"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20%E7%AB%8B%E5%8D%B3%E4%B8%8B%E8%BD%BD-Windows%20v4.13%20%E6%AD%A3%E5%BC%8F%E7%89%88%20(zip)-d8b878?style=for-the-badge&labelColor=1a1b20" alt="立即下载 Windows v4.13" height="38"></a>
   &nbsp;
   <a href="#quickstart"><img src="https://img.shields.io/badge/%F0%9F%9A%80%20%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B-%E4%BD%BF%E7%94%A8%E6%95%99%E7%A8%8B-f5f2ea?style=for-the-badge&labelColor=1a1b20" alt="快速开始" height="38"></a>
 </p>
@@ -63,7 +63,7 @@
 <a id="gallery"></a>
 ## 📸 界面实拍
 
-> 以下均为 **v4.12 真实界面实拍图**，统一黑金深色视觉，底部 5 大标签（画面 / 控制 / 声音 / 系统 / 更新）+ 顶部实时状态胶囊。
+> 以下均为 **真实界面实拍图**，统一黑金深色视觉，底部 5 大标签（画面 / 控制 / 声音 / 系统 / 更新）+ 顶部实时状态胶囊。
 
 ### 1️⃣ 画质四维独立 · 全屏毛玻璃弹窗 · 电脑声音推流
 
@@ -131,7 +131,7 @@
 
 ### 方式一：下载编译好的 exe（推荐，被控电脑不用装 Python）
 
-1. **下载**：点上方 [立即下载 v4.12 正式版 zip](https://github.com/keixiz/phone-pc-monitor/releases/download/v4.12/phone-pc-monitor-win.zip)，解压到一个**可写的文件夹**（如桌面或 `D:\phone-pc-monitor`，避免直接放 `C:\Program Files` 导致热更新无写权限）。
+1. **下载**：点上方 [立即下载 v4.13 正式版 zip](https://github.com/keixiz/phone-pc-monitor/releases/download/v4.13/phone-pc-monitor-win.zip)，解压到一个**可写的文件夹**（如桌面或 `D:\phone-pc-monitor`，避免直接放 `C:\Program Files` 导致热更新无写权限）。
    - 包内包含 `phone-pc-monitor.exe`（单文件自带 Python 运行时，**无黑窗口静默运行**）、`static/index.html`、`update-manifest.json`、`开放防火墙.bat`、`预设配置.bat`、`开机自启.bat`、`后台启动.vbs`、热点与摄像头检测脚本等。
 2. **放行防火墙（仅首次）**：右键 **`开放防火墙.bat`** → **以管理员身份运行**（放行默认 TCP `8000` 端口）。
 3. **启动程序**：双击 **`phone-pc-monitor.exe`**（或先双击 `预设配置.bat` 生成带强随机 token 的 `config.json`）。首次运行会在 exe 旁自动生成：
@@ -245,7 +245,7 @@ Windows 下也可以直接双击 `lan/启动.bat`（自动检查并安装依赖�
 | **色度模式 `yuv444`** | `4:2:0 省流`（体积小约 28%，适合视频娱乐）/ `4:4:4 文字清晰`（纯 CPU JPEG `subsampling=0`，文字锐利无彩边，码率更高） |
 | **弱网自动降档 `adaptive`** | 开启后综合前端回传的 `recv_fps` / RTT / 抖动 / 缓冲深度自动阶梯调整，**只调「自动」项**；「重置为自动」一键恢复四项自动 |
 | **按设备记忆** | `save:true` 原子写入服务端 `quality_prefs.json`，不同手机/电脑各自独立记忆；旧三档按钮（流畅/均衡/省流）保留兼容 |
-| **其它画面能力** | 屏幕 / **摄像头**切换（摄像头打不开自动扫描 0~4 号并提供隐私权限诊断）；**多物理显示器切换**（`monitor_index`）；鼠标指针叠画（`show_cursor`）；一键存图；画中画（PiP）悬浮小窗；静止跳帧（默认关闭保证持续流畅，可在配置开启） |
+| **其它画面能力** | 屏幕 / **摄像头**切换（严格锁定实体摄像头编号防止误连虚拟设备、MJPG 优先、画面页下拉直选编号自动保存、一键重连、打不开自动回滚屏幕、全画面静止占位提示）；**多物理显示器切换**（`monitor_index`）；鼠标指针叠画（`show_cursor`）；一键存图；画中画（PiP）悬浮小窗；静止跳帧（默认关闭保证持续流畅，可在配置开启） |
 
 ### 🖱️ 鼠标与触控手势
 
@@ -396,7 +396,7 @@ python lan/monitor-lan.py --doctor                                              
 <a id="tests"></a>
 ## ✅ 测试与真实性能数据
 
-仓库重视「真跑验证」而不是只写界面。当前全量测试 **`python3 -m pytest -q` → `263 passed`**，覆盖画质引擎、音频编解码、输入协议、局域网发现、虚拟屏、服务化、IME 探测、接线回归与 demo 冒烟：
+仓库重视「真跑验证」而不是只写界面。当前全量测试 **`python3 -m pytest -q` → `275 passed`**，覆盖画质引擎、音频编解码、输入协议、局域网发现、虚拟屏、服务化、IME 探测、接线回归与 demo 冒烟：
 
 | 测试文件 | 覆盖范围 |
 |---|---|
@@ -446,7 +446,7 @@ phone-pc-monitor/
 │   ├── requirements-tunnel.txt   # 公网中转机最小依赖（仅 aiohttp）
 │   ├── run_tunnel_server.sh      # Linux 公网中转一键启动脚本
 │   └── *.bat / *.ps1 / *.vbs     # 启动、热点、防火墙、自启、预设、摄像头检测与打包脚本
-├── tests/                        # pytest 测试套件（263 项测试）
+├── tests/                        # pytest 测试套件（275 项测试）
 ├── tools/                        # make_dist_zip.py（发布 zip 组装校验）、check_version.py（tag 版本校验）
 ├── mobile-app/                   # 可选 Android 桌面壳工程（Capacitor 7，版本 4.12.0）
 ├── docs/                         # 设计文档、接口契约与实拍截图
@@ -479,7 +479,28 @@ phone-pc-monitor/
 
 ## 📝 更新记录
 
-### v4.12（2026-12 · 当前正式版）
+### v4.13（2026-12-28 · 当前正式版）
+
+**摄像头间歇性故障专项修复版**：彻底解决「第一次打开指示灯亮但没画面 / 再点变成『请切换至实体摄像头使用该应用』灰底提示图 / 时好时坏」以及伴随的堆损坏崩溃重启：
+
+- **根因 1 · 跨线程无锁读写 `cv2.VideoCapture`（引发 `0xC0000374` 堆损坏崩溃与句柄竞争）**：原来切源时一个线程池在 `read()` 预热、另一个线程直接 `release()`、采集线程同时 `grab()`。现所有 `open/read/release` 统一加 `RLock` 并收敛到采集单线程队列串行执行，切回屏幕也投递到采集线程释放，事件循环零阻塞。
+- **根因 2 · 失败后盲目自动跳号误连虚拟摄像头**：原逻辑默认编号 0 打不开就自动扫 `0~4` 号，一旦撞上电脑里虚拟摄像头输出的「请切换至实体摄像头使用该应用」固定提示图（非黑屏，会被误判为正常画面），就会一直推这张提示图。现默认严格锁定 `camera_index`（同一编号可换 DSHOW/MSMF 后端），绝不擅自换号；仅当手动选择「自动寻找」或配置 `camera_index=-1` 时才扫描其它编号，且自动跳过持续输出完全静止画面的疑似占位设备。
+- **根因 3 · 预热仅 1 秒 + 5 秒失败冷却拦截手动点击 + 失败不回滚源**：USB 摄像头冷启动出流常需 1.5~2.5 秒，原 1 秒预热超时就放弃并进入 5 秒冷却，手动再点直接撞冷却拒绝，且 `state["source"]` 已切为 camera 导致屏幕也停推、画面定格。现预热放宽至约 3 秒、DSHOW 优先请求 `MJPG` 与 1280×720 预览分辨率（缓解 USB 带宽不足灯亮不出图）；手动切源/重连 `force=True` 立即绕过冷却；连续多轮读失败才释放句柄（容忍瞬时抖动）；**切摄像头失败自动回滚屏幕继续推流**。
+- **前端状态可视与摄像头编号直选**：屏幕 / 摄像头按钮新增选中高亮并与后端实际源实时同步；摄像头模式（或打开失败）下展示状态条（运行编号、后端、状态灯、静止提示提醒）、**编号下拉框**（选择即切即存 `config.json`，重启记住）与**「重连」按钮**；新增 `camera_state` 双向协议与 `camera_query` 查询；导出诊断报告新增「摄像头运行状态」段落，方便一键反馈定位。
+- **质量验证**：新增 `tests/test_camera_fix.py` 12 项测试（含 6 线程并发 `grab/release/_ensure` 同实例零竞争断言、虚拟设备不跳号、静态占位跳过、失败回滚与持久化），全量 **275 项 pytest 全通过**；并通过真 `start_engine` + Hub + WebSocket + 真浏览器点击端到端验收（切换摄像头约 138ms、失败回滚约 50ms 且回滚后持续满帧推屏幕、浏览器零 JS 报错）。
+
+<p align="center">
+  <img src="docs/ui-shots/cam-v413-running.png" width="360" alt="摄像头运行状态与编号选择" />
+  &nbsp;&nbsp;
+  <img src="docs/ui-shots/cam-v413-fallback.png" width="360" alt="打不开时自动回滚屏幕" />
+</p>
+<p align="center">
+  <b>左：摄像头运行态</b>（按钮高亮、编号与重连直选）　｜　<b>右：打不开自动回滚</b>（屏幕持续推流，状态明确提示）
+</p>
+
+> 说明：上图用于演示 v4.13 新增的按钮高亮与摄像头控制条交互，画面框内的色块/桌面为测试环境合成画面。
+
+### v4.12（2026-12 · 画质与架构大版本）
 
 v4.12 是一次大规模体验与架构升级，包含画质四维重做、音频与录屏升级、键鼠输入协议 v2、P1 实用功能与稳定性修复：
 
@@ -559,7 +580,7 @@ v4.12 是一次大规模体验与架构升级，包含画质四维重做、音�
 | **录屏没有声音 / 音画不同步** | 有声录屏混音依赖本机安装 **`ffmpeg`**（加入 PATH 或放在程序可找到的位置）且声卡支持 WASAPI 回环。不满足时程序会自动降级为无声 MP4 并在界面注明原因。声卡驱动较旧的机器可在「声音」页先确认系统声音推流能正常听到。 |
 | **「按住说话」没反应 / 浏览器不弹麦克风权限** | 手机浏览器要求**安全上下文（HTTPS 或 localhost）**才允许调用麦克风。编辑 `config.json` 把 `"https": false` 改为 `"https": true`（或启动加 `--https`）重启程序；手机重新打开 `https://...` 地址，首次提示「不安全」时点「高级 → 继续前往」（自签证书正常现象），并允许麦克风权限。 |
 | **画面黑屏 / 没有推流** | 先加 `--demo` 启动排除链路问题；确认依赖 `mss` 正常；Windows **锁屏界面或部分独占全屏游戏**截屏会是黑屏（可改用虚拟屏）；若单台手机连接卡死，服务端看门狗与前端 8 秒无帧重同步会自动恢复。 |
-| **摄像头打不开** | 先确认 Windows 设置 → 隐私和安全性 → 相机 → 打开「相机访问」与「**允许桌面应用访问相机**」，并关掉占用摄像头的微信/QQ/会议软件。双击 `检测摄像头.bat` 会生成详细排查报告 `摄像头检测.txt`。 |
+| **摄像头打不开 / 画面出现「请切换至实体摄像头使用该应用」** | 这句提示**不是本软件绘制的**，而是电脑里某个虚拟摄像头设备输出的占位画面。v4.13 起程序默认锁定编号、不再擅自跳号：① 在画面页「摄像头」下方「**编号**」下拉框依次切换（通常是 0 或 2）直到出现真实镜头画面，选中会自动保存到 `config.json`；② 若灯亮无画面或提示打不开，直接点「**重连**」立即重新打开（不受冷却限制），打不开时会自动保持电脑屏幕画面；③ 若所有编号都不行，检查 Windows 设置 → 隐私和安全性 → 相机 → 打开「相机访问」与「**允许桌面应用访问相机**」，并关掉占用摄像头的微信/QQ/会议软件；④ 双击 `检测摄像头.bat` 可生成 `摄像头检测.txt`，「系统」页导出的诊断报告也会附带当前摄像头编号与运行状态。 |
 | **任务管理器里有两个 exe / 想彻底关闭** | 正常：守护进程 + 主程序（双进程是崩溃自愈与热更新回滚机制的一部分）。要停止服务，请把两个 `phone-pc-monitor.exe` 都结束，或在任务管理器右键结束进程树。 |
 | **后台运行出问题去哪看日志** | 无窗口静默模式下所有运行日志写在程序同目录的 **`monitor-lan.log`**；热更新日志在 `updates/apply-update.log`。也可以运行 `phone-pc-monitor.exe --doctor` 或手机端「生成诊断报告」一键导出环境自检（报告自动隐藏 token 明文）。 |
 | **端口被占用** | 修改 `config.json` 的 `port` 或启动加 `--port 8080`，并重新以管理员运行 `开放防火墙.bat` 放行新端口。 |
