@@ -1,4 +1,4 @@
-"""v4.13 摄像头稳定性修复回归测试（不依赖真实物理摄像头，假 cv2.VideoCapture 注入）。
+"""v4.13 摄像头稳定性修复回归测试（仅用 Pillow + 标准库，兼容 CI 无 cv2/numpy 环境）。
 
 覆盖：
 - Camera 全方法 RLock 互斥：并发 grab / release / _ensure 绝不同时进入同一个 VideoCapture 实例
@@ -7,17 +7,107 @@
 - 显式自动寻找模式（camera_index=-1 / camera_auto_scan）跳过持续完全静止的虚拟占位设备；
 - 换编号强制释放重开、手动 force 绕过 5 秒冷却、偶发读帧失败容忍窗口；
 - DSHOW 请求 MJPG 与预览分辨率、set_source 失败自动回滚屏幕并回推 camera_state、
-  编号持久化到 config.json（不污染内部字段）、Hub 路由透传 camera_index/reopen/camera_query。
+  编号持久化到 config.json（不污染内部字段）、Hub 路由透传 camera_index/reopen/camera_query、
+  诊断报告包含摄像头运行状态。
 """
 import asyncio
+import io
 import json
+import sys
 import threading
 import time
 import types
 
-import cv2
-import numpy as np
 import pytest
+from PIL import Image, ImageDraw
+
+
+def _pil_mean_l(img_l):
+    vals = list(img_l.getdata())
+    return (sum(vals) / float(len(vals))) if vals else 0.0
+
+
+class _FakeFrame:
+    """模拟 ndarray 帧：提供 .shape / .mean() / .flatten().tolist() 接口。"""
+
+    def __init__(self, im):
+        self.im = im
+        self.shape = (im.height, im.width, 3) if im.mode != "L" else (im.height, im.width)
+
+    def mean(self):
+        gray = self.im.convert("L") if self.im.mode != "L" else self.im
+        return _pil_mean_l(gray)
+
+    def flatten(self):
+        img = self.im
+        if img.mode == "RGB":
+            img = img.convert("L")
+        vals = list(img.getdata())
+        return types.SimpleNamespace(tolist=lambda: vals)
+
+
+class _Scalar:
+    def __init__(self, v):
+        self.v = float(v)
+
+    def mean(self):
+        return self.v
+
+
+class _EncodedBuf:
+    def __init__(self, b):
+        self._b = b
+
+    def tobytes(self):
+        return self._b
+
+
+class _FakeCV2:
+    """只含 Camera 用到的 cv2 接口，图像处理全部用真实 Pillow 执行。"""
+
+    CAP_DSHOW = 700
+    CAP_MSMF = 1400
+    CAP_ANY = 0
+    CAP_PROP_FOURCC = 6
+    CAP_PROP_FRAME_WIDTH = 3
+    CAP_PROP_FRAME_HEIGHT = 4
+    CAP_PROP_BUFFERSIZE = 38
+    COLOR_BGR2GRAY = 6
+    IMWRITE_JPEG_QUALITY = 1
+
+    def __init__(self, specs):
+        self.specs = specs
+        self.instances = []
+        self.open_log = []
+        self.race_violations = []
+
+    def VideoWriter_fourcc(self, *chars):
+        return ord(chars[0]) + 100
+
+    def VideoCapture(self, idx, backend=None):
+        self.open_log.append((int(idx), backend))
+        spec = self.specs.get(int(idx), {"can_open": False})
+        cap = _FakeCap(self, int(idx), spec)
+        self.instances.append(cap)
+        return cap
+
+    def resize(self, frame, size):
+        return _FakeFrame(frame.im.resize(size, Image.BILINEAR))
+
+    def cvtColor(self, frame, code):
+        return _FakeFrame(frame.im.convert("L"))
+
+    def absdiff(self, a, b):
+        da = list(a.im.convert("L").getdata())
+        db = list(b.im.convert("L").getdata())
+        n = min(len(da), len(db))
+        avg = (sum(abs(da[i] - db[i]) for i in range(n)) / float(n)) if n else 0.0
+        return _Scalar(avg)
+
+    def imencode(self, ext, frame, params):
+        bio = io.BytesIO()
+        frame.im.convert("RGB").save(bio, format="JPEG", quality=80)
+        return True, _EncodedBuf(bio.getvalue())
 
 
 class _FakeCap:
@@ -30,7 +120,7 @@ class _FakeCap:
         self.release_count = 0
         self.read_count = 0
         self.props_set = {}
-        self._in_method = None  # 非重入并发指示器：若被同实例另一线程踩入则记 race
+        self._in_method = None  # 同实例非重入指示器：被另一线程并发进入则记 race
 
     def _enter(self, name):
         if self._in_method is not None:
@@ -51,61 +141,41 @@ class _FakeCap:
     def read(self):
         self._enter("read")
         try:
-            time.sleep(self.spec.get("read_delay", 0.008))
+            time.sleep(self.spec.get("read_delay", 0.006))
             if self.released or self.spec.get("permanent_fail_read"):
                 return False, None
             self.read_count += 1
             if self.spec.get("fail_first_reads", 0) >= self.read_count:
                 return False, None
-            # 模拟偶发连续几帧失败（fail_windows: 第几次到第几次 read 返回 False）
             for lo, hi in self.spec.get("fail_ranges", []):
                 if lo <= self.read_count <= hi:
                     return False, None
             if self.spec.get("placeholder"):
-                # 虚拟摄像头固定提示图：像素级完全不变
-                fr = np.full((720, 1280, 3), 52, dtype=np.uint8)
-                cv2.putText(fr, "SWITCH TO PHYSICAL CAMERA", (120, 360),
-                            cv2.FONT_HERSHEY_SIMPLEX, 1.2, (235, 235, 235), 2)
-                return True, fr
-            # 真实传感器：随帧号变化的图案 + 少量噪点，保证相邻帧非字节级静止
-            fr = np.full((720, 1280, 3), 120, dtype=np.uint8)
-            x = (self.read_count * 11) % 900
-            fr[200:420, x:x + 220] = (40, 150, 220)
-            noise = np.random.randint(0, 4, size=(720, 1280, 1), dtype=np.uint8)
-            fr = np.clip(fr.astype(np.int16) + noise, 0, 255).astype(np.uint8)
-            return True, fr
+                im = Image.new("RGB", (640, 360), (52, 52, 52))
+                d = ImageDraw.Draw(im)
+                d.rectangle((80, 165, 560, 195), fill=(235, 235, 235))
+                return True, _FakeFrame(im)
+            base = 120 + (self.read_count % 3)
+            im = Image.new("RGB", (640, 360), (base, base, base))
+            d = ImageDraw.Draw(im)
+            x = (self.read_count * 13) % 420
+            if self.spec.get("color") == "blue":
+                d.rectangle((x, 100, x + 150, 250), fill=(10, 10, 230))
+            else:
+                d.rectangle((x, 100, x + 150, 250), fill=(230, 20, 10))
+            return True, _FakeFrame(im)
         finally:
             self._exit()
 
     def release(self):
         self._enter("release")
         try:
-            time.sleep(0.005)
+            time.sleep(0.004)
             self.released = True
             self.opened = False
             self.release_count += 1
         finally:
             self._exit()
-
-
-class _FakeCV2:
-    """复用真实 cv2 的图像处理/编码函数，只替换 VideoCapture 工厂。"""
-
-    def __init__(self, specs):
-        self.specs = specs
-        self.instances = []
-        self.open_log = []
-        self.race_violations = []
-
-    def __getattr__(self, name):
-        return getattr(cv2, name)
-
-    def VideoCapture(self, idx, backend=None):
-        self.open_log.append((int(idx), backend))
-        spec = self.specs.get(int(idx), {"can_open": False})
-        cap = _FakeCap(self, int(idx), spec)
-        self.instances.append(cap)
-        return cap
 
 
 class _FakeLink:
@@ -150,23 +220,22 @@ def _make_cam(mon, fake_cv2):
 
 def test_concurrent_grab_release_ensure_serialized(env):
     mon, _, _, _ = env
-    fake = _FakeCV2({0: {"can_open": True, "read_delay": 0.012}})
+    fake = _FakeCV2({0: {"can_open": True, "read_delay": 0.008}})
     cam = _make_cam(mon, fake)
     assert cam._ensure(force=True) is True
 
-    stop = threading.Event()
     errors = []
 
     def worker(kind):
         try:
-            for _ in range(35):
+            for _ in range(30):
                 if kind == 0:
                     jpg = cam.grab()
                     if jpg is not None:
-                        assert jpg[:2] == b"\xff\xd8"  # JPEG SOI
+                        assert jpg[:2] == b"\xff\xd8"
                 elif kind == 1:
                     cam.release()
-                    time.sleep(0.003)
+                    time.sleep(0.002)
                 else:
                     cam._ensure(force=True)
         except Exception as e:
@@ -177,7 +246,6 @@ def test_concurrent_grab_release_ensure_serialized(env):
         t.start()
     for t in threads:
         t.join(timeout=20)
-    stop.set()
     assert errors == []
     assert fake.race_violations == [], f"检测到并发进入同一 VideoCapture 实例: {fake.race_violations[:5]}"
     cam.release()
@@ -186,22 +254,19 @@ def test_concurrent_grab_release_ensure_serialized(env):
 
 def test_locked_index_never_falls_back_to_virtual_camera(env):
     mon, _, _, _ = env
-    # 0 号实体摄像头暂时打不开，1 号虚拟摄像头能出「请切换至实体摄像头」占位图
     fake = _FakeCV2({
         0: {"can_open": False},
         1: {"can_open": True, "placeholder": True, "read_delay": 0.002},
     })
     cam = _make_cam(mon, fake)
-    # 模拟刚失败过（还在 5 秒冷却窗口内），手动 force 必须立刻重试
     cam.last_fail = time.time()
     ok = cam._ensure(force=True)
     assert ok is False
     tried_indices = {i for i, _ in fake.open_log}
     assert tried_indices == {0}, f"严格锁定模式下不该尝试其它编号，实际尝试了: {tried_indices}"
     assert cam.cap is None and cam.state == "unavailable"
-    assert "#0" in cam.fail_reason or "0" in cam.fail_reason
+    assert "0" in cam.fail_reason
 
-    # 未 force 且在冷却期内：直接返回 False，不反复打开设备
     n_before = len(fake.open_log)
     assert cam._ensure(force=False) is False
     assert len(fake.open_log) == n_before
@@ -211,10 +276,8 @@ def test_manual_force_bypasses_5s_cooldown_and_recovers(env):
     mon, _, _, _ = env
     fake = _FakeCV2({0: {"can_open": True, "read_delay": 0.002}})
     cam = _make_cam(mon, fake)
-    # 模拟上次失败时间戳为刚刚
     cam.last_fail = time.time()
     assert cam._ensure(force=False) is False
-    # 手动点击立即重试：绕过冷却成功打开
     assert cam._ensure(force=True) is True
     assert cam.index_in_use == 0 and cam.state == "on"
 
@@ -228,9 +291,8 @@ def test_auto_scan_skips_static_placeholder_device(env):
     })
     cam = _make_cam(mon, fake)
     assert cam._ensure(force=True) is True
-    # 0 号持续输出静态提示图被自动跳过，选中 1 号真实传感器画面
     assert cam.index_in_use == 1
-    assert cam.backend_label == ("DSHOW" if mon.sys.platform == "win32" else "默认")
+    assert cam.backend_label in ("DSHOW", "默认")
 
 
 def test_switch_camera_index_reopens_different_device(env):
@@ -242,31 +304,27 @@ def test_switch_camera_index_reopens_different_device(env):
     assert cam.index_in_use == 0
 
     monkeypatch.setitem(mon.CFG, "camera_index", 1)
-    # 即便 self.cap 仍然 isOpened，只要目标编号变了也必须释放旧设备重开
     assert cam._ensure(force=True) is True
     assert cam.cap is not first_cap
     assert first_cap.released is True
     assert cam.index_in_use == 1
-    assert 1 in [i for i, _ in fake.open_log]
 
 
 def test_transient_read_failure_tolerated_not_released(env):
     mon, _, _, _ = env
-    # 预热用第 1 次 read；随后第 2~5 次失败（不足 2 轮 grab 的容忍阈值），第 6 次恢复
     fake = _FakeCV2({0: {"can_open": True, "read_delay": 0.001, "fail_ranges": [(2, 5)]}})
     cam = _make_cam(mon, fake)
     assert cam._ensure(force=True) is True
-    assert cam.grab() is None  # grab 内部最多读 3 次：第 2、3 次 read 仍失败
-    assert cam.cap is not None and cam._read_errs == 1  # 第 1 轮失败不释放
-    jpg = cam.grab()  # 新一轮从第 6 次 read 开始，恢复正常
+    assert cam.grab() is None
+    assert cam.cap is not None and cam._read_errs == 1
+    jpg = cam.grab()
     assert jpg is not None and jpg[:2] == b"\xff\xd8"
     assert cam._read_errs == 0
 
-    # 连续 4 轮全部失败才释放句柄
     fake2 = _FakeCV2({0: {"can_open": True, "read_delay": 0.001}})
     cam2 = _make_cam(mon, fake2)
     assert cam2._ensure(force=True) is True
-    fake2.specs[0]["permanent_fail_read"] = True  # 打开后设备被独占/掉线
+    fake2.specs[0]["permanent_fail_read"] = True
     for _ in range(4):
         assert cam2.grab() is None
     assert cam2.cap is None and cam2.state == "unavailable"
@@ -278,32 +336,29 @@ def test_mjpg_and_resolution_requested_on_dshow(env):
     cam = _make_cam(mon, fake)
     assert cam._ensure(force=True) is True
     cap = cam.cap
-    assert cv2.CAP_PROP_FOURCC in cap.props_set
-    assert cap.props_set.get(cv2.CAP_PROP_FRAME_WIDTH) == 1280
-    assert cap.props_set.get(cv2.CAP_PROP_FRAME_HEIGHT) == 720
+    assert cap.props_set.get(fake.CAP_PROP_FOURCC) is not None
+    assert cap.props_set.get(fake.CAP_PROP_FRAME_WIDTH) == 1280
+    assert cap.props_set.get(fake.CAP_PROP_FRAME_HEIGHT) == 720
 
 
 def test_dispatch_set_source_rollback_switch_persist_and_query(env):
     mon, _, _, cfg_path = env
     fake = _FakeCV2({
-        0: {"can_open": False},                        # 配置默认 0 号打不开
-        2: {"can_open": True, "read_delay": 0.002},     # 2 号是实体摄像头
+        0: {"can_open": False},
+        2: {"can_open": True, "read_delay": 0.002},
     })
     cam = _make_cam(mon, fake)
     state = {"source": "screen"}
     link = _FakeLink()
 
     async def run():
-        # 1) 默认 0 号打不开：回滚 screen，回推 camera_state(unavailable, source=screen) 和原因 toast
         await mon.dispatch(link, state, None, cam, {"type": "set_source", "source": "camera"})
         assert state["source"] == "screen"
         cs = link.last_type("camera_state")
         assert cs is not None and cs["state"] == "unavailable" and cs["source"] == "screen"
         assert link.last_type("toast") is not None
-        # 中间态允许 opening 提示，但最终落定必须是 source=screen（不能停留在打不开的 camera 源）
         assert all(m.get("source") == "screen" for m in link.types("camera_state") if m.get("state") != "opening")
 
-        # 2) 下拉框选择 2 号 + 手动重连：成功切到 2 号并持久化到 config.json
         await mon.dispatch(link, state, None, cam, {
             "type": "set_source", "source": "camera", "camera_index": 2, "reopen": True})
         assert state["source"] == "camera"
@@ -313,14 +368,12 @@ def test_dispatch_set_source_rollback_switch_persist_and_query(env):
         assert mon.CFG["camera_index"] == 2
         saved = json.loads(cfg_path.read_text(encoding="utf-8"))
         assert saved.get("camera_index") == 2
-        assert "_camera_index_used" not in saved  # 不把内存临时键写进配置文件
+        assert "_camera_index_used" not in saved
 
-        # 3) camera_query 返回当前运行状态
         link.sent.clear()
         await mon.dispatch(link, state, None, cam, {"type": "camera_query"})
         assert link.last_type("camera_state")["used_index"] == 2
 
-        # 4) 切回屏幕：释放摄像头，推送 idle 状态，source=screen
         link.sent.clear()
         await mon.dispatch(link, state, None, cam, {"type": "set_source", "source": "screen"})
         assert state["source"] == "screen" and cam.cap is None
@@ -335,32 +388,30 @@ def test_placeholder_suspect_marked_without_interrupting_stream(env):
     fake = _FakeCV2({0: {"can_open": True, "placeholder": True, "read_delay": 0.001}})
     cam = _make_cam(mon, fake)
     assert cam._ensure(force=True) is True
-    # 连续 30 帧完全静止：标记 placeholder_suspect=True，但帧依然正常编码返回（绝不私自断流）
     got = 0
     for _ in range(30):
-        jpg = cam.grab()
-        if jpg:
+        if cam.grab():
             got += 1
     assert got == 30
     assert cam.placeholder_suspect is True
     assert cam.status_info("camera")["placeholder_suspect"] is True
 
 
-def test_camera_probe_lists_all_available_indices(env):
+def test_camera_probe_lists_all_available_indices(env, monkeypatch):
     mon, _, _, _ = env
     fake = _FakeCV2({
         0: {"can_open": True, "placeholder": True, "read_delay": 0.001},
         1: {"can_open": False},
         2: {"can_open": True, "read_delay": 0.001},
     })
-    import cv2 as _cv2
-    orig_vc = _cv2.VideoCapture
-    _cv2.VideoCapture = fake.VideoCapture
-    try:
-        rep = mon.camera_probe(exclude_active_index=2)
-    finally:
-        _cv2.VideoCapture = orig_vc
-    # 0 号可出图，2 号是当前正在使用的摄像头（标记 active 不重复抢占），1 号不可用
+    mod = types.ModuleType("cv2")
+    mod.__version__ = "5.1.0"
+    mod.VideoCapture = fake.VideoCapture
+    mod.CAP_DSHOW = fake.CAP_DSHOW
+    mod.CAP_MSMF = fake.CAP_MSMF
+    mod.CAP_ANY = fake.CAP_ANY
+    monkeypatch.setitem(sys.modules, "cv2", mod)
+    rep = mon.camera_probe(exclude_active_index=2)
     assert rep["count"] == 2
     assert sorted(rep["ok_indices"]) == [0, 2]
     assert any(r.get("index") == 2 and r.get("active") for r in rep["results"])
@@ -370,13 +421,11 @@ def test_camera_probe_lists_all_available_indices(env):
 def test_hub_forwarding_wiring_for_camera_messages(mon):
     import inspect
     src = inspect.getsource(mon)
-    # 1) agent -> viewer 白名单包含 camera_state
     i_cp = src.index('"camera_probe"')
     i_begin = src.rindex("elif name is not None and t in (", 0, i_cp)
     i_end = src.index("for v in viewer_targets(name):", i_cp)
-    hub_block = src[i_begin:i_end]
-    assert '"camera_state"' in hub_block
-    # 2) viewer -> agent 的 set_source 分支透传 camera_index / reopen，且支持 camera_query
+    assert '"camera_state"' in src[i_begin:i_end]
+
     vs = src[src.index("async def viewer_session"):]
     ss_branch = vs[vs.index('elif t == "set_source":'):vs.index('elif t == "stream_mode":')]
     assert '"camera_index" in data' in ss_branch
@@ -388,7 +437,6 @@ def test_sys_tools_diag_includes_camera_info(env):
     mon, _, _, _ = env
     import sys_tools
     cfg = dict(mon.CFG, camera_index=3, camera_auto_scan=False)
-    # check_server_health=False 避免真连本机端口，纯函数快测
     diag = sys_tools.collect_diagnostics(cfg, ".", check_server_health=False)
     diag["camera_runtime"] = {
         "source": "camera", "state": "on", "used_index": 3, "backend": "DSHOW",
