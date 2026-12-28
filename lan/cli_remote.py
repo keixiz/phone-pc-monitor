@@ -23,6 +23,7 @@ import base64
 import importlib.util
 import json
 import os
+import uuid
 import re
 import sys
 import urllib.error
@@ -336,12 +337,18 @@ async def _cmd_shot(args, cfg: dict, here: str) -> int:
     deadline = started + args.timeout
     pending_header = False
     last_resync = 0.0
+    req_id = uuid.uuid4().hex
+    try:
+        await ws.send_json({"type": "snapshot_jpeg", "req_id": req_id})
+    except Exception:
+        pass
 
     try:
         while True:
             now = loop.time()
-            if not pending_header and now - started > 1.0 and now - last_resync > 1.0:
+            if not pending_header and now - last_resync > 0.8:
                 await ws.send_json({"type": "resync"})
+                await ws.send_json({"type": "snapshot_jpeg", "req_id": req_id})
                 last_resync = now
             remaining = max(0.1, deadline - now)
             kind, payload = await _recv(ws, min(remaining, args.timeout))
@@ -365,8 +372,12 @@ async def _cmd_shot(args, cfg: dict, here: str) -> int:
 
             if kind != "json" or not isinstance(payload, dict):
                 continue
-            if payload.get("type") == "frame":
+            if payload.get("type") == "snapshot_jpeg_result" and str(payload.get("req_id") or "") == req_id:
                 pending_header = True
+                continue
+            if payload.get("type") == "frame":
+                # H.264 流的分片不是 JPEG 文件，跳过对应二进制体；仅保存独立 JPEG 帧
+                pending_header = (payload.get("codec") != "h264")
                 continue
             if _offline(payload):
                 return _fail(1, str(payload.get("text", "没有在线电脑")), args.json)

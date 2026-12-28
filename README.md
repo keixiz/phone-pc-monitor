@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.14">
+<a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.15">
   <img src="docs/readme/banner.png" alt="Phone PC Monitor - 手机浏览器就是你的随身电脑控制台" width="100%" />
 </a>
 
@@ -12,17 +12,17 @@
 </p>
 
 <p>
-  <a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.14"><img src="https://img.shields.io/github/v/release/keixiz/phone-pc-monitor?style=flat-square&color=d8b878&label=Release" alt="Release"></a>
+  <a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.15"><img src="https://img.shields.io/github/v/release/keixiz/phone-pc-monitor?style=flat-square&color=d8b878&label=Release" alt="Release"></a>
   <a href="https://github.com/keixiz/phone-pc-monitor/releases"><img src="https://img.shields.io/github/downloads/keixiz/phone-pc-monitor/total?style=flat-square&color=6ec3ff&label=Downloads" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-6ec3ff?style=flat-square&logo=windows&logoColor=white" alt="Platform">
   <img src="https://img.shields.io/badge/Python-3.8%2B%20(CI%203.12)-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
-  <a href="#tests"><img src="https://img.shields.io/badge/pytest-278%20passed-52d273?style=flat-square" alt="Tests"></a>
+  <a href="#tests"><img src="https://img.shields.io/badge/pytest-283%20passed-52d273?style=flat-square" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-d8b878?style=flat-square" alt="License"></a>
   <a href="https://github.com/keixiz/phone-pc-monitor/stargazers"><img src="https://img.shields.io/github/stars/keixiz/phone-pc-monitor?style=flat-square&color=f1d59b&label=Stars" alt="Stars"></a>
 </p>
 
 <p>
-  <a href="https://github.com/keixiz/phone-pc-monitor/releases/download/v4.14/phone-pc-monitor-win.zip"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20%E7%AB%8B%E5%8D%B3%E4%B8%8B%E8%BD%BD-Windows%20v4.14%20%E6%AD%A3%E5%BC%8F%E7%89%88%20(zip)-d8b878?style=for-the-badge&labelColor=1a1b20" alt="立即下载 Windows v4.14" height="38"></a>
+  <a href="https://github.com/keixiz/phone-pc-monitor/releases/download/v4.15/phone-pc-monitor-win.zip"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20%E7%AB%8B%E5%8D%B3%E4%B8%8B%E8%BD%BD-Windows%20v4.15%20%E6%AD%A3%E5%BC%8F%E7%89%88%20(zip)-d8b878?style=for-the-badge&labelColor=1a1b20" alt="立即下载 Windows v4.15" height="38"></a>
   &nbsp;
   <a href="#quickstart"><img src="https://img.shields.io/badge/%F0%9F%9A%80%20%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B-%E4%BD%BF%E7%94%A8%E6%95%99%E7%A8%8B-f5f2ea?style=for-the-badge&labelColor=1a1b20" alt="快速开始" height="38"></a>
 </p>
@@ -48,6 +48,7 @@
 
 | 亮点 | 说明 |
 |---|---|
+| 🎬 **H.264 视频流引擎，告别逐帧 JPEG 卡顿（v4.15）** | 用 **PyAV `libx264` 帧间预测编码**（内嵌 FFmpeg DLL，电脑无需装 `ffmpeg`）替代旧版每秒 3~5 张 JPEG 大图：编码端 `veryfast + zerolatency` 低延迟软编，封装 **fMP4** 经 WebSocket 推送，手机浏览器 **MSE（MediaSource Extensions）原生解码播放**。同画面 1080p 基准实测流量比 JPEG q80 **节省 92.6%（约 1/13.5）**，省出的带宽让帧率可直冲 30fps 且画质更高清。面板「视频编码」支持 **H.264 视频流 / JPEG 兼容模式** 一键切换，**最后一帧定格无缝过渡零白屏**；浏览器不支持 MSE 或运行异常时**自动回退 JPEG** 并提示。 |
 | 🎛️ **画质四维独立，不再三档绑死** | **分辨率 / 帧率 / 码率上限 / 色度** 四个维度互不绑定，改一项其余不动。**`4:4:4 文字清晰`** 关闭色度抽样（`subsampling=0`），代码与彩色小字边缘不发虚、无彩边，且**纯软件编码无需显卡**；看视频切 `4:2:0 省流` 更省带宽。 |
 | ⚙️ **双环码控，带宽真压得下来** | 内环 `BitrateLimiter` 按原始编码字节动态调 JPEG 质量（4:4:4 保底质量 40 护住文字），外环 `TokenBucketShaper` 令牌桶硬限发送码率。原生 2K 4:4:4 设 3M 上限，实测从 **35.45 Mbps 压到 3.06 Mbps**（缩小 11.6 倍）且尺寸不缩水。 |
 | 🧠 **弱网自动阶梯 + 按设备记忆** | 「弱网自动降档」**只动设为「自动」的维度**——你手动锁死的 `720p` 或 `4:4:4` 绝不会被偷偷改掉。设置原子落盘 `quality_prefs.json` 绑定设备，刷新、断线重连甚至**重启服务端进程**都自动恢复。 |
@@ -64,6 +65,15 @@
 ## 📸 界面实拍
 
 > 以下均为 **真实界面实拍图**，统一黑金深色视觉，底部 5 大标签（画面 / 控制 / 声音 / 系统 / 更新）+ 顶部实时状态胶囊。
+
+### 🎬 视频编码双引擎 · H.264 生效态 / JPEG 兼容态（v4.15 实拍）
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/ui-shots/h264-v415-mobile.png" alt="H.264 视频流生效面板" height="520" /><br><sub><b>H.264 视频流模式</b> · 绿色「H.264 生效中」徽标 · 显示实时分辨率与编码帧率</sub></td>
+    <td align="center" width="50%"><img src="docs/ui-shots/h264-v415-jpeg-mode.png" alt="JPEG 兼容模式面板" height="520" /><br><sub><b>JPEG 兼容模式</b> · 「兼容模式」徽标 · 一键切回逐帧独立编码</sub></td>
+  </tr>
+</table>
 
 ### 1️⃣ 画质四维独立 · 全屏毛玻璃弹窗 · 电脑声音推流
 
@@ -131,7 +141,7 @@
 
 ### 方式一：下载编译好的 exe（推荐，被控电脑不用装 Python）
 
-1. **下载**：点上方 [立即下载 v4.14 正式版 zip](https://github.com/keixiz/phone-pc-monitor/releases/download/v4.14/phone-pc-monitor-win.zip)，解压到一个**可写的文件夹**（如桌面或 `D:\phone-pc-monitor`，避免直接放 `C:\Program Files` 导致热更新无写权限）。
+1. **下载**：点上方 [立即下载 v4.15 正式版 zip](https://github.com/keixiz/phone-pc-monitor/releases/download/v4.15/phone-pc-monitor-win.zip)，解压到一个**可写的文件夹**（如桌面或 `D:\phone-pc-monitor`，避免直接放 `C:\Program Files` 导致热更新无写权限）。
    - 包内包含 `phone-pc-monitor.exe`（单文件自带 Python 运行时，**无黑窗口静默运行**）、`static/index.html`、`update-manifest.json`、`开放防火墙.bat`、`预设配置.bat`、`开机自启.bat`、`后台启动.vbs`、热点与摄像头检测脚本等。
 2. **放行防火墙（仅首次）**：右键 **`开放防火墙.bat`** → **以管理员身份运行**（放行默认 TCP `8000` 端口）。
 3. **启动程序**：双击 **`phone-pc-monitor.exe`**（或先双击 `预设配置.bat` 生成带强随机 token 的 `config.json`）。首次运行会在 exe 旁自动生成：
@@ -239,6 +249,8 @@ Windows 下也可以直接双击 `lan/启动.bat`（自动检查并安装依赖�
 
 | 维度 / 功能 | 可选值与行为 |
 |---|---|
+| **视频编码 `video_codec`** | `h264`（默认，H.264 视频流：WebSocket 推送 fMP4，前端 MSE 解码，码率受上方「码率上限」实时原地调节，编码器按真实采集间隔写入时间戳不卡死不慢放）/ `jpeg`（兼容模式：逐帧独立 JPEG 编码，所有设备可用） |
+| **编码引擎自适应保护** | H.264 生效期间若网络 RTT 升高，只原地平滑下调编码码率（`set_bitrate`，不重建编码器、不闪屏），**不误判为画质档位问题去降清晰度**；解码器写入积压时前端主动丢弃过期 P 帧并请求下一关键帧追帧，恢复后保持实时不越落越后 |
 | **分辨率 `res`** | `自动` / `原生`（被控当前桌面分辨率，支持 2K+）/ `1440p` / `1080p` / `720p` |
 | **帧率 `fps`** | `自动` / `30` / `60` / `90` / `120` / `144` fps |
 | **码率上限 `mbps`** | `自动` / `2M` / `5M` / `10M` / `20M` / `40M` / `80M`（Mbps，真实出流上限） |
@@ -313,6 +325,7 @@ Windows 下也可以直接双击 `lan/启动.bat`（自动检查并安装依赖�
 | `--https` | 启用自签 HTTPS（自动生成 `cert.pem`/`key.pem`，手机麦克风「按住说话」必需） |
 | `--demo` / `--no-agent` | `--demo` 用合成画面自测；`--no-agent` 只启动服务器不采集本机画面 |
 | `--probe` | 只做摄像头检测并写出 `摄像头检测.txt` 后退出（也可双击 `检测摄像头.bat`） |
+| `--self-test-codec [结果.json]` | 编码器自检：用内置 PyAV `libx264` 试编并回读 30 帧测试画面（不启动网络服务，结束即退出），输出 JSON 报告；CI 打包后自动执行此自检 |
 | `--no-guardian` | 不启动守护进程（仅调试用；正常模式默认带守护进程看门狗） |
 
 ### 公网隧道
@@ -370,6 +383,7 @@ python lan/monitor-lan.py --doctor                                              
 | `name` / `source` | 主机名 / `"screen"` | 设备显示名称与默认画面源 |
 | `https` | `false` | 设为 `true` 开启自签 HTTPS（需要手机麦克风权限时必开） |
 | `jpeg_quality` / `fps` | 配置基准值 | 传统静态画质基准与目标帧率；切过新画质面板后优先使用按设备记忆的 `quality_prefs.json` |
+| `video_codec` | `"h264"` | 默认视频编码：`"h264"`（视频流引擎）或 `"jpeg"`（兼容模式）；页面「视频编码」按钮切换即时生效 |
 | `adaptive_stream` | `true` | 弱网自适应流控总开关（与画质面板「弱网自动降档」联动） |
 | `show_cursor` | `true` | Windows 截屏是否叠画鼠标指针（mss 原生不抓光标） |
 | `skip_still_frames` / `frame_keepalive_seconds` | `false` / 心跳间隔秒 | 是否跳过完全静止帧及静止补帧间隔；默认持续推流保证手感 |
@@ -390,7 +404,8 @@ python lan/monitor-lan.py --doctor                                              
 - **GitHub Actions 云端打包（本地零 Python 环境）**：
   - 工作流：[`.github/workflows/build-windows-exe.yml`](.github/workflows/build-windows-exe.yml)（`windows-latest` + Python `3.12` + PyInstaller）。
   - 推 `main` 分支或在 Actions 页手动 **Run workflow**：构建完成后在该次运行页面底部下载 `phone-pc-monitor-windows` Artifact。
-  - 推 **`v*` 标签**（如 `v4.12`）或发布 Release：自动执行 `tools/check_version.py` **校验 tag 与代码 `APP_VERSION` 一致**，再打包并用 `tools/make_dist_zip.py` 生成包含 `phone-pc-monitor.exe`、`static/index.html`、`update-manifest.json` 等完整文件的 `phone-pc-monitor-win.zip` 并发布到 **GitHub Releases**（免登录直接下载）。
+  - 推 **`v*` 标签**（如 `v4.15`）或发布 Release：自动执行 `tools/check_version.py` **校验 tag 与代码 `APP_VERSION` 一致**，再打包并**真实运行 `phone-pc-monitor.exe --self-test-codec` 验证 PyAV/libx264 已正确内嵌可编码**，最后用 `tools/make_dist_zip.py` 生成包含 `phone-pc-monitor.exe`、`static/index.html`、`update-manifest.json` 等完整文件的 `phone-pc-monitor-win.zip` 并发布到 **GitHub Releases**（免登录直接下载）。
+  - 打包依赖 `lan/requirements.txt` 已锁定 `av==19.1.0`，PyInstaller 通过 `lan/pyinst_hooks/hook-av.py` + `--collect-all av` 连同 FFmpeg DLL（`av.libs`）一起内嵌进单文件 exe，**被控电脑无需另行安装 FFmpeg**。因内置视频编码库，安装包体积会比纯 JPEG 旧版有所增大（属正常现象）。
 - 保姆级图文教程（Fork、手动触发、下载、首次运行）：[docs/build-windows-exe.md](docs/build-windows-exe.md)。
 
 ---
@@ -398,7 +413,7 @@ python lan/monitor-lan.py --doctor                                              
 <a id="tests"></a>
 ## ✅ 测试与真实性能数据
 
-仓库重视「真跑验证」而不是只写界面。当前全量测试 **`python3 -m pytest -q` → `278 passed`**，覆盖画质引擎、音频编解码、输入协议、局域网发现、虚拟屏、服务化、IME 探测、接线回归与 demo 冒烟：
+仓库重视「真跑验证」而不是只写界面。当前全量测试 **`python3 -m pytest -q` → `283 passed`**（同时验证屏蔽 `cv2`/`numpy`/`av` 的纯标准库 CI 环境：**`282 passed, 1 skipped`**），覆盖画质引擎、音频编解码、输入协议、局域网发现、虚拟屏、服务化、IME 探测、接线回归与 demo 冒烟：
 
 | 测试文件 | 覆盖范围 |
 |---|---|
@@ -409,6 +424,7 @@ python lan/monitor-lan.py --doctor                                              
 | `test_vdisplay.py` / `test_vdisplay_setup.py` | 虚拟屏插槽状态机、宽限回收、驱动安装流程 |
 | `test_service_install.py` / `test_ext_modules.py` | 服务自启安装/状态/卸载参数生成、外部扩展模块行为 |
 | `test_core.py` / `test_wiring_ext.py` / `test_smoke_demo.py` | 版本比较、路径防穿越、sha256 缓存、P0/P1 接线、`--demo` 真进程冒烟与画面收帧 |
+| `test_h264_stream.py` / `test_touch_modes.py` | H.264 Annex-B/AVCC 解析、fMP4 init/moof/mdat 盒封装与解码回读、码率原地调节、WebSocket 路由双引擎切换、`ViewerOut` 保序队列丢帧等 IDR、版本一致性；触控三档前后端防误触 |
 
 ### 真进程零 mock E2E + 真浏览器 CDP 联调实测
 
@@ -423,6 +439,28 @@ python lan/monitor-lan.py --doctor                                              
 | 四维独立与档位兼容 | 真点击面板按钮改单项维度 + 旧三档切换 | 改一项其余三项保持不变；旧「流畅/均衡/省流」正常映射；浏览器解码帧 100% 为目标分辨率 |
 | 持久化记忆恢复 | 设 `1080p/60/40M/4:4:4` 后刷新 + 杀掉服务端重启 | 重新打开页面按钮与画面全部恢复为 `1080p / 60fps / 40M / 4:4:4` |
 | 音频与有声录屏 | ADPCM 压缩、AAC 混音录制 | Python/JS 编解码逐字节一致；`ffprobe` 实测 MP4 同时含视频轨与 **`aac` 音轨** |
+
+### H.264 视频流引擎真编码基准与浏览器 E2E 实测（v4.15 新增）
+
+**① 同画面压缩比实测**（合成 1920×1080 文字+移动窗口桌面，连续 90 帧 = 30fps 跑 3 秒，真 `PyAV 19.1.0 libx264 veryfast tune=zerolatency` 编码 vs Pillow JPEG q80 `subsampling=2`）：
+
+| 编码方案 | 3 秒总字节（含封装 init） | 等效码率 | 平均每帧字节 | 平均编码耗时 | 流量对比 |
+|---|---:|---:|---:|---:|---|
+| 旧方案：逐帧 JPEG q80（4:2:0） | **12,799.8 KB**（约 12.5 MB） | 34.95 Mbps | 142.2 KB | 5.2 ms/帧 | 基准（100%） |
+| 新方案：H.264 fMP4（ABR 上限 16M） | **947.1 KB**（约 0.92 MB） | **2.59 Mbps** | **10.5 KB** | 12.15 ms/帧 | **省流 92.6%（约为 1/13.5）** |
+
+> 说明：2.59 Mbps 是 `max_kbps=16M` 上限下的自然码率（桌面大部分区域静止，帧间残差极小）；当你调高「码率上限」时，编码器可分配更多比特保留高速运动细节。编码平均 12.15 ms/帧远低于 30fps 所需的 33.3 ms 帧预算，在普通多核桌面 CPU 上具备跑满 30fps 的算力余量；前端解码则由浏览器 MSE 调用设备原生解码能力。
+
+**② 真 Chromium 浏览器端到端联调**（真实子进程 `--demo` 服务端 + 手机尺寸 Chromium 页面，MSE 实收实播，零 mock）：
+
+| 场景 | 实测结果 |
+|---|---|
+| H.264 起播与画面 | `MediaSource` 就绪、codec `avc1.640032`（High@L5.0），`<video>` 实测 `1920×1080`、`paused=false`、canvas 采样非黑，`currentTime` 按真实采集时间轴 1:1 线性推进 |
+| H.264 下直触坐标精度 | 切「直触」点击归一化 `(0.25,0.30)`、`(0.50,0.50)`、`(0.75,0.70)`，服务端 `do_mouse` 实收像素坐标 `(480,324)` / `(960,540)` / `(1440,756)`，分毫不差 |
+| H.264 → JPEG 切换 | `<video>` 定格最后一帧直至 `<img>` 首张新 JPEG 加载完成再切换，**全程不白屏**；状态徽标切为「兼容模式」，`activeCodec` 同步为 `jpeg` |
+| JPEG → H.264 切换 | 后端原地重建编码器并下发新 `init`，前端复用同 `mime` 的 `SourceBuffer` 追加新 init 段，无需刷新页面 2.8 秒内恢复播放 |
+| 连续 10 秒稳定性 | 画质引擎 `level` 集合恒为 `[0]`（零误降档），MSE 队列最大积压 `0`，播放时钟持续平滑推进 |
+| 写入阻塞追帧恢复 | 模拟解码写入暂停 1.6 秒后恢复，前端自动丢弃过期帧追平到实时，`queued` 回落到 `0` 并继续正常播放；全程 **JS 错误 `0`** |
 | 局域网发现安全 | 正确 token / 错误 token 广播探测 | 正确 token 正常搜到；**错误 token 发现数为 0** |
 | 前端联调与移动端适配 | 真按钮点击、全屏弹窗、弱网模拟、多尺寸视口 | 联调 11 组全部通过，375px / 430px 手机竖屏**零横向溢出**，控制台 `pageErrors = 0` |
 
@@ -481,7 +519,19 @@ phone-pc-monitor/
 
 ## 📝 更新记录
 
-### v4.14（2026-12-28 · 当前正式版）
+### v4.15（2026-12-28 · 当前正式版）
+
+**视频编码引擎升级：H.264 视频流（PyAV `libx264` → fMP4 → WebSocket → 浏览器 MSE）+ JPEG 兼容双引擎**：针对「视频又卡又糊」专项重构：
+
+- **从逐帧 JPEG 升级为真视频编码**：旧版画面默认均衡档仅 3fps、流畅档 5fps，每秒只传 3~5 张约 142KB 的 1080p JPEG，既卡又占带宽。v4.15 内嵌 PyAV `libx264`（`veryfast` 预设 + `zerolatency` 零延迟调优 + 帧间预测）编码为 H.264 码流，后端自研纯 Python fMP4 封装器切成 `moof+mdat` 分片经 WebSocket 二进制帧下发，手机浏览器通过 `MediaSource` / `SourceBuffer` 原生解码播放，帧头带 SPS/PPS 关键参数集与单调递增序列号。
+- **新增「视频编码」切换面板与自动兜底**：「画面 → 画质与清晰度」卡片新增「H.264 视频流 / JPEG 兼容模式」按钮、状态徽标（`H.264 生效中` / `兼容模式` / 自动回退提示）与实时编码信息文案。默认开启 `h264`；不支持 MSE H.264 的浏览器自动回退 JPEG，运行中若解码异常连续失败也自动切回 JPEG 不黑屏。配置项 `video_codec`（默认 `"h264"`）持久化记忆。
+- **编码器稳定不抖动、时间轴按真实采集间隔精准推进**：编码上下文按 `(宽, 高, 帧率档)` 缓存复用，改「码率上限」走 `cc.bit_rate` 原地调整不重建编码器、不重发 `init`；即使参数微调导致 `init` 更新，也只在字节真正变化时才递增 `gen` 下发新 init。封装时间戳 `tfdt`/时长按相邻帧真实采集间隔 `dt_sec` 累加，软编帧率波动时播放时钟依然 1:1 走秒，绝不慢放卡死。`init` 段生成不重置时间轴与序列号。
+- **前端同 mime 原地续播与零白屏切换**：分辨率档位调整触发新 init 时，若 codec mime 不变则复用当前 `SourceBuffer` 队列续接新 init 与关键帧（`currentTime` 不归零、不重建 `MediaSource`）。从 H.264 切回 JPEG 时先暂停 `<video>` 定格最后一帧，等 `<img>` 首张 JPEG `load` 后再隐藏 `<video>` 释放解码器，双向切换无白屏；1 秒播放守护检测 `paused && readyState >= 2` 自动续播。
+- **有界保序发送队列与追帧机制**：后端 `ViewerOut` 为 H.264 增加有界保序队列 `vqueue`（正常帧按序一帧不丢，仅当积压 ≥5 帧判定真拥塞才清空并置 `needs_keyframe` 等待每秒一次的自然 GOP 关键帧，不频繁强插 IDR 防码率尖峰）；JPEG 独立帧仍走单槽覆盖。前端 `SourceBuffer` 写入积压超阈值时主动丢弃过期非关键段追赶实时。
+- **H.264 专属码控策略与触控坐标适配**：`_active_codec == "h264"` 时弱网反馈只原地平滑调节码率上限，不触发 JPEG 画质 `stepper` 降清晰度档位（实测连续 10 秒 `level` 恒为 0）。直触/触控板坐标计算兼容 `<video>` 元素尺寸与比例，实测 H.264 画面下直触点按像素坐标分毫不差。`video_control` 的 `keyframe` 动作只置 `keyframe_req` 请求标志，不连带重发 `video_init`。
+- **CLI 定向截图兼容与 PyInstaller / CI 内嵌自检**：`lan/cli_remote.py` 的 `--shot` 定向快照协议同时兼容 H.264 与 JPEG 客户端；新增 `--self-test-codec` 命令行自检入口（免服务启动编解 30 帧输出 JSON），PyInstaller 新增 `pyinst_hooks/hook-av.py` 与 `--collect-all av` 内嵌 FFmpeg DLL（`av.libs` 目录自举加载），GitHub Actions 打包后强制执行 exe 自检通过才发布 zip。
+
+### v4.14（2026-12-28）
 
 **触控交互逻辑重构与摄像头误触修复**：针对「触控关不掉 / 选触控板也像直触 / 切到摄像头还能触控电脑」三个反馈专项修复：
 
@@ -610,6 +660,7 @@ v4.12 是一次大规模体验与架构升级，包含画质四维重做、音�
 | **后台运行出问题去哪看日志** | 无窗口静默模式下所有运行日志写在程序同目录的 **`monitor-lan.log`**；热更新日志在 `updates/apply-update.log`。也可以运行 `phone-pc-monitor.exe --doctor` 或手机端「生成诊断报告」一键导出环境自检（报告自动隐藏 token 明文）。 |
 | **端口被占用** | 修改 `config.json` 的 `port` 或启动加 `--port 8080`，并重新以管理员运行 `开放防火墙.bat` 放行新端口。 |
 | **exe 升级或自启后启动报错、找不到 DLL** | 不要手动从旧进程环境变量里拉起 exe；直接双击新目录里的 `phone-pc-monitor.exe`。程序的热更新脚本与守护进程已内置清理 PyInstaller `_MEIPASS` 临时环境变量的逻辑。 |
+| **H.264 视频流和 JPEG 兼容模式怎么选？为什么安装包变大了？** | 日常远控优先保持默认「**H.264 视频流**」：帧间压缩只传画面变化部分，同画面流量比逐帧 JPEG 省约 92%，帧率更高更流畅，画质上限也更高。若遇到极个别老浏览器无法播放 H.264，程序会自动回退 JPEG，也可手动点「JPEG 兼容模式」。安装包因内嵌 PyAV / FFmpeg 编码动态库（无需电脑另装 FFmpeg）体积有所增大，解压后仍是一个独立 exe，热更新上传 zip 即可原位升级。 |
 
 ---
 

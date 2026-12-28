@@ -13,6 +13,9 @@ pynput==1.8.2
 opencv-python-headless==5.1.0.95
 numpy==2.5.5
 
+# H.264 视频流硬编解码支持（内嵌 libx264，浏览器 MSE 硬解播放，免外挂 ffmpeg）
+av==19.1.0
+
 # 自签 HTTPS 证书（手机麦克风/按住说话需要）
 cryptography==51.0.1
 

@@ -107,7 +107,7 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.14"
+APP_VERSION = "4.15"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -166,6 +166,7 @@ DEFAULT_CONFIG = {
     "vdisplay_auto_reclaim": True,    # 断线宽限后自动回收虚拟屏并恢复物理屏拓扑
     "vdisplay_disconnect_physical": False,  # 启用虚拟屏时拓扑级断开物理屏（物理屏真黑，鼠标移不醒）
     "jpeg_quality": 70,
+    "video_codec": "h264",       # 画面编码：h264 视频流（内嵌 PyAV H.264 编码，省流高清低延迟）/ jpeg 兼容图片流
     "motion_threshold": 8.0,
     "skip_still_frames": False,       # 屏幕画面不变时是否跳过发送（默认关：保证画面持续刷新）
     "frame_keepalive_seconds": 1.0,   # 开启跳帧时，静止画面最多隔多少秒补一帧
@@ -237,6 +238,21 @@ def _persist_camera_index(idx):
         log.warning("读取 config.json 以保存摄像头编号失败，使用内存副本: %s", e)
         disk = {k: v for k, v in CFG.items() if not str(k).startswith("_")}
     disk["camera_index"] = int(idx)
+    save_config(disk)
+
+
+def _persist_cfg_key(key, value):
+    """只把单个配置键写回磁盘 config.json，保留用户在磁盘上的其它设置。"""
+    disk = {}
+    try:
+        if os.path.isfile(CONFIG_PATH):
+            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+                disk = json.load(f) or {}
+            if not isinstance(disk, dict):
+                disk = {}
+    except Exception:
+        disk = {k: v for k, v in CFG.items() if not str(k).startswith("_")}
+    disk[key] = value
     save_config(disk)
 
 
@@ -831,6 +847,7 @@ def parse_args(argv=None):
     ap.add_argument("--download", metavar="REMOTE", help="下载被控电脑上的文件到本地")
     ap.add_argument("--out", default="", help="CLI 输出保存路径（--shot/--download/--doctor）")
     ap.add_argument("--json", dest="cli_json", action="store_true", help="CLI 以 JSON 格式输出")
+    ap.add_argument("--self-test-codec", nargs="?", const="codec_selftest.json", default=None, metavar="JSON_PATH", help=argparse.SUPPRESS)
     ap.add_argument("--url", default="", help="远程服务地址，如 http://192.168.1.10:8000（默认本机 config 端口）")
     ap.add_argument("--token", dest="cli_token", default="", help="连接远端服务用的访问令牌（默认取本机 config.json 的 token）")
     ap.add_argument("--timeout", dest="cli_timeout", type=float, default=0.0, help="CLI 等待回包超时秒数（配合 --exec/--shot/--devices 等）")
@@ -1207,6 +1224,21 @@ def _qeng_hint_text():
     return "检测到网络带宽紧张，已临时降低自动画质项，网络恢复后将自动回升%s" % manual_note
 
 
+def _with_codec_fields(d, state):
+    try:
+        st = state if isinstance(state, dict) else (ENGINE_STATE.get("state") or {})
+        want = _h264_cfg_mode()
+        active = "h264" if (want == "h264" and st.get("source", "screen") == "screen"
+                            and _H264.get("enc") is not None and _H264.get("available") is not False) else "jpeg"
+        d["video_codec"] = want
+        d["active_codec"] = active
+        d["codec_supported"] = bool(_H264.get("available")) if _H264.get("available") is not None else True
+        d["codec_reason"] = str(_H264.get("fail_reason") or "")
+    except Exception:
+        pass
+    return d
+
+
 def build_quality_state(state=None):
     """构造 quality_state 回包（max_kbps 为已解析好的当前生效上限，单位 kbps）。"""
     state = state if isinstance(state, dict) else {}
@@ -1223,7 +1255,7 @@ def build_quality_state(state=None):
         tw = int(nw * ratio) & ~1
         th = int(nh * ratio) & ~1
         choice_out = {"res": "auto", "fps": 0, "mbps": 0, "yuv444": False}
-        return {
+        return _with_codec_fields({
             "type": "quality_state", "choice": choice_out, "fit_hz": _QENG["fit_hz"],
             "target_w": max(2, tw), "target_h": max(2, th), "target_fps": max(1, fps),
             "max_kbps": qp.auto_kbps(max(2, tw), max(2, th), max(1, fps)),
@@ -1235,9 +1267,9 @@ def build_quality_state(state=None):
             "reason": "legacy_mode", "hint": "",
             "host_hz": _qeng_host_hz(), "native_w": nw, "native_h": nh,
             "jpeg_quality": int(STREAM.get("quality", 70) or 70),
-        }
+        }, state)
     yuv = bool(choice["yuv444"])
-    return {
+    return _with_codec_fields({
         "type": "quality_state",
         "choice": {"res": choice["res"], "fps": choice["fps"], "mbps": choice["mbps"], "yuv444": yuv},
         "fit_hz": int(_QENG["fit_hz"] or 0),
@@ -1260,7 +1292,7 @@ def build_quality_state(state=None):
         "native_w": int(_qeng_native_dims()[0]),
         "native_h": int(_qeng_native_dims()[1]),
         "jpeg_quality": int(STREAM.get("quality", 70) or 70),
-    }
+    }, state)
 
 
 def _qeng_on_feedback(state, data):
@@ -1285,10 +1317,41 @@ def _qeng_on_feedback(state, data):
         except Exception:
             pass
     _QENG["last_step_ts"] = time.monotonic()
+    # H.264 视频流生效期间：自适应只平滑调编码码率（原地 set_bitrate，不闪屏不降清晰度档），
+    # 不走 JPEG 的分辨率阶梯降档，避免软编 CPU 波动/画面静止被误判网络饥饿而越降越糊。
+    if state.get("source", "screen") == "screen" and state.get("_active_codec") == "h264":
+        try:
+            rt_h = float(_QENG.get("last_rtt") or 0)
+            base_kb = int(_QENG.get("max_kbps") or 16000)
+            dyn = int(_H264.get("dyn_max_kbps") or base_kb)
+            if rt_h >= 220:
+                dyn = max(2500, int(dyn * 0.8))
+            elif rt_h and rt_h < 80 and dyn < base_kb:
+                dyn = min(base_kb, int(dyn * 1.15) + 200)
+            _H264["dyn_max_kbps"] = max(2000, min(base_kb, dyn))
+        except Exception:
+            pass
+        return False
     if _QENG["stepper"] is None or not _QENG["choice"]:
         return False
     try:
-        changed, info = _QENG["stepper"].step(_QENG["last_link_kb"], _QENG["last_rtt"], time.monotonic())
+        # 修复「画面静止 → 发送码率降低 → 被误判为网络饥饿降分辨率」：
+        # 手机回传的 kbps 是实测接收码率，画面静止时自然很低；只有高延迟（>=150ms）
+        # 或实测收帧帧率明显低于目标（<60%）时才把实测码率当作链路供给不足依据。
+        lk_in = _QENG["last_link_kb"]
+        rt_now = float(_QENG["last_rtt"] or 0)
+        recv_fps_now = data.get("recv_fps")
+        low_fps = False
+        try:
+            target_fps_now = max(1, int(_QENG.get("target_fps") or state.get("stream_fps") or 30))
+            if recv_fps_now is not None and float(recv_fps_now) > 0:
+                low_fps = float(recv_fps_now) < target_fps_now * 0.6
+        except Exception:
+            low_fps = False
+        if rt_now < 150.0 and not low_fps:
+            # 给足充足供给裕量（2.5 倍码率上限，确保高于按 auto_kbps*NEED_SHARE 估算的 _need_kbps）
+            lk_in = max(float(lk_in or 0), float(_QENG.get("max_kbps") or 12000) * 2.5)
+        changed, info = _QENG["stepper"].step(lk_in, _QENG["last_rtt"], time.monotonic())
     except Exception as e:
         log.debug("画质阶梯反馈异常: %s", e)
         return False
@@ -1301,6 +1364,8 @@ def _qeng_on_feedback(state, data):
 
 async def _qeng_periodic_step(state, link):
     """推流循环兜底：即使手机端很久没发 stream_feedback，也按本地统计周期推进阶梯并播报变档。"""
+    if isinstance(state, dict) and state.get("_active_codec") == "h264":
+        return
     if not _QENG["v2"] or _QENG["stepper"] is None:
         return
     now = time.monotonic()
@@ -1313,16 +1378,329 @@ async def _qeng_periodic_step(state, link):
         snap = _get_stream_stats().snapshot(
             target_fps=_QENG["target_fps"] or 30,
             quality=STREAM.get("quality", 70), max_dim=STREAM.get("max_dim", 1280))
-        if snap.get("kbps"):
-            lk = float(snap["kbps"])
+        # 不把本地实际发送码率 snap["kbps"] 当链路带宽（画面静止时发送码率自然很低，会误判降档）。
+        # 仅在观测到较高 RTT 时才压低链路供给估计触发降档。
         if snap.get("rtt_p50"):
             rt = float(snap["rtt_p50"])
-        changed, info = _QENG["stepper"].step(lk, rt, now)
+        ref_kbps = max(4000.0, float(_QENG.get("max_kbps") or 12000))
+        lk_eff = ref_kbps * 0.08 if rt >= 180.0 else ref_kbps * 2.5
+        changed, info = _QENG["stepper"].step(lk_eff, rt, now)
         if changed:
             _qeng_apply_info(state, info, _QENG["choice"])
             await link_send(link, build_quality_state(state))
     except Exception as e:
         log.debug("周期阶梯兜底异常: %s", e)
+
+
+# ---------- H.264 视频流编码（内嵌 PyAV libx264 → fMP4 → WebSocket → 浏览器 MSE 硬解） ----------
+
+_H264 = {
+    "enc": None,                 # 当前 H264Encoder 实例（仅在 _CAPTURE_EXECUTOR 单线程内访问）
+    "sig": None,                 # (w, h, fps, max_kbps)
+    "available": None,           # None 未探测 / True 可用 / False 不可用（回退 JPEG）
+    "fail_reason": "",           # 回退原因
+    "keyframe_req": False,       # 收到请求立即出一个 IDR 关键帧
+    "gen": 0,                    # video_init 代际计数
+    "seq": 0,                    # 已发送视频帧计数
+    "video_init_obj": None,      # 最近一次 video_init JSON（重连/订阅补发）
+    "last_init_sig": None,       # 上次广播 init 的编码器实例标识（确保每个新编码器实例只广播一次 init）
+    "last_state_notified": None, # 上次通知的 (mode, active) 避免刷屏
+    "last_rec_feed": 0.0,        # H.264 模式下给录屏器额外喂 JPEG 的节流时间
+    "raw_support_cache": {},     # screen_grab 是否支持 return_image 参数缓存
+}
+
+
+def _h264_mod():
+    return _ext_mod("h264_stream")
+
+
+def _h264_cfg_mode() -> str:
+    m = str(CFG.get("video_codec") or "h264").lower()
+    return m if m in ("h264", "jpeg") else "h264"
+
+
+def _h264_probe() -> tuple[bool, str]:
+    try:
+        ok, reason = _h264_mod().probe_availability()
+    except Exception as e:
+        ok, reason = False, "H.264 模块加载失败：%s" % e
+    _H264["available"] = bool(ok)
+    _H264["fail_reason"] = "" if ok else str(reason or "H.264 编码器不可用")
+    return _H264["available"], _H264["fail_reason"]
+
+
+def _h264_grab_supports_raw(screen_grab) -> bool:
+    """检查抓屏函数是否支持 return_image 参数（可返回未压缩 PIL.Image，避免 JPEG 二次压缩）。"""
+    if screen_grab is None:
+        return False
+    try:
+        cached = _H264["raw_support_cache"].get(screen_grab)
+    except TypeError:
+        cached = None
+    if cached is not None:
+        return bool(cached)
+    try:
+        import inspect
+        sig = inspect.signature(screen_grab)
+        ok = "return_image" in sig.parameters
+    except Exception:
+        ok = False
+    try:
+        if len(_H264["raw_support_cache"]) >= 128:
+            _H264["raw_support_cache"].clear()
+        _H264["raw_support_cache"][screen_grab] = bool(ok)
+    except TypeError:
+        pass
+    return bool(ok)
+
+
+def _h264_reset_encoder():
+    enc = _H264.get("enc")
+    _H264["enc"] = None
+    _H264["sig"] = None
+    _H264["last_init_sig"] = None
+    if enc is not None:
+        try:
+            enc.close()
+        except Exception:
+            pass
+    _H264["video_init_obj"] = None
+
+
+def _h264_state_obj(state):
+    if isinstance(state, dict):
+        return state
+    return ENGINE_STATE.get("state") or {}
+
+
+def video_codec_state_payload(state=None) -> dict:
+    st = _h264_state_obj(state)
+    want = _h264_cfg_mode()
+    active = "h264" if (want == "h264" and st.get("source", "screen") == "screen"
+                        and _H264.get("enc") is not None and _H264.get("available") is not False) else "jpeg"
+    return {
+        "type": "video_codec_state",
+        "mode": want,
+        "active": active,
+        "supported": bool(_H264.get("available")) if _H264.get("available") is not None else True,
+        "reason": str(_H264.get("fail_reason") or ""),
+        "codec": (_H264["enc"].codec if _H264.get("enc") is not None else "") or "",
+        "w": int(_H264["enc"].width) if _H264.get("enc") is not None else 0,
+        "h": int(_H264["enc"].height) if _H264.get("enc") is not None else 0,
+        "fps": int(_H264["enc"].fps) if _H264.get("enc") is not None else 0,
+    }
+
+
+def _h264_target_params(state):
+    """计算本轮 H.264 目标 (tw, th, enc_fps, max_kbps)。
+
+    关键原则：
+    - 编码器实例参数 sig 只含 (tw, th, enc_fps)，且 enc_fps 收敛为稳定整数档（默认 30，高刷 60 或用户显式档），
+      绝不把会被自动码控微调的 max_kbps 放进重建键，避免编码器被反复重建、每秒狂发 video_init 卡死画面！
+    - 主循环节流的 state["stream_fps"] 同步设为 enc_fps，保证每秒送入编码器的帧数 == 编码器 time_base 的 fps，
+      从而让 fMP4 时间戳与真实时间 1:1 推进，绝不错速或播完即卡！
+    """
+    tw = int(state.get("target_w") or 0)
+    th = int(state.get("target_h") or 0)
+    if tw <= 0 or th <= 0:
+        tw = int(_QENG.get("target_w") or state.get("stream_width") or 1280)
+        th = int(_QENG.get("target_h") or state.get("stream_height") or 720)
+    # 尚未收到手机屏幕 fit 参数且用户未手动指定非自动分辨率时，编码长边默认封顶 1920（保护弱 CPU 与带宽）
+    _c_res = (_QENG.get("choice") or {}).get("res")
+    if not (_QENG.get("fit_w") or state.get("target_w")) and _c_res in (None, "", "auto"):
+        lim = 1920
+        if max(tw, th) > lim:
+            ratio = lim / float(max(tw, th))
+            tw, th = int(tw * ratio), int(th * ratio)
+    tw = max(64, min(3840, tw))
+    th = max(64, min(2160, th))
+    if tw % 2:
+        tw -= 1
+    if th % 2:
+        th -= 1
+
+    choice = _QENG.get("choice") or {}
+    cfps = choice.get("fps", 0)
+    try:
+        cfps = int(cfps or 0)
+    except Exception:
+        cfps = 0
+    if cfps > 0:
+        # 显式帧率档：映射到最近常用档（<=30 用 30，>30 用 60）
+        enc_fps = 60 if cfps > 40 else 30
+    else:
+        enc_fps = 30   # 自动档默认 30fps：1080p 软编可稳定跑满 30fps，流畅度较旧版 3fps 提升 10 倍
+    if state.get("stream_fps") != enc_fps:
+        state["stream_fps"] = enc_fps
+
+    max_kbps = int(_H264.get("dyn_max_kbps") or _QENG.get("max_kbps") or 0)
+    if max_kbps <= 0:
+        try:
+            max_kbps = int(_qp().auto_kbps(tw, th, enc_fps))
+        except Exception:
+            max_kbps = 16000
+    max_kbps = max(2500, min(40000, max_kbps))
+    return tw, th, enc_fps, max_kbps
+
+
+def _h264_capture_and_encode(screen_grab, tw, th, enc_fps, max_kbps, force_idr, want_rec_jpg):
+    """在采集线程（_CAPTURE_EXECUTOR 单线程）内执行：抓原始图 → H.264 编码（可选同步喂录屏 JPEG）。"""
+    t0 = time.perf_counter()
+    try:
+        img = screen_grab(True)
+    except TypeError:
+        return {"status": "not_raw"}
+    except Exception as e:
+        return {"status": "error", "error": "截屏失败：%s" % e}
+    if img is None or not hasattr(img, "size"):
+        return {"status": "no_image"}
+
+    try:
+        hs = _h264_mod()
+        sig = (int(tw), int(th), int(enc_fps))   # 只含分辨率与离散帧率！码率调整原地进行不重建实例
+        enc = _H264.get("enc")
+        if enc is None or _H264.get("sig") != sig:
+            _h264_reset_encoder()
+            enc = hs.H264Encoder(tw, th, fps=enc_fps, max_kbps=max_kbps, crf=None, preset="veryfast")
+            _H264["enc"] = enc
+            _H264["sig"] = sig
+            force_idr = True
+        elif abs(int(max_kbps) - int(enc.max_kbps)) >= 1500:
+            enc.set_bitrate(max_kbps)
+
+        req_idr = bool(force_idr or _H264.get("keyframe_req"))
+        now_mono = time.monotonic()
+        last_ts = _H264.get("last_enc_mono")
+        _H264["last_enc_mono"] = now_mono
+        if last_ts is not None and 0.004 <= now_mono - last_ts <= 0.5:
+            dt_sec = now_mono - last_ts
+        else:
+            dt_sec = 1.0 / max(1, int(enc_fps))
+        res = enc.encode_packet(img, force_idr=req_idr, dt_sec=dt_sec)
+        if _H264.get("keyframe_req"):
+            _H264["keyframe_req"] = False
+        if res is None:
+            return {"status": "no_packet", "cap_ms": (time.perf_counter() - t0) * 1000.0}
+        seg, is_key, is_new_init = res
+        init_bytes = bytes(enc.init_bytes) if (is_new_init and enc.init_bytes) else None
+
+        rec_jpg = None
+        if want_rec_jpg:
+            now_w = time.time()
+            if now_w - float(_H264.get("last_rec_feed") or 0) >= 1.0 / 15.0:
+                _H264["last_rec_feed"] = now_w
+                try:
+                    r_img = img if (img.width, img.height) == (tw, th) else img.resize((tw, th))
+                    buf = io.BytesIO()
+                    r_img.save(buf, "JPEG", quality=78)
+                    rec_jpg = buf.getvalue()
+                except Exception:
+                    rec_jpg = None
+        cap_ms = (time.perf_counter() - t0) * 1000.0
+        return {
+            "status": "ok", "seg": seg, "is_key": bool(is_key), "init": init_bytes,
+            "codec": enc.codec, "w": enc.width, "h": enc.height, "fps": enc.fps,
+            "cap_ms": cap_ms, "rec_jpg": rec_jpg,
+        }
+    except Exception as e:
+        log.error("H.264 编码异常，将回退 JPEG：%s", e, exc_info=True)
+        _H264["enc"] = None
+        _H264["sig"] = None
+        _H264["available"] = False
+        _H264["fail_reason"] = "H.264 编码异常：%s" % e
+        return {"status": "encode_error", "error": str(e)}
+
+
+async def _stream_h264_tick(link, state, screen_grab) -> bool:
+    """推流一轮 H.264 编码与发送；返回 True 表示本轮已处理，False 表示需回退走原 JPEG 路径。"""
+    if not _h264_grab_supports_raw(screen_grab):
+        return False
+    if _H264.get("available") is None:
+        ok, reason = _h264_probe()
+        if not ok:
+            log.warning("H.264 编码不可用，回退 JPEG 兼容模式：%s", reason)
+            _H264["last_state_notified"] = ("h264", "jpeg")
+            if link is not None:
+                await link_send(link, video_codec_state_payload(state))
+            return False
+    elif _H264.get("available") is False:
+        return False
+
+    tw, th, enc_fps, max_kbps = _h264_target_params(state)
+    want_rec = bool(getattr(RECORDER, "recording", False))
+    res = await run_capture(_h264_capture_and_encode, screen_grab, tw, th, enc_fps, max_kbps,
+                            bool(_H264.get("keyframe_req")), want_rec)
+
+    status = res.get("status")
+    if status in ("not_raw", "encode_error"):
+        if status == "encode_error":
+            if link is not None:
+                await link_send(link, video_codec_state_payload(state))
+                await link_send(link, {"type": "toast", "text": "H.264 视频编码异常，已自动切回兼容模式"})
+        return False
+    if status in ("no_image", "no_packet"):
+        return True
+
+    # 核心：只有 init segment 字节内容真的改变（或切源/切编码主动重置）时才下发 video_init！
+    # 字节相同时沿用原 gen，新编码器首帧必为关键帧可被原解码器直接解码，0 打断无缝续播。
+    init_raw = res.get("init")
+    if init_raw and bytes(init_raw) != _H264.get("last_sent_init_raw"):
+        _H264["last_sent_init_raw"] = bytes(init_raw)
+        _H264["gen"] = int(_H264.get("gen") or 0) + 1
+        init_obj = {
+            "type": "video_init",
+            "source": "screen",
+            "codec": res["codec"],
+            "width": int(res["w"]),
+            "height": int(res["h"]),
+            "fps": int(res["fps"]),
+            "gen": _H264["gen"],
+            "init": base64.b64encode(bytes(init_raw)).decode("ascii"),
+        }
+        _H264["video_init_obj"] = init_obj
+        if link is not None:
+            await link_send(link, init_obj)
+
+    _H264["seq"] = int(_H264.get("seq") or 0) + 1
+    header = {
+        "type": "frame",
+        "source": "screen",
+        "codec": "h264",
+        "key": bool(res["is_key"]),
+        "gen": int(_H264.get("gen") or 1),
+        "seq": _H264["seq"],
+        "w": int(res["w"]),
+        "h": int(res["h"]),
+    }
+    try:
+        await link.agent_send_frame(header, res["seg"])
+    except Exception as e:
+        log.error("H.264 帧发送失败: %s", e)
+        return True
+
+    state["_active_codec"] = "h264"
+    state["stream_width"], state["stream_height"] = int(res["w"]), int(res["h"])
+    try:
+        _get_stream_stats().record_frame(len(res["seg"]), res.get("cap_ms", 0.0))
+    except Exception:
+        pass
+    if res.get("rec_jpg"):
+        RECORDER.feed(res["rec_jpg"])
+    max_min = int(CFG.get("record_max_minutes", 60) or 0)
+    if (RECORDER.recording and max_min > 0 and RECORDER.started_at
+            and time.time() - RECORDER.started_at > max_min * 60):
+        ok, msg = await run_blocking(RECORDER.stop)
+        if link is not None:
+            await link_send(link, {"type": "toast",
+                                   "text": "录制已到 %s 分钟上限，自动停止：%s" % (max_min, msg)})
+            await link_send(link, RECORDER.status())
+
+    st_sig = ("h264", "h264")
+    if _H264.get("last_state_notified") != st_sig:
+        _H264["last_state_notified"] = st_sig
+        if link is not None:
+            await link_send(link, video_codec_state_payload(state))
+    return True
 
 
 class NetLink:
@@ -1393,6 +1771,31 @@ class LocalLink:
 
     async def agent_send_frame(self, header, data, important=False):
         """发一帧画面；手机网络慢时丢掉旧帧防止内存无限增长（存证帧不丢）"""
+        if isinstance(header, dict) and header.get("codec") == "h264" and not important:
+            # H.264 帧间有参考依赖：本机进程内队列一般瞬时消费（真正网络瓶颈由 ViewerOut 控制），
+            # 只有积压超 2 倍上限时才介入：非关键帧直接丢，关键帧到来前清空旧帧对后只发关键帧（不花屏）。
+            if self._up.qsize() >= self.MAX_PENDING * 2:
+                if not header.get("key"):
+                    return
+                kept = []
+                while True:
+                    try:
+                        kind, payload = self._up.get_nowait()
+                    except asyncio.QueueEmpty:
+                        break
+                    if kind == "binary":
+                        continue
+                    try:
+                        if json.loads(payload).get("type") == "frame":
+                            continue
+                    except Exception:
+                        pass
+                    kept.append((kind, payload))
+                for item in kept:
+                    self._up.put_nowait(item)
+            self._up.put_nowait(("text", json.dumps(header, ensure_ascii=False)))
+            self._up.put_nowait(("binary", data))
+            return
         if not important and self._up.qsize() >= self.MAX_PENDING:
             kept = []
             while True:
@@ -1431,6 +1834,7 @@ class Hub:
 
 
 hub = Hub()
+hub.snapshot_waiters = {}   # req_id -> (viewer_ws, agent_name, ts) 一次性 JPEG 截图定向投递
 
 
 def device_list():
@@ -1567,13 +1971,53 @@ class ViewerOut:
         self.ws = ws
         self.queue = asyncio.Queue(maxsize=256)
         self.latest_frame = None
+        self.vqueue = []            # H.264 有界保序队列
+        self.priority_frames = []   # 定向一次性帧（如截图快照），不顶掉视频 latest_frame
         self.wake = asyncio.Event()
         self.closed = False
+        self.needs_keyframe = False   # H.264 丢帧后进入：只放行下一个关键帧（IDR），杜绝参考链断裂花屏
+        self._last_kf_kick = 0.0
         self.task = asyncio.create_task(self._run())
+
+    def _kick_keyframe_async(self):
+        """节流催编码器尽快出一个关键帧（用于丢帧恢复或新订阅，最迟几百毫秒内恢复高清画面）。"""
+        now = time.monotonic()
+        if now - self._last_kf_kick < 0.35:
+            return
+        self._last_kf_kick = now
+
+        async def _send_kf():
+            try:
+                choice = hub.viewer_choice.get(self.ws)
+                target = choice if choice in hub.agents else (list(hub.agents)[0] if hub.agents else None)
+                if target and target in hub.agents:
+                    await hub.agents[target]["link"].server_send_json(
+                        {"type": "video_control", "action": "keyframe"})
+            except Exception:
+                pass
+        try:
+            asyncio.get_running_loop().create_task(_send_kf())
+        except Exception:
+            pass
+
+    def enqueue_raw_pair(self, header, data):
+        """独立直投一帧（header+data 配对），不参与 H.264 覆盖/丢帧判定。"""
+        if self.closed:
+            return False
+        if len(self.priority_frames) >= 8:
+            self.priority_frames.pop(0)
+        self.priority_frames.append((header, data))
+        self.wake.set()
+        return True
 
     def enqueue_json(self, obj):
         if self.closed:
             return False
+        if isinstance(obj, dict) and obj.get("type") == "video_init":
+            # 新解码器配置到达：清掉旧配置未发出的帧，强制等紧随其后的新关键帧
+            self.latest_frame = None
+            self.vqueue = []
+            self.needs_keyframe = True
         try:
             self.queue.put_nowait(obj)
         except asyncio.QueueFull:
@@ -1584,6 +2028,31 @@ class ViewerOut:
     def enqueue_frame(self, header, data):
         if self.closed:
             return False
+        if isinstance(header, dict) and header.get("codec") == "h264":
+            is_key = bool(header.get("key"))
+            if self.needs_keyframe:
+                if not is_key:
+                    # 被动等编码器每秒 1 个自然 GOP 关键帧恢复，不频繁强插 IDR
+                    return True
+                self.needs_keyframe = False
+                self.vqueue = []
+                self.latest_frame = None
+            elif self.latest_frame is not None:
+                self.latest_frame = None
+            # 有界保序队列：正常 0~1 帧不丢任何 P 帧；仅积压 >= 5 帧（真拥塞）时清积压等 IDR
+            if len(self.vqueue) >= 5:
+                self.vqueue = []
+                if not is_key:
+                    self.needs_keyframe = True
+                    self.wake.set()
+                    return True
+            self.vqueue.append((header, data))
+            self.wake.set()
+            return True
+        # JPEG 等独立帧：正常覆盖，同时清除视频队列与等待标记
+        if self.needs_keyframe or self.vqueue:
+            self.needs_keyframe = False
+            self.vqueue = []
         self.latest_frame = (header, data)
         self.wake.set()
         return True
@@ -1604,6 +2073,24 @@ class ViewerOut:
                     if not await try_send_json(self.ws, obj):
                         return
                     sent_any = True
+                while self.priority_frames:
+                    ph, pd = self.priority_frames.pop(0)
+                    if not await try_send_json(self.ws, ph):
+                        return
+                    if not await try_send_bytes(self.ws, pd):
+                        return
+                    sent_any = True
+                _n_v = 0
+                while self.vqueue and _n_v < 8:
+                    vh, vd = self.vqueue.pop(0)
+                    if not await try_send_json(self.ws, vh):
+                        return
+                    if not await try_send_bytes(self.ws, vd):
+                        return
+                    sent_any = True
+                    _n_v += 1
+                if self.vqueue:
+                    self.wake.set()
                 frame = self.latest_frame
                 if frame is not None:
                     self.latest_frame = None
@@ -1653,7 +2140,10 @@ async def send_viewer_json(ws, obj):
 async def send_viewer_frame(ws, header, data):
     out = hub.viewer_out.get(ws)
     if out is not None:
-        out.enqueue_frame(header, data)
+        if isinstance(header, dict) and header.get("type") == "snapshot_jpeg_result":
+            out.enqueue_raw_pair(header, data)
+        else:
+            out.enqueue_frame(header, data)
         return True
     if await try_send_json(ws, header):
         return await try_send_bytes(ws, data)
@@ -1733,6 +2223,16 @@ async def agent_loop(link):
                         continue
                     hub.agents[name]["source"] = data.get("source", "screen")
                     hub.agents[name]["pending_frame"] = data
+                elif name is not None and t == "snapshot_jpeg_result":
+                    if name in hub.agents:
+                        hub.agents[name]["pending_frame"] = data
+                elif name is not None and t == "video_init":
+                    if name not in hub.agents:
+                        continue
+                    hub.agents[name]["video_init"] = data
+                    hub.agents[name].pop("last_keyframe", None)
+                    for v in viewer_targets(name):
+                        await send_viewer_json(v, data)
                 elif name is not None and t in (
                         "stats", "motion", "dir_list", "file_data", "chat",
                         "process_list", "toast", "audio_state", "camera_probe",
@@ -1743,7 +2243,7 @@ async def agent_loop(link):
                         "stream_stats", "privacy_state", "window_list",
                         "clipboard_state", "clipboard_sync",
                         "quality_state", "audio_silence", "lan_discover_result", "ime_state",
-                        "camera_state"):
+                        "camera_state", "video_codec_state"):
                     if t == "audio_state":
                         hub.audio_state[name] = data
                     for v in viewer_targets(name):
@@ -1776,8 +2276,20 @@ async def agent_loop(link):
                     continue
                 if name not in hub.agents:
                     continue
+                _hdr0 = hub.agents[name].get("pending_frame") or {}
+                if _hdr0.get("type") == "snapshot_jpeg_result":
+                    hub.agents[name].pop("pending_frame", None)
+                    _rid = str(_hdr0.get("req_id") or "")
+                    _winfo = getattr(hub, "snapshot_waiters", {}).pop(_rid, None)
+                    if _winfo and _winfo[1] == name and time.time() - _winfo[2] < 20:
+                        try:
+                            await send_viewer_frame(_winfo[0],
+                                                   {"type": "snapshot_jpeg_result", "req_id": _rid},
+                                                   payload)
+                        except Exception:
+                            pass
+                    continue
                 source = hub.agents[name]["source"]
-                hub.frames[name][source] = payload
                 hub.last_frame_ts[name] = time.time()
                 st = hub.frame_stats.setdefault(name, {"ts": [], "bytes": 0})
                 st["ts"].append(time.time())
@@ -1791,6 +2303,15 @@ async def agent_loop(link):
                 header["type"] = "frame"
                 header["agent"] = name
                 header["source"] = source
+                if header.get("codec") == "h264":
+                    # H.264：只缓存关键帧供新 viewer 秒开，不写入 JPEG 静态缓存
+                    if header.get("key"):
+                        hub.agents[name]["last_keyframe"] = (dict(header), payload)
+                    hub.frames[name].pop(source, None)
+                else:
+                    hub.frames[name][source] = payload
+                    if hub.agents[name].pop("video_init", None) is not None or "last_keyframe" in hub.agents[name]:
+                        hub.agents[name].pop("last_keyframe", None)
                 for v in viewer_targets(name):
                     await send_viewer_frame(v, header, payload)
     finally:
@@ -1828,9 +2349,26 @@ async def send_cached_frame(ws):
         target = choice if choice in hub.agents else list(hub.agents)[0]
         hub.viewer_choice[ws] = target
         source = hub.agents[target].get("source", "screen")
-        data = hub.frames.get(target, {}).get(source)
-        if data:
-            await send_viewer_frame(ws, {"type": "frame", "source": source, "agent": target}, data)
+        vinit = hub.agents[target].get("video_init") if source == "screen" else None
+        if vinit:
+            out = hub.viewer_out.get(ws)
+            if out is not None:
+                out.needs_keyframe = True
+                out.latest_frame = None
+                out.vqueue = []
+            await send_viewer_json(ws, vinit)
+            lkf = hub.agents[target].get("last_keyframe")
+            if lkf:
+                await send_viewer_frame(ws, dict(lkf[0]), lkf[1])
+            try:
+                await hub.agents[target]["link"].server_send_json(
+                    {"type": "video_control", "action": "keyframe"})
+            except Exception:
+                pass
+        else:
+            data = hub.frames.get(target, {}).get(source)
+            if data:
+                await send_viewer_frame(ws, {"type": "frame", "source": source, "agent": target}, data)
         audio = hub.audio_state.get(target)
         if audio:
             await send_viewer_json(ws, audio)
@@ -1928,6 +2466,41 @@ async def viewer_session(request, ws):
                         choice = list(hub.agents)[0]
                     if choice in hub.agents:
                         await hub.agents[choice]["link"].server_send_json({"type": "camera_query"})
+                elif t == "snapshot_jpeg":
+                    import re as _re_rid
+                    rid = str(data.get("req_id") or "")[:64]
+                    if rid and _re_rid.match(r"^[A-Za-z0-9_-]+$", rid):
+                        now_t = time.time()
+                        sw = getattr(hub, "snapshot_waiters", None)
+                        if sw is None:
+                            sw = hub.snapshot_waiters = {}
+                        for k in [k for k, v in list(sw.items()) if now_t - v[2] > 20]:
+                            sw.pop(k, None)
+                        choice = hub.viewer_choice.get(ws)
+                        if choice not in hub.agents and hub.agents:
+                            choice = list(hub.agents)[0]
+                        if choice in hub.agents:
+                            sw[rid] = (ws, choice, now_t)
+                            await hub.agents[choice]["link"].server_send_json(
+                                {"type": "snapshot_jpeg", "req_id": rid})
+                elif t == "video_codec_set":
+                    choice = hub.viewer_choice.get(ws)
+                    if choice not in hub.agents and hub.agents:
+                        choice = list(hub.agents)[0]
+                    if choice in hub.agents:
+                        await hub.agents[choice]["link"].server_send_json(data)
+                    else:
+                        await send_viewer_json(ws, {"type": "toast", "text": "没有在线电脑"})
+                elif t == "video_control":
+                    choice = hub.viewer_choice.get(ws)
+                    if choice not in hub.agents and hub.agents:
+                        choice = list(hub.agents)[0]
+                    if choice in hub.agents:
+                        if data.get("action") == "subscribe":
+                            vinit = hub.agents[choice].get("video_init")
+                            if vinit:
+                                await send_viewer_json(ws, vinit)
+                        await hub.agents[choice]["link"].server_send_json(data)
                 elif t == "stream_mode":
                     # 手机端切画质档位：转给正在看的电脑端采集引擎
                     choice = hub.viewer_choice.get(ws)
@@ -2162,7 +2735,7 @@ def make_screen_grabber():
     # 改为第一次采集时（已在采集线程里）再创建，之后都在同一线程复用。
     holder = {"sct": None}
 
-    def grab():
+    def grab(return_image=False):
         try:
             if holder["sct"] is None:
                 holder["sct"] = mss.MSS() if hasattr(mss, "MSS") else mss.mss()
@@ -2212,6 +2785,8 @@ def make_screen_grabber():
                             dr.line((cx, cy - r - 3, cx, cy + r + 3), fill=(255, 255, 255), width=1)
                 except Exception:
                     pass
+            if return_image:
+                return img
             buf = io.BytesIO()
             sub = int(STREAM.get("subsampling", 2))
             if sub not in (0, 1, 2):
@@ -4246,7 +4821,7 @@ def make_demo_grabber():
                                 radius=5, fill=col)
         return bg, f1, fsmall
 
-    def grab():
+    def grab(return_image=False):
         try:
             v2 = bool(_QENG.get("v2"))
             nw, nh = _qeng_native_dims()
@@ -4287,6 +4862,8 @@ def make_demo_grabber():
                     ratio = limit / float(max(img.size))
                     img = img.resize((max(1, int(img.width * ratio)),
                                       max(1, int(img.height * ratio))), resample)
+            if return_image:
+                return img
             buf = io.BytesIO()
             sub = int(STREAM.get("subsampling", 2))
             if sub not in (0, 1, 2):
@@ -4303,7 +4880,7 @@ def make_demo_grabber():
 def make_null_grabber():
     warned = {"done": False}
 
-    def grab():
+    def grab(return_image=False):
         if not warned["done"]:
             warned["done"] = True
             log.error("截屏不可用（缺 mss 或无图形界面）。远程控制仍可用；"
@@ -4334,6 +4911,9 @@ async def dispatch(link, state, screen_grab, cam, data):
         src = str(data.get("source", "screen"))
         if src not in ("screen", "camera"):
             return
+        _H264["keyframe_req"] = True
+        if src == "screen":
+            _H264["last_sent_init_raw"] = None
         if cam is None:
             if src == "screen":
                 state["source"] = "screen"
@@ -4389,6 +4969,63 @@ async def dispatch(link, state, screen_grab, cam, data):
             await link_send(link, {"type": "toast",
                                    "text": "画质已切换为 %s" % data.get("mode")})
             await link_send(link, build_quality_state(state))
+    elif t == "video_codec_set":
+        want = str(data.get("codec") or "h264").lower()
+        if want not in ("h264", "jpeg"):
+            want = "h264"
+        CFG["video_codec"] = want
+        try:
+            _persist_cfg_key("video_codec", want)
+        except Exception as e:
+            log.warning("保存 video_codec 失败: %s", e)
+        _h264_reset_encoder()
+        _H264["last_state_notified"] = None
+        _H264["last_sent_init_raw"] = None
+        _H264["dyn_max_kbps"] = None
+        if want == "jpeg":
+            # 切回 JPEG 兼容模式时将编码长边收敛到 <=1920（避免 2K/4K 原图压缩慢、手机解码慢导致切回白屏等待）
+            cur_md = int(STREAM.get("max_dim") or 0)
+            if cur_md <= 0 or cur_md > 1920:
+                STREAM["max_dim"] = 1600
+                state["max_dim"] = 1600
+            tw_j, th_j = int(STREAM.get("target_w") or 0), int(STREAM.get("target_h") or 0)
+            if tw_j > 1920 and th_j > 0:
+                ratio = 1920.0 / tw_j
+                nw_j, nh_j = 1920, int(th_j * ratio)
+                STREAM["target_w"], STREAM["target_h"] = nw_j - (nw_j % 2), nh_j - (nh_j % 2)
+                STREAM["max_dim"] = max(nw_j, nh_j)
+                state["target_w"], state["target_h"] = STREAM["target_w"], STREAM["target_h"]
+        if want == "h264":
+            _H264["available"] = None  # 用户主动切回时重新探测编码器可用性
+            ok, reason = _h264_probe()
+            _H264["keyframe_req"] = True
+            if not ok:
+                if link is not None: await link_send(link, {"type": "toast", "text": reason or "H.264 不可用，保持 JPEG 兼容模式"})
+        else:
+            if link is not None: await link_send(link, video_codec_state_payload(state))
+        if link is not None: await link_send(link, build_quality_state(state))
+    elif t == "snapshot_jpeg":
+        src_now = state.get("source", "screen") if isinstance(state, dict) else "screen"
+        jpg = None
+        try:
+            if src_now == "camera" and cam is not None:
+                jpg = await run_capture(cam.grab)
+            elif screen_grab is not None:
+                jpg = await run_capture(screen_grab)
+        except Exception as _se:
+            log.warning("snapshot_jpeg 抓图失败: %s", _se)
+        rid = str(data.get("req_id") or "")[:64]
+        if jpg and link is not None:
+            await link.agent_send_frame({"type": "snapshot_jpeg_result", "req_id": rid},
+                                       jpg, important=True)
+    elif t == "video_control":
+        act = str(data.get("action") or "")
+        if act == "keyframe":
+            _H264["keyframe_req"] = True
+        elif act == "subscribe":
+            _H264["keyframe_req"] = True
+            if _h264_cfg_mode() == "h264" and _H264.get("video_init_obj") is not None and link is not None:
+                await link_send(link, _H264["video_init_obj"])
     elif t == "quality_set":
         apply_quality_set(state, data)
         await link_send(link, build_quality_state(state))
@@ -4940,121 +5577,131 @@ async def stream(link, state, screen_grab, cam):
             last_jpg_hash = None
             next_tick = time.monotonic()
 
-        # 采集在采集线程里做，不阻塞事件循环里的控制指令和状态上报。
-        _cap_t0 = time.perf_counter()
-        jpg = await run_capture(screen_grab) if src == "screen" else await run_capture(cam.grab)
-        _cap_ms = (time.perf_counter() - _cap_t0) * 1000.0
-        if _QENG.get("v2") and _QENG.get("stepper") is not None:
-            try:
-                _QENG["stepper"].observe(_cap_ms)
-            except Exception:
-                pass
-
-        skipped = False
-        if jpg:
-            # 更新真实输出宽高供 stream_stats 使用（只读 JPEG 头不解码，轻量节流）
-            now_wall = time.time()
-            if now_wall - last_dim_ts >= 1.5:
-                last_dim_ts = now_wall
+        # 屏幕源默认优先尝试 H.264 视频流（内嵌编码器；浏览器 MSE 硬解；失败自动回退 JPEG）
+        _h264_done = False
+        if src == "screen" and _h264_cfg_mode() == "h264":
+            _h264_done = await _stream_h264_tick(link, state, screen_grab)
+        if not _h264_done:
+            state["_active_codec"] = "jpeg"
+            if _H264.get("last_state_notified") not in (None, (_h264_cfg_mode(), "jpeg")):
+                _H264["last_state_notified"] = (_h264_cfg_mode(), "jpeg")
+                await link_send(link, video_codec_state_payload(state))
+            # 采集在采集线程里做，不阻塞事件循环里的控制指令和状态上报。
+            _cap_t0 = time.perf_counter()
+            jpg = await run_capture(screen_grab) if src == "screen" else await run_capture(cam.grab)
+            _cap_ms = (time.perf_counter() - _cap_t0) * 1000.0
+            if _QENG.get("v2") and _QENG.get("stepper") is not None:
                 try:
-                    from PIL import Image
-                    with Image.open(io.BytesIO(jpg)) as _im:
-                        state["stream_width"], state["stream_height"] = int(_im.size[0]), int(_im.size[1])
+                    _QENG["stepper"].observe(_cap_ms)
                 except Exception:
                     pass
 
-            if src == "screen":
-                RECORDER.feed(jpg)
-                max_min = int(CFG.get("record_max_minutes", 60) or 0)
-                if (RECORDER.recording and max_min > 0 and RECORDER.started_at
-                        and time.time() - RECORDER.started_at > max_min * 60):
-                    ok, msg = await run_blocking(RECORDER.stop)
-                    await link_send(link, {"type": "toast",
-                                           "text": "录制已到 %s 分钟上限，自动停止：%s" % (max_min, msg)})
-                    await link_send(link, RECORDER.status())
-
-            # 静止画面跳帧（默认关）：跳帧只记录 skipped，统一走循环末尾的周期补偿 sleep
-            # 注意：哈希与时间戳只在「真正发送成功后」才提交，避免被外环码率整形丢弃的帧被误判为已发送而卡画面
-            cur_digest = None
-            if src == "screen" and CFG.get("skip_still_frames", False):
-                cur_digest = hashlib.sha256(jpg).digest()
-                try:
-                    keepalive = max(0.2, float(CFG.get("frame_keepalive_seconds", 1.0) or 1.0))
-                except Exception:
-                    keepalive = 1.0
-                now = time.time()
-                if (cur_digest == last_jpg_hash and gen_now == last_quality_gen
-                        and now - last_frame_at < keepalive):
-                    unchanged_frames += 1
-                    skipped = True
+            skipped = False
+            if jpg:
+                # 更新真实输出宽高供 stream_stats 使用（只读 JPEG 头不解码，轻量节流）
+                now_wall = time.time()
+                if now_wall - last_dim_ts >= 1.5:
+                    last_dim_ts = now_wall
                     try:
-                        _get_stream_stats().record_skipped(1)
+                        from PIL import Image
+                        with Image.open(io.BytesIO(jpg)) as _im:
+                            state["stream_width"], state["stream_height"] = int(_im.size[0]), int(_im.size[1])
                     except Exception:
                         pass
 
-            # 四维双环码控：内环每帧观测编码器原始输出字节调 JPEG quality（不看节流后字节防误判）；
-            # 外环令牌桶按 max_kbps 硬限发送流量，超预算帧记 dropped 丢弃、走末尾统一周期 sleep。
-            if not skipped and _QENG.get("v2"):
-                if _QENG.get("limiter") is not None and _QENG.get("max_kbps", 0) > 0:
-                    try:
-                        active_in = (time.time() - float(last_activity)) < 0.6
-                        q_next = _QENG["limiter"].on_sent(
-                            len(jpg), time.monotonic(), _QENG["max_kbps"], active=active_in)
-                        STREAM["quality"] = int(q_next)
-                        state["stream_quality"] = int(q_next)
-                    except Exception:
-                        pass
-                if _QENG.get("shaper") is not None and _QENG.get("max_kbps", 0) > 0:
-                    try:
-                        if not _QENG["shaper"].allow(len(jpg), time.monotonic(), _QENG["max_kbps"]):
-                            skipped = True
-                            try:
-                                _get_stream_stats().record_dropped(1)
-                            except Exception:
-                                pass
-                    except Exception:
-                        pass
+                if src == "screen":
+                    RECORDER.feed(jpg)
+                    max_min = int(CFG.get("record_max_minutes", 60) or 0)
+                    if (RECORDER.recording and max_min > 0 and RECORDER.started_at
+                            and time.time() - RECORDER.started_at > max_min * 60):
+                        ok, msg = await run_blocking(RECORDER.stop)
+                        await link_send(link, {"type": "toast",
+                                               "text": "录制已到 %s 分钟上限，自动停止：%s" % (max_min, msg)})
+                        await link_send(link, RECORDER.status())
 
-            if not skipped:
-                try:
-                    await link.agent_send_frame({"type": "frame", "source": src}, jpg)
-                    last_quality_gen = gen_now
-                    if cur_digest is not None:
-                        last_jpg_hash = cur_digest
-                        last_frame_at = time.time()
+                # 静止画面跳帧（默认关）：跳帧只记录 skipped，统一走循环末尾的周期补偿 sleep
+                # 注意：哈希与时间戳只在「真正发送成功后」才提交，避免被外环码率整形丢弃的帧被误判为已发送而卡画面
+                cur_digest = None
+                if src == "screen" and CFG.get("skip_still_frames", False):
+                    cur_digest = hashlib.sha256(jpg).digest()
                     try:
-                        _get_stream_stats().record_frame(len(jpg), _cap_ms)
+                        keepalive = max(0.2, float(CFG.get("frame_keepalive_seconds", 1.0) or 1.0))
                     except Exception:
-                        pass
-                    frame_count += 1
-                    if frame_count % 15 == 0 and src == "camera":
-                        small = getattr(cam, "last_small", None)
-                        if small and prev_small and len(small) == len(prev_small):
-                            diff = sum(abs(a - b) for a, b in zip(small, prev_small)) / len(small)
-                            if diff > CFG.get("motion_threshold", 8.0) and motion_cooldown == 0:
-                                await link_send(link, {"type": "motion",
-                                                       "text": "摄像头检测到画面变化"})
-                                motion_cooldown = 10
-                        if small:
-                            prev_small = small
-                    if motion_cooldown > 0:
-                        motion_cooldown -= 1
-                except Exception as e:
-                    log.error("推流失败: %s", e)
+                        keepalive = 1.0
+                    now = time.time()
+                    if (cur_digest == last_jpg_hash and gen_now == last_quality_gen
+                            and now - last_frame_at < keepalive):
+                        unchanged_frames += 1
+                        skipped = True
+                        try:
+                            _get_stream_stats().record_skipped(1)
+                        except Exception:
+                            pass
+
+                # 四维双环码控：内环每帧观测编码器原始输出字节调 JPEG quality（不看节流后字节防误判）；
+                # 外环令牌桶按 max_kbps 硬限发送流量，超预算帧记 dropped 丢弃、走末尾统一周期 sleep。
+                if not skipped and _QENG.get("v2"):
+                    if _QENG.get("limiter") is not None and _QENG.get("max_kbps", 0) > 0:
+                        try:
+                            active_in = (time.time() - float(last_activity)) < 0.6
+                            q_next = _QENG["limiter"].on_sent(
+                                len(jpg), time.monotonic(), _QENG["max_kbps"], active=active_in)
+                            STREAM["quality"] = int(q_next)
+                            state["stream_quality"] = int(q_next)
+                        except Exception:
+                            pass
+                    if _QENG.get("shaper") is not None and _QENG.get("max_kbps", 0) > 0:
+                        try:
+                            if not _QENG["shaper"].allow(len(jpg), time.monotonic(), _QENG["max_kbps"]):
+                                skipped = True
+                                try:
+                                    _get_stream_stats().record_dropped(1)
+                                except Exception:
+                                    pass
+                        except Exception:
+                            pass
+
+                if not skipped:
                     try:
-                        _get_stream_stats().record_dropped(1)
-                    except Exception:
-                        pass
-                    await asyncio.sleep(1)
-                    next_tick = time.monotonic()
-                    continue
+                        await link.agent_send_frame({"type": "frame", "source": src}, jpg)
+                        last_quality_gen = gen_now
+                        if cur_digest is not None:
+                            last_jpg_hash = cur_digest
+                            last_frame_at = time.time()
+                        try:
+                            _get_stream_stats().record_frame(len(jpg), _cap_ms)
+                        except Exception:
+                            pass
+                        frame_count += 1
+                        if frame_count % 15 == 0 and src == "camera":
+                            small = getattr(cam, "last_small", None)
+                            if small and prev_small and len(small) == len(prev_small):
+                                diff = sum(abs(a - b) for a, b in zip(small, prev_small)) / len(small)
+                                if diff > CFG.get("motion_threshold", 8.0) and motion_cooldown == 0:
+                                    await link_send(link, {"type": "motion",
+                                                           "text": "摄像头检测到画面变化"})
+                                    motion_cooldown = 10
+                            if small:
+                                prev_small = small
+                        if motion_cooldown > 0:
+                            motion_cooldown -= 1
+                    except Exception as e:
+                        log.error("推流失败: %s", e)
+                        try:
+                            _get_stream_stats().record_dropped(1)
+                        except Exception:
+                            pass
+                        await asyncio.sleep(1)
+                        next_tick = time.monotonic()
+                        continue
+
         # 自动存证截图
         proof_sec = state.get("proof_interval", 0)
         if proof_sec > 0 and time.time() - last_proof > proof_sec:
             last_proof = time.time()
             await take_snapshot(link, screen_grab, cam, state["source"])
 
-        if _QENG.get("v2"):
+        if (not _h264_done) and _QENG.get("v2"):
             await _qeng_periodic_step(state, link)
 
         # 周期补偿：fps 预算扣除本轮已消耗的采集/编码/发送耗时，消除「编码耗时 + 完整周期 sleep」掉帧
@@ -8080,7 +8727,85 @@ async def main():
         await runner.cleanup()
 
 
+def _run_codec_selftest(out_path):
+    """无界面自检内嵌 H.264 编码器（用于 CI 验证 PyInstaller 打包后 PyAV/libx264 可加载并真实编码）。"""
+    import traceback as _tb
+    res = {"ok": False, "version": APP_VERSION, "h264_available": False, "error": ""}
+    try:
+        _h264_reset_encoder()
+        ok, reason = _h264_probe()
+        res["h264_available"] = bool(ok)
+        if not ok:
+            res["error"] = reason
+        else:
+            from PIL import Image as _Img, ImageDraw as _Dr
+            import av as _av
+            res["av_version"] = getattr(_av, "__version__", "?")
+            hs = _h264_mod()
+            enc = hs.H264Encoder(320, 180, fps=30, max_kbps=4000, crf=None, preset="veryfast")
+            segs = []
+            init_bytes = None
+            t0 = time.perf_counter()
+            for i in range(30):
+                im = _Img.new("RGB", (320, 180), (18, 32, 56))
+                dr = _Dr.Draw(im)
+                x = 8 + (i * 7) % 200
+                dr.rectangle([x, 50, x + 40, 90], fill=(240, 200, 30))
+                dr.text((12, 12), "Frame %03d" % i, fill=(240, 240, 240))
+                r = enc.encode_packet(im, force_idr=(i == 0))
+                if r:
+                    seg, isk, _ninit = r
+                    segs.append((seg, isk))
+                    if init_bytes is None and enc.init_bytes:
+                        init_bytes = enc.init_bytes
+            dt_ms = (time.perf_counter() - t0) * 1000.0
+            # 解码回读验证：init + 所有 segment 拼成完整 fMP4 用 PyAV 解码
+            import tempfile
+            tmp_mp4 = os.path.join(os.path.dirname(os.path.abspath(out_path)), "_selftest_decode.mp4")
+            with open(tmp_mp4, "wb") as f:
+                f.write(init_bytes)
+                for seg, _k in segs:
+                    f.write(seg)
+            decoded = 0
+            try:
+                with _av.open(tmp_mp4) as container:
+                    for frame in container.decode(video=0):
+                        decoded += 1
+            finally:
+                try:
+                    os.remove(tmp_mp4)
+                except Exception:
+                    pass
+            enc.close()
+            res.update({
+                "frames_encoded": len(segs),
+                "first_frame_is_key": bool(segs and segs[0][1]),
+                "frames_decoded": decoded,
+                "avg_encode_ms": round(dt_ms / max(1, len(segs)), 2),
+                "total_encoded_bytes": sum(len(s) for s, _ in segs),
+            })
+            res["ok"] = bool(len(segs) >= 25 and decoded >= 25 and segs[0][1] and init_bytes)
+            if not res["ok"]:
+                res["error"] = "编码或解码回读帧数异常: %s" % res
+    except Exception:
+        res["error"] = _tb.format_exc()
+    try:
+        with open(out_path, "w", encoding="utf-8") as f:
+            json.dump(res, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+    try:
+        if sys.stdout is not None:
+            sys.stdout.write(json.dumps(res, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+    except Exception:
+        pass
+    return 0 if res.get("ok") else 1
+
+
 if __name__ == "__main__":
+    if getattr(ARGS, "self_test_codec", None) is not None:
+        sys.exit(_run_codec_selftest(ARGS.self_test_codec))
     if _maybe_run_cli_early():
         sys.exit(0)
     try:

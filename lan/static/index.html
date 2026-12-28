@@ -2299,6 +2299,52 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
 #q2-hk-form input[type="text"] { margin-bottom: 8px; font-size: 13px; }
 .q2-hk-preview { font-size: 11.5px; color: #E5C78B; font-weight: 600; line-height: 1.4; min-height: 17px; }
 .q2-hk-err { font-size: 11.5px; color: #F87171; line-height: 1.45; margin-top: 5px; }
+/* ===== p2/h264player.css ===== */
+/* ===== v4.15 H.264 视频流播放器（MSE <video> 硬解覆盖层） ===== */
+#stage > #screen-video {
+  position: absolute;
+  left: 0; top: 0; right: 0; bottom: 0;
+  width: 100%; height: 100%;
+  max-width: 100%; max-height: 100%;
+  object-fit: contain;
+  object-position: center center;
+  pointer-events: none;      /* 手势事件穿透给底层 <img>，原有手势绑定零改动 */
+  z-index: 1;                /* 高于底层 <img>，低于 z-index:4 的 FPS/模式/缩放角标 */
+  display: none;
+  background: transparent;
+  transform-origin: 50% 50%;
+  transition: transform var(--dur, .18s) ease-out;
+}
+
+/* H.264 显示期间：<img> 保持同尺寸透明接收层，继续承接所有触摸/鼠标手势；
+   底层已有的 JPEG 画面也作为加载新视频流前的过渡底图，避免闪屏 */
+#stage > #screen.h264-underlay {
+  position: absolute !important;
+  left: 0 !important; top: 0 !important;
+  width: 100% !important; height: 100% !important;
+  max-width: none !important; max-height: none !important;
+  object-fit: contain !important;
+}
+
+/* 画质面板里的「视频编码」分段组 */
+.h264-codec-group .q2-seg-btn.on,
+.h264-codec-group .q2-seg-btn.primary {
+  /* 高亮色沿用 quality2.css 的 .q2-seg-btn.on 规则 */
+}
+.h264-codec-tip {
+  font-size: 10.5px; line-height: 1.45; color: var(--dim, #71717A);
+  margin-top: 5px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.h264-codec-badge {
+  flex-shrink: 0; font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 99px;
+  background: rgba(48, 209, 88, .12); color: #30D158; border: 1px solid rgba(48, 209, 88, .25);
+}
+.h264-codec-badge.fallback {
+  background: rgba(255, 159, 10, .12); color: #FF9F0A; border-color: rgba(255, 159, 10, .28);
+}
+.h264-codec-badge.jpg {
+  background: rgba(148, 163, 184, .12); color: #A1A1AA; border-color: rgba(148, 163, 184, .22);
+}
   </style>
 <body>
   <!-- D2 shell：整段替换基线顶栏 header（基线 402–436 行，锚点 topbar） -->
@@ -2366,6 +2412,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   <!-- ===== 画面卡 ===== -->
   <div id="stage">
     <img id="screen" alt="实时画面">
+    <video id="screen-video" muted playsinline autoplay></video>
     <div id="mode-seg" role="group" aria-label="操作模式">
       <button data-mode="touchpad">触控板</button>
       <button data-mode="direct">直触</button>
@@ -3523,7 +3570,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
           if (co) co.textContent = (m.ok ? '' : '[失败] ') + (m.output || '(无输出)');
         }
         else if (m.type === 'toast') toast(m.text);
-        else if (m.type === 'frame') { lastHeader = {source: m.source, agent: m.agent}; if (m.source === 'camera' || m.source === 'screen') { window.__pcmSetViewSource(m.source); } }
+        else if (m.type === 'frame') { lastHeader = m; if (m.source === 'camera' || m.source === 'screen') { window.__pcmSetViewSource(m.source); } }
         else if (m.type === 'camera_state') { if (typeof window.__pcmCameraState === 'function') window.__pcmCameraState(m); }
         else if (m.type === 'stats') {
           $('st-cpu').textContent = m.cpu >= 0 ? m.cpu + '%' : '--';
@@ -3585,6 +3632,10 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       if (!lastHeader) return;
       if (lastHeader.agent && lastHeader.agent !== selected) return;
       lastFrameAt = Date.now();
+      if (lastHeader && lastHeader.codec === 'h264') {
+        if (window.__pcmH264) window.__pcmH264.pushFrame(ev.data, !!lastHeader.key, lastHeader);
+        return;
+      }
       // 只留最新一帧，绘制合并到下一次 rAF：一帧还没画完又来新帧就覆盖，
       // 手机弱网/后台时不会堆积一堆 Blob 和待解码的 JPEG。
       pendingFrame = ev.data;
@@ -5014,6 +5065,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
 
   // ---------- 画面直触（参考项目：直触 / 触控板双模式）与涂鸦手写 ----------
   function screenPoint(clientX, clientY) {
+    if (window.__pcmH264 && window.__pcmH264.isActive()) return window.__pcmH264.screenPoint(clientX, clientY);
     var r = img.getBoundingClientRect();
     if (!r.width || !r.height || !img.naturalWidth) return null;
     var nw = img.naturalWidth, nh = img.naturalHeight;
@@ -5044,6 +5096,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     zoomY = Math.max(-maxY, Math.min(maxY, zoomY));
     img.style.transform = zoom === 1 ? '' :
       'translate(' + zoomX.toFixed(1) + 'px,' + zoomY.toFixed(1) + 'px) scale(' + zoom.toFixed(3) + ')';
+    if (window.__pcmH264) window.__pcmH264.syncVideoGeometry();
     var b = $('zoom-badge');
     if (b) {
       if (zoom === 1) b.classList.add('hidden');
@@ -9516,6 +9569,662 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       bindCamCtrls();
     }
   })();
+
+  /* ===== p2/h264player.js ===== */
+/* ============================================================
+ * P2-H264 · H.264 视频流浏览器播放器（fMP4 + MSE <video> 硬件解码）
+ * 位置：主 IIFE 内部（可直接访问 send / toast / $ / img / ph / fpsEl / fpsWindow / scW / scH）
+ * 设计要点：
+ *  - <video> 仅作画面上层显示（pointer-events:none），<img> 作同盒透明手势接收层；
+ *  - sequence 模式 SourceBuffer 连续追加；init 变化才重建 MediaSource，同 init 重发直接续播；
+ *  - 队列积压自动清旧追帧 + 催 IDR，网络抖动不积累延迟；连续解码异常自动回退 JPEG 防黑屏。
+ * ============================================================ */
+(function () {
+  if (window.__pcmH264) return;
+
+  function getMSClass() {
+    return window.MediaSource || window.ManagedMediaSource || window.WebKitMediaSource || null;
+  }
+
+  function b64ToU8(b64) {
+    if (!b64) return new Uint8Array(0);
+    var bin = atob(b64);
+    var u8 = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return u8;
+  }
+
+  var api = {
+    isActive: function () { return state.active; },
+    pushFrame: pushFrame,
+    screenPoint: screenPoint,
+    syncVideoGeometry: syncVideoGeometry,
+    setCodecMode: setCodecMode,
+    getState: function () {
+      return {
+        mode: state.wantMode, activeCodec: state.activeCodec, playing: state.active,
+        supported: isEnvSupported(), codec: state.codec, width: state.width, height: state.height,
+        queued: state.queue.length, errors: state.errCount, codecStr: state.codec
+      };
+    }
+  };
+  window.__pcmH264 = api;
+
+  var state = {
+    wantMode: 'h264',          // 用户选择的编码模式（h264 / jpeg）
+    activeCodec: 'jpeg',       // 后端回报的实际生效编码
+    supportedFlag: null,       // 后端探测的编码器可用性
+    reason: '',
+    codec: '', width: 0, height: 0, fps: 30,
+    gen: 0, curSig: '',
+    ms: null, sb: null, sbMime: '', objUrl: '',
+    sbReady: false,
+    queue: [],                 // [{init:boolean, key:boolean, data:Uint8Array}]
+    lastInitU8: null,          // 最近一次 init segment 字节（用于出错后恢复）
+    active: false,             // <video> 已出画面并显示覆盖层
+    waitingKey: false,         // 追帧模式：丢弃 P 帧只等 IDR
+    errCount: 0,
+    lastKeyReqAt: 0,
+    lastSubAt: 0,
+    lastFallbackAt: 0,
+    blockAutoUntilManual: false // 自动回退后不再被后续 video_init 拉起，直到用户手动重试 H.264
+  };
+
+  function videoEl() { return document.getElementById('screen-video'); }
+
+  function isEnvSupported() {
+    var MSC = getMSClass();
+    return !!(MSC && typeof MSC.isTypeSupported === 'function');
+  }
+
+  function isCodecSupported(codecStr) {
+    var MSC = getMSClass();
+    if (!MSC || !codecStr) return false;
+    try { return !!MSC.isTypeSupported('video/mp4; codecs="' + codecStr + '"'); }
+    catch (e) { return false; }
+  }
+
+  /* ---------------- UI：画质面板顶部「视频编码」分段控件 ---------------- */
+  function buildCodecGroupHtml() {
+    return '<div class="q2-seg-group h264-codec-group" data-pcm-codec-host="1">' +
+      '<div class="q2-seg-label"><span>视频编码</span>' +
+      '<span class="h264-codec-badge jpg" data-pcm-codec-badge="1">检测中</span></div>' +
+      '<div class="q2-seg-grid q2-grid-2" role="group" aria-label="视频编码模式">' +
+      '<button type="button" class="q2-seg-btn" data-pcm-codec="h264" aria-pressed="false">H.264 视频流</button>' +
+      '<button type="button" class="q2-seg-btn" data-pcm-codec="jpeg" aria-pressed="false">JPEG 兼容模式</button>' +
+      '</div>' +
+      '<div class="h264-codec-tip"><span data-pcm-codec-tip="1">省流高清 · 浏览器硬解播放</span></div>' +
+      '</div>';
+  }
+
+  function ensureCodecControls() {
+    var inserted = false;
+    var host = document.getElementById('q2-seg-host');
+    if (host && !host.querySelector(':scope > [data-pcm-codec-host]')) {
+      host.insertAdjacentHTML('afterbegin', buildCodecGroupHtml());
+      inserted = true;
+    }
+    // 全屏画质浮层等动态弹窗：凡直接包含多个 [data-q2-seg-group] 且不是 #q2-seg-host 的父容器也同步补上
+    var groups = document.querySelectorAll('[data-q2-seg-group]');
+    var seenParents = [];
+    for (var i = 0; i < groups.length; i++) {
+      var p = groups[i].parentNode;
+      if (!p || p === host || seenParents.indexOf(p) !== -1) continue;
+      seenParents.push(p);
+      if (p.querySelectorAll(':scope > [data-q2-seg-group]').length >= 2 &&
+          !p.querySelector(':scope > [data-pcm-codec-host]')) {
+        p.insertAdjacentHTML('afterbegin', buildCodecGroupHtml());
+        inserted = true;
+      }
+    }
+    if (inserted || !window.__pcmCodecRenderedOnce) {
+      window.__pcmCodecRenderedOnce = true;
+      renderCodecControls();
+    }
+  }
+
+  function renderCodecControls() {
+    var all = document.querySelectorAll('[data-pcm-codec]');
+    for (var i = 0; i < all.length; i++) {
+      var b = all[i];
+      var on = b.getAttribute('data-pcm-codec') === state.wantMode;
+      b.classList.toggle('on', on);
+      b.classList.toggle('primary', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    var badges = document.querySelectorAll('[data-pcm-codec-badge]');
+    var tips = document.querySelectorAll('[data-pcm-codec-tip]');
+    var bText = 'JPEG', bCls = 'h264-codec-badge jpg', tText = '兼容图片流 · 每帧独立';
+    if (state.wantMode === 'jpeg') {
+      bText = '兼容模式'; bCls = 'h264-codec-badge jpg';
+      tText = '逐帧独立编码 · 兼容所有设备';
+    } else if (state.activeCodec === 'h264' && state.supportedFlag !== false) {
+      bText = 'H.264 生效中'; bCls = 'h264-codec-badge';
+      var wh = (state.width && state.height) ? (state.width + '×' + state.height) : '';
+      tText = (wh ? wh + ' · ' : '') + (state.encFps ? state.encFps + 'fps · ' : '') + '浏览器硬解 · 低码率';
+    } else if (state.supportedFlag === false || state.reason) {
+      bText = '已回退 JPEG'; bCls = 'h264-codec-badge fallback';
+      tText = state.reason || '当前环境 H.264 不可用，已用兼容模式';
+    } else {
+      bText = 'H.264 启动中'; bCls = 'h264-codec-badge jpg';
+      tText = '正在初始化 H.264 视频编码器…';
+    }
+    for (var j = 0; j < badges.length; j++) {
+      badges[j].textContent = bText;
+      badges[j].className = bCls;
+    }
+    for (var k = 0; k < tips.length; k++) tips[k].textContent = tText;
+  }
+
+  function toastOnce(msg, intervalMs) {
+    var now = Date.now();
+    if (now - state.lastFallbackAt < (intervalMs || 4000)) return;
+    state.lastFallbackAt = now;
+    try { toast(msg); } catch (e) {}
+  }
+
+  /* ---------------- <video> 覆盖层显隐（与 <img> 同步几何/变换） ---------------- */
+  function syncVideoGeometry() {
+    var v = videoEl();
+    if (!v) return;
+    v.style.transform = (img && img.style && img.style.transform) ? img.style.transform : '';
+  }
+
+  function activateOverlay() {
+    var v = videoEl();
+    if (!v || !img) return;
+    state.active = true;
+    if (ph) ph.style.display = 'none';
+    img.style.display = 'block';
+    img.classList.add('h264-underlay');
+    v.style.display = 'block';
+    syncVideoGeometry();
+    if (v.paused) { try { v.play().catch(function () {}); } catch (e) {} }
+  }
+
+  function deactivateOverlay() {
+    state.active = false;
+    var v = videoEl();
+    if (v) {
+      try { v.pause(); } catch (e) {}
+      v.style.display = 'none';
+      v.style.transform = '';
+    }
+    if (img) {
+      img.classList.remove('h264-underlay');
+      // 底层若已有 JPEG 帧继续保持显示；若还没有 src 则交给新 JPEG 帧填充
+      if (img.getAttribute('src')) img.style.display = 'block';
+    }
+    if (typeof applyZoom === 'function') {
+      try { applyZoom(); } catch (e) {}
+    }
+  }
+
+  function destroyMS() {
+    state.sbReady = false;
+    state.queue = [];
+    state.queue.length = 0;
+    var v = videoEl();
+    if (state.sb) {
+      try { state.sb.onupdateend = null; } catch (e) {}
+    }
+    if (state.ms) {
+      try {
+        if (state.ms.readyState === 'open') state.ms.endOfStream();
+      } catch (e) {}
+    }
+    try {
+      state.ms && state.ms.removeEventListener('sourceopen', state._onSourceOpen);
+    } catch (e2) {}
+    state.ms = null;
+    state.sb = null;
+    state.sbMime = '';
+    if (v) {
+      try { v.removeAttribute('src'); v.load(); } catch (e3) {}
+    }
+    if (state.objUrl) {
+      try { URL.revokeObjectURL(state.objUrl); } catch (e4) {}
+      state.objUrl = '';
+    }
+  }
+
+  /* ---------------- MSE 初始化与队列泵 ---------------- */
+  function setupMediaSource(msg, initU8, mime) {
+    var MSC = getMSClass();
+    destroyMS();
+    state.codec = msg.codec;
+    state.width = msg.width || 0;
+    state.height = msg.height || 0;
+    state.fps = msg.fps || 30;
+    state.gen = msg.gen || 0;
+    state.curSig = msg.codec + ':' + state.width + 'x' + state.height;
+    state.errCount = 0;
+    state.waitingKey = false;
+    state.sbMime = mime;
+
+    var ms = new MSC();
+    state.ms = ms;
+    state.lastInitU8 = initU8;
+    state.queue = [{ init: true, key: true, data: initU8 }];
+
+    var v = videoEl();
+    if (!v) return;
+    v.muted = true;
+    v.autoplay = true;
+    v.playsInline = true;
+    try { v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); } catch (e) {}
+
+    state._onSourceOpen = function () {
+      if (state.ms !== ms) return;
+      try {
+        var sb = ms.addSourceBuffer(mime);
+        state.sb = sb;
+        try { sb.mode = 'sequence'; } catch (em) {}
+        sb.addEventListener('updateend', function () {
+          // 解码成功推进错误恢复计数
+          if (state.errCount > 0) state.errCount = Math.max(0, state.errCount - 0.2);
+          pump();
+        });
+        sb.addEventListener('error', function (ev) {
+          onDecodeError('SourceBuffer error');
+        });
+        state.sbReady = true;
+        // 绑定视频事件（只绑一次）
+        bindVideoEvents(v);
+        try { v.play().catch(function () {}); } catch (ep) {}
+        pump();
+      } catch (e) {
+        autoFallback('视频解码器初始化失败，已切回兼容模式');
+      }
+    };
+    ms.addEventListener('sourceopen', state._onSourceOpen);
+    state.objUrl = URL.createObjectURL(ms);
+    v.src = state.objUrl;
+  }
+
+  var videoEventsBound = false;
+  function bindVideoEvents(v) {
+    if (videoEventsBound) return;
+    videoEventsBound = true;
+    function reveal() {
+      if (state.sb && state.activeCodec !== 'jpeg' && state.wantMode !== 'jpeg' && v.videoWidth > 0) {
+        activateOverlay();
+      }
+    }
+    v.addEventListener('loadeddata', reveal);
+    v.addEventListener('playing', reveal);
+    v.addEventListener('timeupdate', function () {
+      if (!state.active && v.currentTime > 0 && state.sb) reveal();
+      if (state.active && v.paused && !document.hidden && state.wantMode === 'h264') {
+        try { v.play().catch(function () {}); } catch (e) {}
+      }
+    });
+    v.addEventListener('error', function () {
+      if (!state.active && !state.sb) return;
+      var me = v.error;
+      if (me && me.code === 1) return; // MEDIA_ERR_ABORTED：主动切源/load 触发，忽略
+      onDecodeError('video error ' + (me ? me.code : '?'));
+    });
+  }
+
+  function pump() {
+    var sb = state.sb, ms = state.ms;
+    if (!sb || !ms || ms.readyState !== 'open' || !state.sbReady) return;
+    if (sb.updating) return;
+    if (state.queue.length === 0) return;
+
+    // 丢弃非关键的冗余 P 帧（仅当处于追帧状态时）
+    var item = state.queue.shift();
+    if (!item.init && state.waitingKey && !item.key) {
+      pump();
+      return;
+    }
+    try {
+      sb.appendBuffer(item.data);
+    } catch (e) {
+      onAppendException(e);
+    }
+  }
+
+  function requestKeyframe(throttleMs) {
+    var now = Date.now();
+    if (now - state.lastKeyReqAt < (throttleMs || 350)) return;
+    state.lastKeyReqAt = now;
+    try { send({ type: 'video_control', action: 'keyframe' }); } catch (e) {}
+  }
+
+  function requestSubscribe() {
+    var now = Date.now();
+    if (now - state.lastSubAt < 1200) return;
+    state.lastSubAt = now;
+    try { send({ type: 'video_control', action: 'subscribe' }); } catch (e) {}
+  }
+
+  function fastCatchUp() {
+    // 队列积压或播放落后过多：清掉未播放的旧 media 段（保留尚未 append 的 init），等下一个 IDR 立即恢复实时画面
+    state.waitingKey = true;
+    var keep = [];
+    for (var i = 0; i < state.queue.length; i++) {
+      if (state.queue[i].init) keep.push(state.queue[i]);
+    }
+    state.queue = keep;
+    var sb = state.sb, ms = state.ms, v = videoEl();
+    if (sb && ms && ms.readyState === 'open' && !sb.updating && sb.buffered && sb.buffered.length) {
+      try {
+        var end = sb.buffered.end(sb.buffered.length - 1);
+        var cur = v ? v.currentTime : 0;
+        if (end > cur + 0.05) sb.remove(cur, end + 0.05);
+      } catch (e) {}
+    }
+    requestKeyframe(300);
+    pump();
+  }
+
+  function onAppendException(e) {
+    var name = (e && e.name) || '';
+    if (name === 'QuotaExceededError') {
+      fastCatchUp();
+      return;
+    }
+    state.errCount += 1;
+    try { if (state.sb) state.sb.abort(); } catch (e2) {}
+    if (state.errCount >= 3) {
+      autoFallback('H.264 视频解码异常，已自动切回 JPEG 兼容模式');
+      return;
+    }
+    // 恢复：重新压入 init，催关键帧
+    state.queue = [];
+    if (state.lastInitU8) state.queue.push({ init: true, key: true, data: state.lastInitU8 });
+    state.waitingKey = true;
+    requestKeyframe(0);
+    pump();
+  }
+
+  function onDecodeError(why) {
+    state.errCount += 1;
+    if (state.errCount >= 3) {
+      autoFallback('H.264 视频解码失败（' + why + '），已切回兼容模式');
+    } else {
+      state.waitingKey = true;
+      requestKeyframe(0);
+    }
+  }
+
+  function autoFallback(msg) {
+    state.blockAutoUntilManual = true;
+    state.wantMode = 'jpeg';
+    state.activeCodec = 'jpeg';
+    state.waitingKey = false;
+    transitionToJpeg();
+    try { send({ type: 'video_codec_set', codec: 'jpeg' }); } catch (e) {}
+    toastOnce(msg, 1500);
+    renderCodecControls();
+  }
+
+  /* ---------------- 对外：收二进制帧 / init ---------------- */
+  function handleInit(msg) {
+    if (state.wantMode === 'jpeg' || state.blockAutoUntilManual) return;
+    var MSC = getMSClass();
+    var mime = 'video/mp4; codecs="' + msg.codec + '"';
+    if (!MSC || !isCodecSupported(msg.codec)) {
+      autoFallback('当前浏览器不支持 H.264 视频流解码，已自动使用兼容模式');
+      return;
+    }
+    var initU8 = b64ToU8(msg.init);
+    if (!initU8.length) return;
+    var newSig = msg.codec + ':' + (msg.width || 0) + 'x' + (msg.height || 0);
+    state.lastInitU8 = initU8;
+    state.width = msg.width || state.width;
+    state.height = msg.height || state.height;
+    state.codec = msg.codec;
+
+    if (state.sb && state.ms && state.ms.readyState === 'open' && state.sbMime === mime) {
+      // 编码字符串完全一致：复用同一个 MediaSource / SourceBuffer 原地续播或重初始化
+      if (state.curSig === newSig) {
+        requestKeyframe(500);
+        return;
+      }
+      // 分辨率或编码器实例变化（如自动画质按手机屏幕适配）：清掉未播旧队列，
+      // 将新 init 段排入 SourceBuffer 做原地 re-initialization，不销毁 <video> 不卡 0！
+      state.curSig = newSig;
+      state.gen = msg.gen || 0;
+      state.queue = [{ init: true, key: true, data: initU8 }];
+      state.waitingKey = true;
+      pump();
+      return;
+    }
+    setupMediaSource(msg, initU8, mime);
+  }
+
+  function pushFrame(buf, isKey) {
+    if (state.transitioningToJpeg) return;
+    // 帧率与角标（与 baseline paintFrame 同一统计口径）
+    try {
+      var now = Date.now();
+      fpsWindow.push(now);
+      while (fpsWindow.length && now - fpsWindow[0] > 2000) fpsWindow.shift();
+      if (fpsEl && fpsEl.lastChild) {
+        fpsEl.classList.remove('hidden');
+        fpsEl.lastChild.nodeValue = ' LIVE ' + (fpsWindow.length / 2).toFixed(1) + ' fps · H.264';
+      }
+    } catch (e0) {}
+
+    if (state.wantMode === 'jpeg' || state.blockAutoUntilManual) return;
+    if (state.activeCodec === 'jpeg' && !state.sb) {
+      // 尚未拿到 init，主动订阅让后端补发缓存的 video_init 并催关键帧
+      if (isKey || now - state.lastSubAt >= 1200) requestSubscribe();
+      return;
+    }
+    var ms = state.ms, sb = state.sb;
+    if (!sb || !ms || ms.readyState !== 'open') {
+      requestSubscribe();
+      return;
+    }
+
+    // 追帧保护：积压超过 10 段（约 300ms）或播放时间落后超过 1.2s → 立即清积压对齐实时
+    if (!isKey && (state.queue.length >= 10 || state.waitingKey)) {
+      if (state.queue.length >= 10 && state.waitingKey) {
+        // 队列已满且仍在等关键帧，当前帧若是 P 直接丢
+        return;
+      }
+      if (state.queue.length >= 10) fastCatchUp();
+      if (state.waitingKey) return;
+    }
+    if (!isKey && sb.buffered && sb.buffered.length && videoEl()) {
+      var lag = sb.buffered.end(sb.buffered.length - 1) - videoEl().currentTime;
+      if (lag > 1.2) {
+        fastCatchUp();
+        if (!isKey) return;
+      }
+    }
+    if (state.waitingKey) {
+      if (!isKey) return;
+      state.waitingKey = false;
+      state.errCount = Math.max(0, state.errCount - 1);
+    }
+    var u8 = new Uint8Array(buf);
+    state.queue.push({ init: false, key: !!isKey, data: u8 });
+    pump();
+  }
+
+  function transitionToJpeg() {
+    state.wantMode = 'jpeg';
+    state.activeCodec = 'jpeg';
+    var v = videoEl();
+    // 若当前 <video> 正在显示画面，先定格最后一帧作为无缝过渡底图，等 <img> 新 JPEG load 后再换底
+    if (state.active && v && v.videoWidth > 0 && !state.transitioningToJpeg) {
+      state.transitioningToJpeg = true;
+      try { v.pause(); } catch (e) {}
+      var done = false;
+      var finish = function () {
+        if (done) return;
+        done = true;
+        state.transitioningToJpeg = false;
+        deactivateOverlay();
+        destroyMS();
+      };
+      try { img.addEventListener('load', finish, { once: true }); } catch (e2) {}
+      setTimeout(finish, 1500);
+      return;
+    }
+    state.transitioningToJpeg = false;
+    deactivateOverlay();
+    destroyMS();
+  }
+
+  function setCodecMode(mode) {
+    mode = (mode === 'jpeg') ? 'jpeg' : 'h264';
+    state.blockAutoUntilManual = false;
+    state.wantMode = mode;
+    if (mode === 'jpeg') {
+      transitionToJpeg();
+    } else {
+      state.transitioningToJpeg = false;
+      // 切 H.264 时主动订阅/请求一次 init，后端切模式后很快下发
+      state.lastSubAt = 0;
+      requestSubscribe();
+    }
+    renderCodecControls();
+    try { send({ type: 'video_codec_set', codec: mode, save: true }); } catch (e) {}
+    try { toast(mode === 'h264' ? '正在切换 H.264 视频流（省流高清）…' : '已切换到 JPEG 兼容模式'); } catch (e2) {}
+  }
+
+  function screenPoint(clientX, clientY) {
+    var v = videoEl();
+    if (!v) return null;
+    var r = v.getBoundingClientRect();
+    var nw = v.videoWidth || state.width || img.naturalWidth || 1920;
+    var nh = v.videoHeight || state.height || img.naturalHeight || 1080;
+    if (!r.width || !r.height || !nw || !nh) return null;
+    var scale = Math.min(r.width / nw, r.height / nh);
+    var cw = nw * scale, ch = nh * scale;
+    var ox = r.left + (r.width - cw) / 2, oy = r.top + (r.height - ch) / 2;
+    if (clientX < ox || clientX > ox + cw || clientY < oy || clientY > oy + ch) return null;
+    var W = scW || nw, H = scH || nh;
+    return { x: Math.round((clientX - ox) / cw * W), y: Math.round((clientY - oy) / ch * H) };
+  }
+
+  /* ---------------- WS 消息订阅与事件挂载 ---------------- */
+  function onWsMsg(m) {
+    if (!m || typeof m !== 'object') return;
+    if (m.type === 'video_init') {
+      handleInit(m);
+    } else if (m.type === 'video_codec_state') {
+      if (typeof m.mode === 'string') {
+        if (m.mode !== state.wantMode && state.blockAutoUntilManual) {
+          // 自动回退刚发出，忽略回包前的旧模式回显
+        } else {
+          state.wantMode = m.mode;
+        }
+      }
+      if (typeof m.supported === 'boolean') state.supportedFlag = m.supported;
+      state.reason = m.reason || '';
+      if (m.active === 'h264') {
+        state.activeCodec = 'h264';
+        var vv = videoEl();
+        if (state.sb && state.wantMode !== 'jpeg' && vv && vv.videoWidth > 0 && vv.readyState >= 2) {
+          activateOverlay();
+        }
+      } else {
+        state.activeCodec = 'jpeg';
+        if (state.active) {
+          deactivateOverlay();
+          destroyMS();
+        }
+      }
+      renderCodecControls();
+    } else if (m.type === 'quality_state') {
+      if (m.video_codec === 'h264' || m.video_codec === 'jpeg') {
+        if (m.video_codec !== state.wantMode && state.blockAutoUntilManual) {
+          // 回显滞后时不覆盖
+        } else {
+          state.wantMode = m.video_codec;
+        }
+      }
+      if (m.active_codec === 'h264' || m.active_codec === 'jpeg') {
+        state.activeCodec = m.active_codec;
+        if (state.activeCodec === 'jpeg' && state.active) {
+          deactivateOverlay();
+          destroyMS();
+        }
+      }
+      if (m.codec_reason !== undefined) state.reason = m.codec_reason || '';
+      renderCodecControls();
+    } else if (m.type === 'frame' && (m.source === 'camera' || m.codec !== 'h264')) {
+      // 收到摄像头帧或非 H.264 的屏幕 JPEG 帧：立即撤下 H.264 覆盖层，露出底层实时画面
+      if (state.active) deactivateOverlay();
+      if (m.codec !== 'h264') state.activeCodec = 'jpeg';
+    }
+  }
+
+  function bindGlobal() {
+    ensureCodecControls();
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      if (t && t.closest) t = t.closest('[data-pcm-codec]');
+      if (!t || !t.getAttribute) return;
+      var val = t.getAttribute('data-pcm-codec');
+      if (val !== 'h264' && val !== 'jpeg') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setCodecMode(val);
+    }, true);
+
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && state.active) {
+        var v = videoEl();
+        if (v && v.paused) { try { v.play().catch(function () {}); } catch (e) {} }
+        requestKeyframe(200);
+      }
+    });
+
+    var hub = window.__pcmP2;
+    if (hub) {
+      hub.onWs(onWsMsg);
+      hub.onOpen(function () {
+        // 断线重连后重置 MSE 解码器，重新走 subscribe 获取 init + IDR，避免断链花屏
+        state.blockAutoUntilManual = false;
+        state.activeCodec = 'jpeg';
+        deactivateOverlay();
+        destroyMS();
+        ensureCodecControls();
+        if (state.wantMode === 'h264') {
+          state.lastSubAt = 0;
+          requestSubscribe();
+        }
+      });
+    }
+    // MutationObserver：全屏画质弹窗一插入 DOM 立即同步编码分段控件
+    if (window.MutationObserver && !window.__pcmCodecObserver) {
+      var timer = null;
+      var obs = new MutationObserver(function (muts) {
+        for (var i = 0; i < muts.length; i++) {
+          if (muts[i].addedNodes && muts[i].addedNodes.length) {
+            if (!timer) timer = setTimeout(function () { timer = null; ensureCodecControls(); }, 60);
+            break;
+          }
+        }
+      });
+      try {
+        obs.observe(document.body, { childList: true, subtree: true });
+        window.__pcmCodecObserver = obs;
+      } catch (e) {}
+    }
+    setInterval(ensureCodecControls, 1500);
+    setInterval(function () {
+      if (document.hidden) return;
+      if (!state.sb || state.wantMode === 'jpeg' || state.activeCodec === 'jpeg') return;
+      var v = videoEl();
+      if (v && v.paused && v.readyState >= 2) {
+        try { v.play().catch(function () {}); } catch (e) {}
+      }
+    }, 1000);
+    renderCodecControls();
+  }
+
+  // 立即绑定 WS（__pcmP2 在 quality2.js 定义；h264player.js 排在它之后执行，因此已存在）
+  bindGlobal();
+})();
 })();
 </script>
 

@@ -302,11 +302,18 @@ async def _ws_exchange_test(live_env):
             assert any(i["name"] == "测试电脑A" and i["note"] == "书房备注" for i in items)
 
             # 2) 画质自适应闭环反馈 → stream_stats 下发（hub→agent→hub→viewer）
-            res = await send_and_collect(
-                {"type": "stream_feedback", "rtt": 96.5, "recv_fps": 3.0, "kbps": 800.0},
-                ["stream_stats"])
-            ss = [x for x in res if x.get("type") == "stream_stats"]
-            assert ss, "发送 stream_feedback 后应收到 stream_stats"
+            # 可能先撞上后台周期广播的旧快照（RTT 尚未写入），循环反馈直到拿到包含本次 RTT 的快照
+            ss = []
+            dl_fb = time.time() + 6.0
+            while time.time() < dl_fb:
+                res = await send_and_collect(
+                    {"type": "stream_feedback", "rtt": 96.5, "recv_fps": 3.0, "kbps": 800.0},
+                    ["stream_stats"], timeout_s=1.5)
+                cand = [x for x in res if x.get("type") == "stream_stats" and float(x.get("rtt_p50") or 0) > 0]
+                if cand:
+                    ss = cand
+                    break
+            assert ss, "发送 stream_feedback 后应收到带有效 RTT 统计的 stream_stats"
             last_ss = ss[-1]
             assert "hint" in last_ss and "quality" in last_ss and "rtt_p95" in last_ss
             assert last_ss["rtt_p50"] > 0

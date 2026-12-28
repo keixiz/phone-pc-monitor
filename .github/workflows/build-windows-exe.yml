@@ -41,7 +41,21 @@ jobs:
       - name: PyInstaller 打包（单文件、无窗口）
         working-directory: lan
         shell: pwsh
-        run: python -m PyInstaller --clean --onefile --noconsole --name phone-pc-monitor --add-data "static;static" --hidden-import tkinter --hidden-import cv2 --hidden-import cryptography --collect-submodules pynput --collect-submodules mss --hidden-import soundcard --collect-all soundcard --hidden-import qrcode --collect-submodules qrcode --hidden-import adaptive --hidden-import ledger --hidden-import sys_tools --hidden-import cli_remote --hidden-import vdisplay --hidden-import vdisplay_setup --hidden-import quality_presets --hidden-import audio_codec --hidden-import lan_discovery --hidden-import ime_probe --hidden-import service_install monitor-lan.py
+        run: python -m PyInstaller --clean --onefile --noconsole --name phone-pc-monitor --add-data "static;static" --hidden-import h264_stream --additional-hooks-dir pyinst_hooks --collect-all av --hidden-import tkinter --hidden-import cv2 --hidden-import cryptography --collect-submodules pynput --collect-submodules mss --hidden-import soundcard --collect-all soundcard --hidden-import qrcode --collect-submodules qrcode --hidden-import adaptive --hidden-import ledger --hidden-import sys_tools --hidden-import cli_remote --hidden-import vdisplay --hidden-import vdisplay_setup --hidden-import quality_presets --hidden-import audio_codec --hidden-import lan_discovery --hidden-import ime_probe --hidden-import service_install monitor-lan.py
+
+      - name: 冒烟自检 exe 内嵌 H.264 编码器（PyAV/libx264 DLL 加载与实编码）
+        shell: pwsh
+        run: |
+          $env:SELFTEST_DIR = Join-Path $env:RUNNER_TEMP ("h264_selftest_" + $PID)
+          New-Item -ItemType Directory -Path $env:SELFTEST_DIR -Force | Out-Null
+          $jsonPath = Join-Path $env:SELFTEST_DIR "codec_selftest.json"
+          $proc = Start-Process -FilePath (Resolve-Path "lan/dist/phone-pc-monitor.exe").Path -ArgumentList @("--self-test-codec", $jsonPath) -WorkingDirectory $env:SELFTEST_DIR -Wait -PassThru
+          Write-Host "self-test exit code:" $proc.ExitCode
+          if (Test-Path $jsonPath) { Get-Content $jsonPath -Raw | Write-Host }
+          if ($proc.ExitCode -ne 0) { throw "exe H.264 自检退出码非零：$($proc.ExitCode)" }
+          if (-not (Test-Path $jsonPath)) { throw "未生成 codec_selftest.json" }
+          $j = Get-Content $jsonPath -Raw | ConvertFrom-Json
+          if (-not $j.ok) { throw "exe 内嵌 H.264 编码自检失败：$($j.error)" }
 
       - name: 组装发布目录 + 生成热更新清单
         working-directory: lan
