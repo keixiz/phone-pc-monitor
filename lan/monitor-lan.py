@@ -107,7 +107,7 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.13"
+APP_VERSION = "4.14"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -3158,6 +3158,9 @@ def do_mouse(data):
         log.error("鼠标失败: %s", e)
 
 
+_last_cam_mouse_block = [0]
+_last_cam_mouse_block_log = [0.0]
+
 # ---------- 在岗检测 ----------
 
 last_activity = time.time()
@@ -4602,7 +4605,18 @@ async def dispatch(link, state, screen_grab, cam, data):
     elif t == "blackout":
         set_blackout(bool(data.get("on", False)))
     elif t == "mouse":
-        do_mouse(data)
+        if state.get("source") == "camera":
+            # 摄像头画面下只观看、不控鼠标；放行 release:"all" 以释放可能按住的按键
+            if data.get("release") == "all":
+                release_all()
+            else:
+                _last_cam_mouse_block[0] = _last_cam_mouse_block[0] + 1
+                now_m = time.time()
+                if now_m - _last_cam_mouse_block_log[0] > 3.0:
+                    _last_cam_mouse_block_log[0] = now_m
+                    log.info("当前处于摄像头画面，已忽略鼠标触控指令（累计拦截 %d 次）", _last_cam_mouse_block[0])
+        else:
+            do_mouse(data)
     elif t == "list_dir":
         res = await run_blocking(list_dir, data.get("path", ""))
         res["type"] = "dir_list"

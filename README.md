@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.13">
+<a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.14">
   <img src="docs/readme/banner.png" alt="Phone PC Monitor - 手机浏览器就是你的随身电脑控制台" width="100%" />
 </a>
 
@@ -12,17 +12,17 @@
 </p>
 
 <p>
-  <a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.13"><img src="https://img.shields.io/github/v/release/keixiz/phone-pc-monitor?style=flat-square&color=d8b878&label=Release" alt="Release"></a>
+  <a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.14"><img src="https://img.shields.io/github/v/release/keixiz/phone-pc-monitor?style=flat-square&color=d8b878&label=Release" alt="Release"></a>
   <a href="https://github.com/keixiz/phone-pc-monitor/releases"><img src="https://img.shields.io/github/downloads/keixiz/phone-pc-monitor/total?style=flat-square&color=6ec3ff&label=Downloads" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-6ec3ff?style=flat-square&logo=windows&logoColor=white" alt="Platform">
   <img src="https://img.shields.io/badge/Python-3.8%2B%20(CI%203.12)-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
-  <a href="#tests"><img src="https://img.shields.io/badge/pytest-275%20passed-52d273?style=flat-square" alt="Tests"></a>
+  <a href="#tests"><img src="https://img.shields.io/badge/pytest-278%20passed-52d273?style=flat-square" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-d8b878?style=flat-square" alt="License"></a>
   <a href="https://github.com/keixiz/phone-pc-monitor/stargazers"><img src="https://img.shields.io/github/stars/keixiz/phone-pc-monitor?style=flat-square&color=f1d59b&label=Stars" alt="Stars"></a>
 </p>
 
 <p>
-  <a href="https://github.com/keixiz/phone-pc-monitor/releases/download/v4.13/phone-pc-monitor-win.zip"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20%E7%AB%8B%E5%8D%B3%E4%B8%8B%E8%BD%BD-Windows%20v4.13%20%E6%AD%A3%E5%BC%8F%E7%89%88%20(zip)-d8b878?style=for-the-badge&labelColor=1a1b20" alt="立即下载 Windows v4.13" height="38"></a>
+  <a href="https://github.com/keixiz/phone-pc-monitor/releases/download/v4.14/phone-pc-monitor-win.zip"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20%E7%AB%8B%E5%8D%B3%E4%B8%8B%E8%BD%BD-Windows%20v4.14%20%E6%AD%A3%E5%BC%8F%E7%89%88%20(zip)-d8b878?style=for-the-badge&labelColor=1a1b20" alt="立即下载 Windows v4.14" height="38"></a>
   &nbsp;
   <a href="#quickstart"><img src="https://img.shields.io/badge/%F0%9F%9A%80%20%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B-%E4%BD%BF%E7%94%A8%E6%95%99%E7%A8%8B-f5f2ea?style=for-the-badge&labelColor=1a1b20" alt="快速开始" height="38"></a>
 </p>
@@ -131,7 +131,7 @@
 
 ### 方式一：下载编译好的 exe（推荐，被控电脑不用装 Python）
 
-1. **下载**：点上方 [立即下载 v4.13 正式版 zip](https://github.com/keixiz/phone-pc-monitor/releases/download/v4.13/phone-pc-monitor-win.zip)，解压到一个**可写的文件夹**（如桌面或 `D:\phone-pc-monitor`，避免直接放 `C:\Program Files` 导致热更新无写权限）。
+1. **下载**：点上方 [立即下载 v4.14 正式版 zip](https://github.com/keixiz/phone-pc-monitor/releases/download/v4.14/phone-pc-monitor-win.zip)，解压到一个**可写的文件夹**（如桌面或 `D:\phone-pc-monitor`，避免直接放 `C:\Program Files` 导致热更新无写权限）。
    - 包内包含 `phone-pc-monitor.exe`（单文件自带 Python 运行时，**无黑窗口静默运行**）、`static/index.html`、`update-manifest.json`、`开放防火墙.bat`、`预设配置.bat`、`开机自启.bat`、`后台启动.vbs`、热点与摄像头检测脚本等。
 2. **放行防火墙（仅首次）**：右键 **`开放防火墙.bat`** → **以管理员身份运行**（放行默认 TCP `8000` 端口）。
 3. **启动程序**：双击 **`phone-pc-monitor.exe`**（或先双击 `预设配置.bat` 生成带强随机 token 的 `config.json`）。首次运行会在 exe 旁自动生成：
@@ -251,8 +251,10 @@ Windows 下也可以直接双击 `lan/启动.bat`（自动检查并安装依赖�
 
 | 手势 / 模式 | 效果 |
 |---|---|
-| **直触模式** | 手指点哪点哪：单击 = 左键单击、双击 = 右键、长按 = 右键、拖动 = 左键按住拖拽框选 |
-| **触控板模式** | 单指滑动移动光标、单击左键、长按右键、双指滚动滚轮（防误触处理） |
+| **触控板模式** | 单指滑动移动光标（按下不触发左键、不误拖拽图标）；轻点 = 左键单击；长按或双指轻点 = 右键；双指滑动 = 滚轮滚动；双指捏合 = 缩放画面 |
+| **直触模式** | 点哪控哪：轻点 = 触点左键单击（快速连点即系统双击）；按住拖动 = 左键拖拽框选；长按 = 触点右键；双指滚动 / 捏合缩放 |
+| **关闭触控（仅观看）** | 画面右上角分段按钮「**关闭**」档，或底部「**触控**」按钮一键开关；全屏工具条第一个模式图标在「触控板 → 直触 → 已关闭」间循环。关闭后单指点击、滑动、长按、双指滚动均**不发送任何鼠标指令**（双指捏合缩放画面仍可本地使用），切到 `off` 会自动释放残留按键 |
+| **摄像头画面触控保护** | 切到「摄像头」源时，画面显示「仅观看（触控已暂停）」徽标并**自动暂停鼠标触控**（前端手势不发 + 后端 `mouse` 指令硬拦截双重保护）；切回「屏幕」自动恢复触控 |
 | **画面直触开关与坐标精度** | DPI 感知使用真实物理像素坐标，Windows 125%/150% 缩放不会点偏 |
 | **镂空滚动轮盘** | 画面右下展开惯性滚轮，单指拨动滚页面，不占视野 |
 | **Pointer Lock 鼠标锁定** | 全屏菜单开启后锁定光标持续发送相对位移 `dx/dy`，适合游戏第一人称视角（按 Esc 或再点按钮解锁） |
@@ -396,7 +398,7 @@ python lan/monitor-lan.py --doctor                                              
 <a id="tests"></a>
 ## ✅ 测试与真实性能数据
 
-仓库重视「真跑验证」而不是只写界面。当前全量测试 **`python3 -m pytest -q` → `275 passed`**，覆盖画质引擎、音频编解码、输入协议、局域网发现、虚拟屏、服务化、IME 探测、接线回归与 demo 冒烟：
+仓库重视「真跑验证」而不是只写界面。当前全量测试 **`python3 -m pytest -q` → `278 passed`**，覆盖画质引擎、音频编解码、输入协议、局域网发现、虚拟屏、服务化、IME 探测、接线回归与 demo 冒烟：
 
 | 测试文件 | 覆盖范围 |
 |---|---|
@@ -446,7 +448,7 @@ phone-pc-monitor/
 │   ├── requirements-tunnel.txt   # 公网中转机最小依赖（仅 aiohttp）
 │   ├── run_tunnel_server.sh      # Linux 公网中转一键启动脚本
 │   └── *.bat / *.ps1 / *.vbs     # 启动、热点、防火墙、自启、预设、摄像头检测与打包脚本
-├── tests/                        # pytest 测试套件（275 项测试）
+├── tests/                        # pytest 测试套件（278 项测试）
 ├── tools/                        # make_dist_zip.py（发布 zip 组装校验）、check_version.py（tag 版本校验）
 ├── mobile-app/                   # 可选 Android 桌面壳工程（Capacitor 7，版本 4.12.0）
 ├── docs/                         # 设计文档、接口契约与实拍截图
@@ -479,7 +481,29 @@ phone-pc-monitor/
 
 ## 📝 更新记录
 
-### v4.13（2026-12-28 · 当前正式版）
+### v4.14（2026-12-28 · 当前正式版）
+
+**触控交互逻辑重构与摄像头误触修复**：针对「触控关不掉 / 选触控板也像直触 / 切到摄像头还能触控电脑」三个反馈专项修复：
+
+- **新增「关闭」触控档位，彻底关闭画面触控**：原界面只有「触控板 / 直触」两档互相切换，拇指栏「触控」按钮也只是切换模式而非关闭，导致用户以为关掉了其实仍在触控。现 `#mode-seg` 升级为**「触控板 / 直触 / 关闭」三档**；拇指栏「触控」改为**真开关**（亮金 = 触控开启，变灰显示「触控关」= 触控关闭），全屏工具条 `#fs-touch` 支持三态循环并直接显示「触控板 / 直触 / 已关闭」文字标签。关闭触控后任何单指/双指鼠标手势均不发送鼠标消息（保留双指捏合本地放大画面），并自动发送 `release: all` 释放残留按键。
+- **修复触控板「一碰屏幕就按住左键」**：旧输入协议补丁在触控板模式的 `pointerdown` 里无条件发送 `btn:left action:down`，导致手指刚碰上画面电脑光标处就按下左键，随后一滑就变成「框选桌面 / 拖走图标 / 拖动窗口」；长按还会先触发左键再发右键。现触控板按下阶段**零鼠标消息**，单指滑动只发相对位移 `dx/dy`，轻点只发 `btn:left action:click`，长按/双指轻点只发 `btn:right action:click`。
+- **直触手势同步提纯**：直触 `pointerdown` 仅移动光标到触点（不按左键），轻点抬起精准发触点 `click:left`（零延迟，快速连点即系统双击），拖动超过 10px 才进入 `down → move → up` 拖拽，长按直接发触点右键单击不触发左键。
+- **摄像头画面禁止触控（前后端双重保险）**：切到摄像头源后，画面左上角提示「摄像头画面 · 仅观看（触控已暂停）」，前端 `canSendMouse()` 拦截全部画面鼠标手势；后端 `dispatch` 在 `state["source"] == "camera"` 时硬拦截一切 `mouse` 指令（仅放行 `release: all` 防卡键），即使旧版前端或手动发 WS 鼠标指令也不会动电脑光标；切回屏幕自动恢复触控。
+- **清理合并脚本内联补丁**：将手势最终协议直接写回 `_ui/baseline/index.html` 源头并移除 `merge.py` 中 7 条旧字符串拼接规则，保证源码可读、后续修改不再被合并补丁覆盖。
+- **质量验证**：新增 `tests/test_touch_modes.py`（后端摄像头源硬拦截 + `release` 放行、前端无残留按下协议断言），全量 **278 项 pytest 全通过**；真 `start_engine` + Hub + WebSocket + 真 Chromium 指针事件端到端覆盖触控板拖动/轻点/长按、直触点击/拖拽、关闭态 0 鼠标消息、拇指开关、摄像头模式前端 0 发送与后端 0 执行、独立 WS 强发被拦、切回屏幕恢复，浏览器零 JS 报错。
+
+<p align="center">
+  <img src="docs/ui-shots/touch-v414-off.png" width="360" alt="触控已关闭仅观看模式" />
+  &nbsp;&nbsp;
+  <img src="docs/ui-shots/touch-v414-cam.png" width="360" alt="摄像头画面仅观看自动暂停触控" />
+</p>
+<p align="center">
+  <b>左：触控已关闭</b>（右上角「关闭」高亮 + 仅观看徽标，画面触控完全关闭）　｜　<b>右：摄像头画面</b>（自动暂停触控，切回屏幕即恢复）
+</p>
+
+> 说明：上图用于演示 v4.14 的触控关闭档与摄像头仅观看保护，画面框内的桌面 / 色块为测试环境合成画面（模拟摄像头与 DEMO 屏幕）。
+
+### v4.13（2026-12-28）
 
 **摄像头间歇性故障专项修复版**：彻底解决「第一次打开指示灯亮但没画面 / 再点变成『请切换至实体摄像头使用该应用』灰底提示图 / 时好时坏」以及伴随的堆损坏崩溃重启：
 
@@ -581,6 +605,7 @@ v4.12 是一次大规模体验与架构升级，包含画质四维重做、音�
 | **「按住说话」没反应 / 浏览器不弹麦克风权限** | 手机浏览器要求**安全上下文（HTTPS 或 localhost）**才允许调用麦克风。编辑 `config.json` 把 `"https": false` 改为 `"https": true`（或启动加 `--https`）重启程序；手机重新打开 `https://...` 地址，首次提示「不安全」时点「高级 → 继续前往」（自签证书正常现象），并允许麦克风权限。 |
 | **画面黑屏 / 没有推流** | 先加 `--demo` 启动排除链路问题；确认依赖 `mss` 正常；Windows **锁屏界面或部分独占全屏游戏**截屏会是黑屏（可改用虚拟屏）；若单台手机连接卡死，服务端看门狗与前端 8 秒无帧重同步会自动恢复。 |
 | **摄像头打不开 / 画面出现「请切换至实体摄像头使用该应用」** | 这句提示**不是本软件绘制的**，而是电脑里某个虚拟摄像头设备输出的占位画面。v4.13 起程序默认锁定编号、不再擅自跳号：① 在画面页「摄像头」下方「**编号**」下拉框依次切换（通常是 0 或 2）直到出现真实镜头画面，选中会自动保存到 `config.json`；② 若灯亮无画面或提示打不开，直接点「**重连**」立即重新打开（不受冷却限制），打不开时会自动保持电脑屏幕画面；③ 若所有编号都不行，检查 Windows 设置 → 隐私和安全性 → 相机 → 打开「相机访问」与「**允许桌面应用访问相机**」，并关掉占用摄像头的微信/QQ/会议软件；④ 双击 `检测摄像头.bat` 可生成 `摄像头检测.txt`，「系统」页导出的诊断报告也会附带当前摄像头编号与运行状态。 |
+| **触控怎么关闭？为什么选了触控板还是像直触？切到摄像头时碰画面会动鼠标？** | v4.14 已重构触控：① 想彻底不控鼠标，点画面右上角「**关闭**」档，或点底部拇指栏「**触控**」按钮（按钮变灰并显示「触控关」即关闭成功），关闭后摸画面不再发出鼠标点击/滑动；② 触控板模式现在手指按下**不会提前按左键**，只有滑动移光标、轻点单击、长按右键；③ 摄像头画面属于纯观看，前端和后端都会拦截鼠标手势，切回「屏幕」后自动恢复。 |
 | **任务管理器里有两个 exe / 想彻底关闭** | 正常：守护进程 + 主程序（双进程是崩溃自愈与热更新回滚机制的一部分）。要停止服务，请把两个 `phone-pc-monitor.exe` 都结束，或在任务管理器右键结束进程树。 |
 | **后台运行出问题去哪看日志** | 无窗口静默模式下所有运行日志写在程序同目录的 **`monitor-lan.log`**；热更新日志在 `updates/apply-update.log`。也可以运行 `phone-pc-monitor.exe --doctor` 或手机端「生成诊断报告」一键导出环境自检（报告自动隐藏 token 明文）。 |
 | **端口被占用** | 修改 `config.json` 的 `port` 或启动加 `--port 8080`，并重新以管理员运行 `开放防火墙.bat` 放行新端口。 |

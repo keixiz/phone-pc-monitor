@@ -765,7 +765,7 @@ body.fs .disp-row, body.compact .disp-row, body.landscape .disp-row,
 body.fs #disp-chips, body.compact #disp-chips, body.landscape #disp-chips { display: none !important; }
 body.fs .stage-fs, body.compact .stage-fs, body.landscape .stage-fs { display: none !important; }
 
-/* ---- 屏幕 / 摄像头源按钮选中态（v4.12.1） ---- */
+/* ---- 屏幕 / 摄像头源按钮选中态（v4.13） ---- */
 .pill-row .pill.on {
   background: rgba(216, 184, 120, .16);
   color: var(--acc, #d8b878);
@@ -775,7 +775,7 @@ html[data-theme="light"] .pill-row .pill.on {
   background: rgba(160, 124, 54, .12);
 }
 
-/* ---- 摄像头状态与编号条（v4.12.1） ---- */
+/* ---- 摄像头状态与编号条（v4.13） ---- */
 .cam-ctrl {
   margin: 8px 0 4px; padding: 10px 12px;
   border: 1px solid var(--line); border-radius: 14px;
@@ -806,6 +806,32 @@ body.fs .cam-ctrl, body.compact .cam-ctrl, body.landscape .cam-ctrl { display: n
 }
 .cam-btn { white-space: nowrap; flex: 0 0 auto; }
 .cam-btn:active { transform: scale(.96); }
+
+/* ===== v4.14 触控三档模式与摄像头仅观看提示 ===== */
+#mode-seg button[data-mode="off"].on {
+  background: var(--warn, #FFD60A);
+  color: #171208;
+}
+.touch-off-badge {
+  position: absolute; left: 10px; bottom: 44px; z-index: 4;
+  max-width: calc(100% - 20px); pointer-events: none;
+  font-size: 11.5px; font-weight: 650; line-height: 1.35;
+  color: var(--warn, #FFD60A); background: rgba(10, 12, 18, .82);
+  border: 1px solid rgba(255, 214, 10, .38); border-radius: 999px;
+  padding: 5px 11px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+.touch-off-badge.hidden { display: none; }
+.touch-off-badge.cam { color: #e8ecf4; border-color: rgba(201, 168, 106, .45); }
+#screen.cam-view, #screen.touch-off { cursor: default; }
+
+#fs-touch.fs-icon { width: auto; min-width: 40px; padding: 0 10px; gap: 5px; display: inline-flex; align-items: center; justify-content: center; }
+#fs-touch .fs-touch-label { font-size: 12px; font-weight: 700; line-height: 1; white-space: nowrap; }
+#fs-touch.fs-icon.off {
+  background: var(--warn-tint, rgba(255, 214, 10, .16));
+  color: var(--warn, #FFD60A);
+  border: 1px solid rgba(255, 214, 10, .35);
+  box-sizing: border-box;
+}
 /* ===== d3/d3.css ===== */
 /*
   D3 · 全屏工具条 / 虚拟键鼠浮层 / 触摸反馈层样式
@@ -2343,8 +2369,10 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     <div id="mode-seg" role="group" aria-label="操作模式">
       <button data-mode="touchpad">触控板</button>
       <button data-mode="direct">直触</button>
+      <button data-mode="off">关闭</button>
     </div>
     <div id="zoom-badge" class="hidden">1.0×</div>
+    <div id="touch-off-badge" class="touch-off-badge hidden"></div>
     <button id="touch-toggle" class="hidden" aria-hidden="true">直触</button>
     <div id="fps" class="hidden"><span class="pulse"></span>LIVE</div>
     <div id="q2-hud" class="q2-hud hidden" aria-hidden="true">1920×1080 · 60 fps · -- Mbps · RTT --ms</div>
@@ -2420,7 +2448,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
 
   <!-- ===== 拇指操作栏：常用操作都在拇指够得着的位置 ===== -->
   <div id="thumbbar">
-    <button id="thumb-touch" class="thumb"><svg class="ic" viewBox="0 0 24 24"><path d="M9 11.5a3 3 0 1 1 6 0V16a3 3 0 0 1-6 0z"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>触控</button>
+    <button id="thumb-touch" class="thumb" type="button" aria-pressed="true"><svg class="ic" viewBox="0 0 24 24"><path d="M9 11.5a3 3 0 1 1 6 0V16a3 3 0 0 1-6 0z"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg><span id="thumb-touch-label">触控</span></button>
     <button id="thumb-kb" class="thumb"><svg class="ic" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>键盘</button>
     <button id="thumb-rec" class="thumb danger"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="10"/></svg>录制</button>
     <button id="thumb-sound" class="thumb"><svg class="ic" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>声音</button>
@@ -3396,6 +3424,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   var blobUrl = null, pendingFrame = null, paintScheduled = false;
   var selected = null, fpsWindow = [], toastTimer = null, lastHeader = null;
   var scW = 0, scH = 0, touchOn = false, lastScreenTap = 0;
+  var touchMode = 'touchpad', lastTouchMode = 'touchpad', curViewSource = 'screen';
   var selBg = '#ff3b30', selFg = '#ffffff';
   var lastFrameAt = 0, lastResyncAt = 0, pageOpenedAt = Date.now();
   var audioVol = 80, audioLoop = false, audioState = null;
@@ -3494,7 +3523,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
           if (co) co.textContent = (m.ok ? '' : '[失败] ') + (m.output || '(无输出)');
         }
         else if (m.type === 'toast') toast(m.text);
-        else if (m.type === 'frame') { lastHeader = {source: m.source, agent: m.agent}; }
+        else if (m.type === 'frame') { lastHeader = {source: m.source, agent: m.agent}; if (m.source === 'camera' || m.source === 'screen') { window.__pcmSetViewSource(m.source); } }
         else if (m.type === 'camera_state') { if (typeof window.__pcmCameraState === 'function') window.__pcmCameraState(m); }
         else if (m.type === 'stats') {
           $('st-cpu').textContent = m.cpu >= 0 ? m.cpu + '%' : '--';
@@ -4944,9 +4973,12 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     var q = {smooth: '流畅', balanced: '均衡', saver: '省流'}[streamMode] || '均衡';
     var qb = $('fs-quality'); if (qb) qb.textContent = (typeof window.__pcmQuality2FsLabel === 'function' ? window.__pcmQuality2FsLabel() : ('画质：' + q));
     var tb = $('fs-touch');
-    if (tb) { tb.textContent = touchOn ? '直触' : '触控板'; tb.classList.toggle('on', !!touchOn); }
+    if (tb) {
+      tb.setAttribute('data-mode', touchMode);
+      if (typeof window.__pcmRenderFsTouch === 'function') window.__pcmRenderFsTouch();
+    }
   }
-  $('fs-touch').onclick = function () { $('touch-toggle').click(); };
+  $('fs-touch').onclick = function (e) { if (e) e.stopPropagation(); cycleMode(); };
   $('fs-quality').onclick = function (e) {
     if (typeof window.__pcmQuality2OpenFs === 'function') { if (e) { e.preventDefault(); e.stopPropagation(); } window.__pcmQuality2OpenFs(); return; }
     var order = ['smooth', 'balanced', 'saver'];
@@ -5023,23 +5055,100 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     if (b) b.onclick = function (e) { e.stopPropagation(); zoom = 1; zoomX = 0; zoomY = 0; applyZoom(); };
   })();
 
+  var TOUCH_MODE_DESC = {
+    touchpad: '触控板：滑动移光标 · 轻点=左键 · 长按/双指轻点=右键 · 双指=滚动',
+    direct: '直触：轻点哪点哪 · 按住拖动=拖拽 · 长按=右键 · 双指=滚动/缩放',
+    off: '触控已关闭：画面仅观看不控鼠标（双指仍可缩放画面）'
+  };
+  var lastBlockToastAt = 0;
+
+  function isCameraView() { return curViewSource === 'camera'; }
+  function canSendMouse() { return touchMode !== 'off' && !isCameraView(); }
+
+  function syncTouchHint() {
+    var b = $('touch-off-badge');
+    if (b) {
+      if (isCameraView()) {
+        b.textContent = '摄像头画面 · 仅观看（触控已暂停）';
+        b.classList.add('cam');
+        b.classList.remove('hidden');
+      } else if (touchMode === 'off') {
+        b.textContent = '触控已关闭 · 仅观看（点「触控板」或底部「触控」重开）';
+        b.classList.remove('cam');
+        b.classList.remove('hidden');
+      } else {
+        b.classList.add('hidden');
+      }
+    }
+    if (img) {
+      img.classList.toggle('cam-view', isCameraView());
+      img.classList.toggle('touch-off', touchMode === 'off');
+    }
+  }
+
+  function notifyTouchBlocked() {
+    var now = Date.now();
+    if (now - lastBlockToastAt < 2000) return;
+    lastBlockToastAt = now;
+    if (isCameraView()) toast('摄像头画面仅观看，已暂停鼠标触控；切回「屏幕」自动恢复');
+    else toast('触控已关闭（仅观看），不会操控电脑鼠标');
+  }
+
   function setMode(mode, silent) {
-    touchOn = mode === 'direct';
+    if (mode !== 'touchpad' && mode !== 'direct' && mode !== 'off') mode = 'touchpad';
+    touchMode = mode;
+    if (mode !== 'off') lastTouchMode = mode;
+    touchOn = (mode === 'direct');
     try { localStorage.setItem('pcm_mode', mode); } catch (e) {}
+    // 切换模式先松开所有残留按住的键，避免卡在拖拽状态
+    if (typeof dragAcc !== 'undefined' && dragAcc) { dragAcc.x = 0; dragAcc.y = 0; }
+    if (mode === 'off') send({type: 'mouse', release: 'all'});
     var seg = $('mode-seg');
     if (seg) Array.prototype.forEach.call(seg.children, function (b) {
       b.classList.toggle('on', b.getAttribute('data-mode') === mode);
     });
     var tb = $('touch-toggle');
-    if (tb) { tb.classList.toggle('on', touchOn); tb.textContent = touchOn ? '直触开' : '直触'; }
+    if (tb) {
+      tb.classList.toggle('on', mode !== 'off');
+      tb.textContent = mode === 'off' ? '触控关' : (mode === 'direct' ? '直触' : '触控板');
+    }
+    var tt = $('thumb-touch');
+    if (tt) {
+      tt.classList.toggle('on', mode !== 'off');
+      tt.setAttribute('aria-pressed', mode !== 'off' ? 'true' : 'false');
+      tt.title = mode === 'off' ? '触控已关闭，点击开启触控' : ('触控已开启（' + (mode === 'direct' ? '直触' : '触控板') + '），点击关闭触控');
+    }
+    var tl = $('thumb-touch-label');
+    if (tl) tl.textContent = (mode === 'off') ? '触控关' : '触控';
     if (typeof syncFsDock === 'function') syncFsDock();
+    syncTouchHint();
     if (!silent) {
       haptic(8);
-      toast(touchOn
-        ? '直触：点哪控哪 · 双击=双击 · 长按=右键 · 双指=滚动/捏合'
-        : '触控板：拖动移光标 · 轻点=左键 · 双指轻点=右键 · 双指=滚动/捏合');
+      toast(TOUCH_MODE_DESC[mode]);
     }
   }
+
+  function cycleMode() {
+    if (touchMode === 'touchpad') setMode('direct');
+    else if (touchMode === 'direct') setMode('off');
+    else setMode('touchpad');
+  }
+
+  window.__pcmToggleTouch = function () {
+    if (touchMode === 'off') setMode(lastTouchMode || 'touchpad');
+    else setMode('off');
+  };
+  window.__pcmGetTouchMode = function () { return touchMode; };
+  window.__pcmSetViewSource = function (src) {
+    var ns = (src === 'camera') ? 'camera' : 'screen';
+    if (curViewSource !== ns) {
+      curViewSource = ns;
+      if (dragAcc) { dragAcc.x = 0; dragAcc.y = 0; }
+      send({type: 'mouse', release: 'all'});
+      syncTouchHint();
+    }
+  };
+
   (function () {
     var seg = $('mode-seg');
     if (seg) Array.prototype.forEach.call(seg.children, function (b) {
@@ -5047,9 +5156,9 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     });
     var saved = null;
     try { saved = localStorage.getItem('pcm_mode'); } catch (e) {}
-    setMode(saved === 'direct' ? 'direct' : 'touchpad', true);
+    setMode(saved === 'direct' || saved === 'off' ? saved : 'touchpad', true);
   })();
-  $('touch-toggle').onclick = function () { setMode(touchOn ? 'touchpad' : 'direct'); };
+  $('touch-toggle').onclick = function () { cycleMode(); };
 
   // ---- 手势识别：单指 / 双指（捏合、滚动、轻点）/ 三指 ----
   var pts = {}, gs = null, tapTimer = null, lastTapAt = 0, lastTapPos = null;
@@ -5057,8 +5166,10 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   function flushDrag() {
     dragRaf = 0;
     if (!dragAcc.x && !dragAcc.y) return;
-    send({type: 'mouse', dx: Math.round(dragAcc.x), dy: Math.round(dragAcc.y)});
+    var mx = Math.round(dragAcc.x), my = Math.round(dragAcc.y);
     dragAcc.x = 0; dragAcc.y = 0;
+    if (!canSendMouse() || (mx === 0 && my === 0)) return;
+    send({type: 'mouse', dx: mx, dy: my});
   }
   function queueDrag(dx, dy) {
     dragAcc.x += dx; dragAcc.y += dy;
@@ -5074,28 +5185,6 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   function ptCount() { return Object.keys(pts).length; }
   function dist2(a, b) { return Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)); }
   function clearHold() { if (gs && gs.hold) { clearTimeout(gs.hold); gs.hold = null; } }
-
-  function tapAction(cx, cy) {
-    if (!touchOn) { send({type: 'mouse', dx: 0, dy: 0, click: 'left'}); haptic(8); return; }
-    var p = screenPoint(cx, cy);
-    if (!p) return;
-    // 直触要分清单击和双击：先等 200ms，等不到第二次再发单击，
-    // 否则「双击」在电脑上会变成点三下。
-    var now = Date.now();
-    if (tapTimer && now - lastTapAt < G.dblWin && lastTapPos &&
-        Math.sqrt((cx - lastTapPos.x) * (cx - lastTapPos.x) + (cy - lastTapPos.y) * (cy - lastTapPos.y)) < G.dblDist) {
-      clearTimeout(tapTimer); tapTimer = null; lastTapAt = 0;
-      send({type: 'mouse', x: p.x, y: p.y, click: 'double'});
-      haptic(14);
-      return;
-    }
-    lastTapAt = now; lastTapPos = {x: cx, y: cy};
-    tapTimer = setTimeout(function () {
-      tapTimer = null;
-      send({type: 'mouse', x: p.x, y: p.y, click: 'left'});
-      haptic(8);
-    }, G.tapDelay);
-  }
 
   // 全屏工具栏：3 秒没操作自动淡出，三指轻点在显示/隐藏之间切。
   var dockTimer = null;
@@ -5124,8 +5213,6 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
 
   img.addEventListener('pointerdown', function (e) {
     e.preventDefault();
-    // 注意：这里不要顺手唤醒工具栏——三指轻点本身就是「显示/隐藏工具栏」，
-    // 手指一落就唤醒会让三指那一跳失效（显示完立刻又被切回去）。
     try { img.setPointerCapture(e.pointerId); } catch (err) {}
     pts[e.pointerId] = {id: e.pointerId, x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, t: Date.now()};
     if (drawOn) {
@@ -5137,23 +5224,32 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     var n = ptCount();
     if (n === 1) {
       clearHold();
-      gs = {kind: 'one', id: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false, long: false, hold: null};
-      if (touchOn) {
-        var sp = screenPoint(e.clientX, e.clientY);
-        if (sp) { gs.downSent = true; send({type: 'mouse', x: sp.x, y: sp.y, btn: 'left', action: 'down'}); }
-      } else {
-        gs.downSent = true;
-        send({type: 'mouse', btn: 'left', action: 'down'});
-      }
-      gs.hold = setTimeout(function () {
-        if (gs && gs.kind === 'one' && !gs.moved) {
-          gs.long = true;
-          if (gs.downSent) send({type: 'mouse', btn: 'left', action: 'up'});
-          gs.downSent = false; gs.rightDown = true;
-          send({type: 'mouse', btn: 'right', action: 'down'});
-          haptic(18);
+      var sp0 = screenPoint(e.clientX, e.clientY);
+      gs = {kind: 'one', id: e.pointerId, sx: e.clientX, sy: e.clientY, sp: sp0,
+            moved: false, long: false, drag: false, hold: null};
+      if (canSendMouse()) {
+        if (touchMode === 'direct') {
+          // 直触：先移动光标到触点（不按下左键）；轻点抬起时才单击，拖动超过阈值才按住左键
+          if (sp0) send({type: 'mouse', x: sp0.x, y: sp0.y});
+          gs.hold = setTimeout(function () {
+            if (gs && gs.kind === 'one' && !gs.moved && canSendMouse()) {
+              gs.long = true;
+              var lp = gs.sp || screenPoint(gs.sx, gs.sy);
+              if (lp) send({type: 'mouse', x: lp.x, y: lp.y, click: 'right'});
+              haptic(18);
+            }
+          }, G.directLong);
+        } else {
+          // 触控板：手指按下绝不发送左键 down，只做本地手势识别；长按 = 当前光标处右键单击
+          gs.hold = setTimeout(function () {
+            if (gs && gs.kind === 'one' && !gs.moved && canSendMouse()) {
+              gs.long = true;
+              send({type: 'mouse', btn: 'right', action: 'click'});
+              haptic(18);
+            }
+          }, G.tpLong);
         }
-      }, touchOn ? G.directLong : G.tpLong);
+      }
     } else if (n === 2) {
       clearHold();
       var l = ptList();
@@ -5181,14 +5277,22 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       return;
     }
     if (gs.kind === 'one' && e.pointerId === gs.id) {
-      if (Math.abs(e.clientX - gs.sx) > 6 || Math.abs(e.clientY - gs.sy) > 6) { gs.moved = true; clearHold(); }
-      if (!gs.moved) return;
-      if (touchOn) {
-        var sp = screenPoint(e.clientX, e.clientY);
-        if (sp) send({type: 'mouse', x: sp.x, y: sp.y});
+      var distMoved = Math.max(Math.abs(e.clientX - gs.sx), Math.abs(e.clientY - gs.sy));
+      if (distMoved > 6) { gs.moved = true; clearHold(); }
+      if (!canSendMouse() || gs.long || !gs.moved) return;
+      var sp = screenPoint(e.clientX, e.clientY);
+      if (touchMode === 'direct') {
+        if (sp) {
+          if (distMoved > 10 && !gs.drag) {
+            gs.drag = true;
+            // 从起点按下左键进入拖拽，避免光标位置偏差导致拖错图标
+            if (gs.sp) send({type: 'mouse', x: gs.sp.x, y: gs.sp.y});
+            send({type: 'mouse', btn: 'left', action: 'down'});
+          }
+          send({type: 'mouse', x: sp.x, y: sp.y});
+        }
       } else {
-        var k = padGain();
-        queueDrag(dx * k, dy * k);
+        queueDrag(dx * padGain(), dy * padGain());
       }
       return;
     }
@@ -5204,14 +5308,20 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
         else if (Math.sqrt(adx * adx + ady * ady) > 12) gs.mode = 'scroll';
       }
       if (gs.mode === 'pinch') {
+        // 双指捏合缩放是纯本地观看操作：即使触控关闭或在摄像头画面下也允许使用
         zoom = Math.max(1, Math.min(4, gs.z0 * (d / Math.max(1, gs.d0))));
         zoomX = gs.zx0 + adx; zoomY = gs.zy0 + ady;
         applyZoom();
         gs.moved = true;
       } else if (gs.mode === 'scroll') {
-        var step = cy - gs.ly;
-        if (Math.abs(step) > 1) send({type: 'mouse', scroll: [0, Math.round(step / 4)]}); if (window.__pcmScrollSample) window.__pcmScrollSample(step, Date.now());
-        gs.moved = true;
+        if (canSendMouse()) {
+          var step = cy - gs.ly;
+          if (Math.abs(step) > 1) {
+            send({type: 'mouse', scroll: [0, Math.round(step / 4)]});
+            if (window.__pcmScrollSample) window.__pcmScrollSample(step, Date.now());
+          }
+          gs.moved = true;
+        }
       }
       gs.ly = cy;
       return;
@@ -5226,11 +5336,22 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     if (gs.kind === 'draw') { if (!ptCount()) gs = null; return; }
     if (gs.kind === 'one' && e.pointerId === gs.id) {
       clearHold();
-      var moved = gs.moved, wasLong = gs.long, rightDown = gs.rightDown, downSent = gs.downSent;
+      var moved = gs.moved, wasLong = gs.long, wasDrag = gs.drag;
       gs = null;
-      if (rightDown) { send({type: 'mouse', btn: 'right', action: 'up'}); return; }
-      if (downSent) send({type: 'mouse', btn: 'left', action: 'up'});
-      if (!moved && !wasLong) haptic(8);
+      if (wasDrag) { send({type: 'mouse', btn: 'left', action: 'up'}); return; }
+      if (!canSendMouse()) {
+        if (!moved && !wasLong) notifyTouchBlocked();
+        return;
+      }
+      if (!moved && !wasLong) {
+        haptic(8);
+        if (touchMode === 'direct') {
+          var sp = screenPoint(e.clientX, e.clientY);
+          if (sp) send({type: 'mouse', x: sp.x, y: sp.y, click: 'left'});
+        } else {
+          send({type: 'mouse', btn: 'left', action: 'click'});
+        }
+      }
       return;
     }
     if (gs.kind === 'two') {
@@ -5243,21 +5364,25 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
         cur.rest = ptList()[0];
         clearTimeout(cur.handoff);
         cur.handoff = setTimeout(function () {
-          if (gs === cur && cur.rest && ptCount() === 1) {
+          if (gs === cur && cur.rest && ptCount() === 1 && canSendMouse()) {
             gs = {kind: 'one', id: cur.rest.id, sx: cur.rest.x, sy: cur.rest.y,
-                  moved: true, long: false, hold: null};
+                  sp: screenPoint(cur.rest.x, cur.rest.y),
+                  moved: true, long: false, drag: false, hold: null};
+          } else if (gs === cur && ptCount() === 1) {
+            // 触控关闭 / 摄像头画面下不接管鼠标移动，直接结束手势
+            gs = null;
           }
         }, 90);
         return;
       }
       if (ptCount() === 0) {
         clearTimeout(cur.handoff);
-        if (window.__pcmMaybeInertia && cur.mode === 'scroll') window.__pcmMaybeInertia();
         var quick = !cur.moved && now - cur.t < G.twoTap && (!cur.liftAt || now - cur.liftAt < 150);
         gs = null;
         if (quick) {
           if (zoom > 1) { zoom = 1; zoomX = 0; zoomY = 0; applyZoom(); toast('已复位到 100%'); }
-          else { send({type: 'mouse', dx: 0, dy: 0, click: 'right'}); haptic(18); }
+          else if (canSendMouse()) { send({type: 'mouse', btn: 'right', action: 'click'}); haptic(18); }
+          else notifyTouchBlocked();
         }
         return;
       }
@@ -5372,14 +5497,34 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   var layer = $('kbm-layer');
   var pop = $('fs-more-pop');
 
-  /* ---------- 鼠标模式图标：基线 syncFsDock 会写 textContent 并 toggle .on，包一层补回图标 ---------- */
+  /* ---------- 鼠标模式图标：支持触控板 / 直触 / 关闭三态，图标 + 简短文字 ---------- */
   var ICON_PAD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="7"/><line x1="12" y1="3" x2="12" y2="12"/></svg>';
   var ICON_DIRECT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4l7 16 2.5-6.5L20 11z"/><path d="M13.5 13.5L16 16"/></svg>';
+  var ICON_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>';
   function renderTouch() {
     var tb = $('fs-touch');
     if (!tb) return;
-    tb.innerHTML = tb.classList.contains('on') ? ICON_DIRECT : ICON_PAD;
+    var m = tb.getAttribute('data-mode');
+    if (!m) {
+      var segBtn = document.querySelector('#mode-seg button.on');
+      m = segBtn ? segBtn.getAttribute('data-mode') : (tb.classList.contains('on') ? 'direct' : 'touchpad');
+    }
+    if (m === 'off') {
+      tb.innerHTML = ICON_OFF + '<span class="fs-touch-label">已关闭</span>';
+      tb.classList.remove('on'); tb.classList.add('off');
+      tb.title = '触控已关闭（仅观看）· 点击切换模式';
+    } else if (m === 'direct') {
+      tb.innerHTML = ICON_DIRECT + '<span class="fs-touch-label">直触</span>';
+      tb.classList.add('on'); tb.classList.remove('off');
+      tb.title = '直触模式（点哪控哪）· 点击切换模式';
+    } else {
+      tb.innerHTML = ICON_PAD + '<span class="fs-touch-label">触控板</span>';
+      tb.classList.add('on'); tb.classList.remove('off');
+      tb.title = '触控板模式（滑动移光标）· 点击切换模式';
+    }
+    tb.setAttribute('aria-label', tb.title);
   }
+  window.__pcmRenderFsTouch = renderTouch;
   if (typeof syncFsDock === 'function') {
     var origSync = syncFsDock;
     syncFsDock = function () { origSync(); renderTouch(); };
@@ -9274,6 +9419,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     }
 
     window.__pcmCamClicked = function () {
+      if (typeof window.__pcmSetViewSource === 'function') window.__pcmSetViewSource('camera');
       clearTimers();
       markSource('camera');
       showBar(true);
@@ -9286,6 +9432,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     };
 
     window.__pcmScreenClicked = function () {
+      if (typeof window.__pcmSetViewSource === 'function') window.__pcmSetViewSource('screen');
       clearTimers();
       markSource('screen');
       setDot('idle');
@@ -9300,6 +9447,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       if (!m || typeof m !== 'object') return;
       clearTimers();
       var src = m.source === 'camera' ? 'camera' : 'screen';
+      if (typeof window.__pcmSetViewSource === 'function') window.__pcmSetViewSource(src);
       markSource(src);
       syncSelect(m.config_index);
       var idx = (m.used_index !== undefined && m.used_index !== null) ? m.used_index : m.index;
@@ -9385,8 +9533,8 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   // 拇指栏：触控 / 键盘 / 录制 / 声音 / 快捷
   var thumbTouch = $('thumb-touch');
   if (thumbTouch) thumbTouch.onclick = function () {
+    if (typeof window.__pcmToggleTouch === 'function') { window.__pcmToggleTouch(); return; }
     clickBtn('touch-toggle');
-    this.classList.toggle('on', $('touch-toggle') && $('touch-toggle').classList.contains('on'));
   };
   var thumbKb = $('thumb-kb');
   if (thumbKb) thumbKb.onclick = function () { clickTab('view-control'); };
