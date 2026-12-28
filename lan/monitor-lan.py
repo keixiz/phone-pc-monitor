@@ -107,7 +107,7 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.16"
+APP_VERSION = "4.17"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -5318,7 +5318,15 @@ async def dispatch(link, state, screen_grab, cam, data):
                                    "message": "安装模块未加载", "percent": 0, "running": False})
         else:
             await link_send(link, dict(inst.snapshot(), type="vdisplay_install_progress"))
-    elif t in ("vdisplay_status", "vdisplay_enable", "vdisplay_disable", "vdisplay_config",
+    elif t == "vdisplay_status":
+        # 只读状态查询（前端定时刷新插槽与宽限倒计时用）：静默返回状态，不弹「操作完成」toast 遮挡画面
+        mgr = get_vd_manager(create=True)
+        if mgr is not None:
+            await link_send(link, await run_blocking(mgr.status))
+        else:
+            await link_send(link, {"type": "vdisplay_state", "supported": False,
+                                   "reason": "虚拟屏模块未加载", "slots": [], "outputs": []})
+    elif t in ("vdisplay_enable", "vdisplay_disable", "vdisplay_config",
                "vdisplay_set_mode", "vdisplay_release_now"):
         mgr = get_vd_manager(create=True)
         if mgr is None:

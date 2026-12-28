@@ -1882,6 +1882,32 @@ html[data-theme="light"] .vd-elev-box { background: #f3f4f6; border-color: rgba(
   border-color: rgba(212, 175, 55, 0.5) !important;
 }
 #vd-install-panel .vd-inst-sub { margin-top: 8px; line-height: 1.5; }
+
+/* ===== v4.17 首页画质面板折叠（默认收起，保持首屏整洁） ===== */
+#q2-quality-card .q2-qm-head { align-items: center; cursor: pointer; user-select: none; -webkit-user-select: none; }
+.q2-now-row { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
+.q2-collapse-btn {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px;
+  padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 1.2;
+  color: #F0D192; background: rgba(212, 175, 55, .08); border: 1px solid rgba(212, 175, 55, .32);
+  cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background .18s ease;
+}
+.q2-collapse-btn:active { background: rgba(212, 175, 55, .2); }
+.q2-collapse-arrow { display: inline-block; font-size: 13px; line-height: 1; transition: transform .2s ease; }
+#q2-collapse-btn[aria-expanded="true"] .q2-collapse-arrow { transform: rotate(180deg); }
+.q2-mini-codec {
+  display: none; align-items: center; flex-shrink: 0;
+  font-size: 10px; font-weight: 800; line-height: 1.3; padding: 1px 7px; border-radius: 999px;
+  color: #52d273; background: rgba(82, 210, 115, .12); border: 1px solid rgba(82, 210, 115, .32);
+}
+.q2-mini-codec.jpg { color: #F0D192; background: rgba(212, 175, 55, .12); border-color: rgba(212, 175, 55, .32); }
+#q2-quality-card.q2-collapsed .q2-mini-codec { display: inline-flex; }
+#q2-quality-card.q2-collapsed { padding-top: 13px !important; padding-bottom: 13px !important; }
+#q2-quality-card.q2-collapsed .q2-qm-head { margin-bottom: 0; }
+#q2-quality-card.q2-collapsed > #q2-seg-host,
+#q2-quality-card.q2-collapsed > .q2-qm-status,
+#q2-quality-card.q2-collapsed > .q2-qm-ops,
+#q2-quality-card.q2-collapsed > .q2-qm-foot { display: none !important; }
 /* ===== p1/p1.css ===== */
 /* ================= P0 清零 + P1 批次前端样式（p1.css，最后注入） ================= */
 #view-system .section, #view-control .section { scroll-margin-top: 72px; }
@@ -2350,6 +2376,17 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   width: 100% !important; height: 100% !important;
   max-width: none !important; max-height: none !important;
   object-fit: contain !important;
+  /* 无 JPEG 帧时隐藏浏览器原生破图图标与 alt 文字，防止从 <video> 透明黑边透出；
+     有真实 JPEG 底图时图片像素不受影响，手势事件照常由 <img> 承接 */
+  color: transparent !important;
+  font-size: 0 !important;
+  line-height: 0 !important;
+  background: transparent !important;
+}
+
+/* 纯 H.264 起播尚无 JPEG 底图时：透明隐藏空 <img> 的破图占位图标，仍保留 pointer 手势接收 */
+#stage > #screen.h264-underlay.no-src-underlay {
+  opacity: 0 !important;
 }
 
 /* 画质面板里的「视频编码」分段组 */
@@ -2493,8 +2530,9 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     <div class="q2-qm-head">
       <div class="q2-qm-title-wrap">
         <div class="section-title q2-qm-title">画质与清晰度<span id="q2-down-badge" class="q2-down-badge hidden">自动降档中</span></div>
-        <div id="qm-now" class="q2-qm-now">60 fps · 1920×1080 · 上限 20 Mbps · 4:2:0</div>
+        <div class="q2-now-row"><span id="qm-now" class="q2-qm-now">60 fps · 1920×1080 · 上限 20 Mbps · 4:2:0</span><span id="q2-collapsed-codec" class="q2-mini-codec h264">H.264</span></div>
       </div>
+      <button type="button" id="q2-collapse-btn" class="q2-collapse-btn" aria-expanded="false" aria-controls="q2-seg-host"><span>画质设置</span><span class="q2-collapse-arrow">▾</span></button>
     </div>
     <div id="q2-seg-host"></div>
     <div class="q2-qm-status">
@@ -5154,11 +5192,11 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     var b = $('touch-off-badge');
     if (b) {
       if (isCameraView()) {
-        b.textContent = '摄像头画面 · 仅观看（触控已暂停）';
+        b.textContent = '摄像头画面 · 仅观看';
         b.classList.add('cam');
         b.classList.remove('hidden');
       } else if (touchMode === 'off') {
-        b.textContent = '触控已关闭 · 仅观看（点「触控板」或底部「触控」重开）';
+        b.textContent = '触控已关 · 仅观看';
         b.classList.remove('cam');
         b.classList.remove('hidden');
       } else {
@@ -5172,11 +5210,8 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   }
 
   function notifyTouchBlocked() {
-    var now = Date.now();
-    if (now - lastBlockToastAt < 2000) return;
-    lastBlockToastAt = now;
-    if (isCameraView()) toast('摄像头画面仅观看，已暂停鼠标触控；切回「屏幕」自动恢复');
-    else toast('触控已关闭（仅观看），不会操控电脑鼠标');
+    // 触控已关闭/摄像头纯观看时，手指碰屏幕只观看即可，不再弹中央气泡遮挡画面
+    lastBlockToastAt = Date.now();
   }
 
   function setMode(mode, silent) {
@@ -5208,8 +5243,8 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     if (typeof syncFsDock === 'function') syncFsDock();
     syncTouchHint();
     if (!silent) {
+      // 仅保留轻微震动反馈与按钮/拇指栏文字同步，不再弹 toast 气泡遮挡画面（尤其关闭触控时）
       haptic(8);
-      toast(TOUCH_MODE_DESC[mode]);
     }
   }
 
@@ -6480,6 +6515,56 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   })();
 
 })();
+
+  /* ---------------- v4.17 首页画质面板默认折叠（localStorage 记忆手动选择） ---------------- */
+  (function () {
+    var card = $('q2-quality-card');
+    if (!card) return;
+    var KEY = 'pcm_q2_panel_open';
+    function setCollapsed(collapsed) {
+      card.classList.toggle('q2-collapsed', !!collapsed);
+      var btn = $('q2-collapse-btn');
+      if (btn) btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    }
+    var savedOpen = false;
+    try { savedOpen = window.localStorage.getItem(KEY) === '1'; } catch (e) {}
+    setCollapsed(!savedOpen);  // 首次/默认一律收起，保持首页整洁
+
+    var head = card.querySelector('.q2-qm-head');
+    if (head && !head.getAttribute('data-q2-fold-bound')) {
+      head.setAttribute('data-q2-fold-bound', '1');
+      head.addEventListener('click', function (e) {
+        if (e) { e.preventDefault(); e.stopPropagation(); }
+        var nowCollapsed = !card.classList.contains('q2-collapsed');
+        setCollapsed(nowCollapsed);
+        try { window.localStorage.setItem(KEY, nowCollapsed ? '0' : '1'); } catch (e2) {}
+      });
+    }
+
+    function syncMiniCodec() {
+      var mini = $('q2-collapsed-codec');
+      if (!mini) return;
+      var src = document.querySelector('[data-pcm-codec-badge]');
+      var txt = src ? (src.textContent || '').replace(/[\s·]+/g, ' ').trim() : '';
+      // 收起态小徽标精简为 H.264 / JPEG / 回退
+      var shortTxt = txt.indexOf('JPEG') !== -1 || txt.indexOf('兼容') !== -1 ? 'JPEG' : (txt ? 'H.264' : '');
+      mini.textContent = shortTxt || '编码';
+      var isJpg = (txt.indexOf('JPEG') !== -1 || txt.indexOf('兼容') !== -1);
+      mini.className = 'q2-mini-codec ' + (isJpg ? 'jpg' : 'h264');
+    }
+    syncMiniCodec();
+    setTimeout(syncMiniCodec, 800);
+    setTimeout(syncMiniCodec, 2500);
+    if (typeof MutationObserver !== 'undefined') {
+      var obs = new MutationObserver(syncMiniCodec);
+      var attach = function () {
+        var src = document.querySelector('[data-pcm-codec-badge]');
+        if (src) obs.observe(src, { childList: true, characterData: true, subtree: true, attributes: true });
+        else setTimeout(attach, 600);
+      };
+      attach();
+    }
+  })();
 
   /* ===== p1/p1.js ===== */
 // =====================================================================
@@ -9810,6 +9895,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     if (ph) ph.style.display = 'none';
     img.style.display = 'block';
     img.classList.add('h264-underlay');
+    img.classList.toggle('no-src-underlay', !(img.getAttribute('src') && img.naturalWidth > 0));
     v.style.display = 'block';
     syncVideoGeometry();
     if (v.paused) { try { v.play().catch(function () {}); } catch (e) {} }
@@ -9825,6 +9911,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     }
     if (img) {
       img.classList.remove('h264-underlay');
+      img.classList.remove('no-src-underlay');
       // 底层若已有 JPEG 帧继续保持显示；若还没有 src 则交给新 JPEG 帧填充
       if (img.getAttribute('src')) img.style.display = 'block';
     }

@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.16">
+<a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.17">
   <img src="docs/readme/banner.png" alt="Phone PC Monitor - 手机浏览器就是你的随身电脑控制台" width="100%" />
 </a>
 
@@ -12,17 +12,17 @@
 </p>
 
 <p>
-  <a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.16"><img src="https://img.shields.io/github/v/release/keixiz/phone-pc-monitor?style=flat-square&color=d8b878&label=Release" alt="Release"></a>
+  <a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.17"><img src="https://img.shields.io/github/v/release/keixiz/phone-pc-monitor?style=flat-square&color=d8b878&label=Release" alt="Release"></a>
   <a href="https://github.com/keixiz/phone-pc-monitor/releases"><img src="https://img.shields.io/github/downloads/keixiz/phone-pc-monitor/total?style=flat-square&color=6ec3ff&label=Downloads" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-6ec3ff?style=flat-square&logo=windows&logoColor=white" alt="Platform">
   <img src="https://img.shields.io/badge/Python-3.8%2B%20(CI%203.12)-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
-  <a href="#tests"><img src="https://img.shields.io/badge/pytest-302%20passed-52d273?style=flat-square" alt="Tests"></a>
+  <a href="#tests"><img src="https://img.shields.io/badge/pytest-306%20passed-52d273?style=flat-square" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-d8b878?style=flat-square" alt="License"></a>
   <a href="https://github.com/keixiz/phone-pc-monitor/stargazers"><img src="https://img.shields.io/github/stars/keixiz/phone-pc-monitor?style=flat-square&color=f1d59b&label=Stars" alt="Stars"></a>
 </p>
 
 <p>
-  <a href="https://github.com/keixiz/phone-pc-monitor/releases/download/v4.16/phone-pc-monitor-win.zip"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20%E7%AB%8B%E5%8D%B3%E4%B8%8B%E8%BD%BD-Windows%20v4.16%20%E6%AD%A3%E5%BC%8F%E7%89%88%20(zip)-d8b878?style=for-the-badge&labelColor=1a1b20" alt="立即下载 Windows v4.16" height="38"></a>
+  <a href="https://github.com/keixiz/phone-pc-monitor/releases/download/v4.17/phone-pc-monitor-win.zip"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20%E7%AB%8B%E5%8D%B3%E4%B8%8B%E8%BD%BD-Windows%20v4.17%20%E6%AD%A3%E5%BC%8F%E7%89%88%20(zip)-d8b878?style=for-the-badge&labelColor=1a1b20" alt="立即下载 Windows v4.17" height="38"></a>
   &nbsp;
   <a href="#quickstart"><img src="https://img.shields.io/badge/%F0%9F%9A%80%20%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B-%E4%BD%BF%E7%94%A8%E6%95%99%E7%A8%8B-f5f2ea?style=for-the-badge&labelColor=1a1b20" alt="快速开始" height="38"></a>
 </p>
@@ -65,6 +65,16 @@
 ## 📸 界面实拍
 
 > 以下均为 **真实界面实拍图**，统一黑金深色视觉，底部 5 大标签（画面 / 控制 / 声音 / 系统 / 更新）+ 顶部实时状态胶囊。
+
+### ✨ 首页清爽折叠 · 关闭触控零气泡（v4.17 手机整屏实拍）
+
+<table>
+  <tr>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/home-v417-collapsed-mobile.png" alt="首页默认收起画质整洁" height="480" /><br><sub><b>首页默认整洁</b> · 画质面板自动折叠为一小块，仍留参数摘要与 H.264 徽标</sub></td>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/touch-v417-off-no-bubble.png" alt="关闭触控无气泡" height="480" /><br><sub><b>关闭触控零气泡</b> · 画面中央无任何弹窗，仅左下角一枚精简状态胶囊</sub></td>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/home-v417-expanded-mobile.png" alt="点击展开画质设置" height="480" /><br><sub><b>点击「画质设置」展开</b> · 编码、分辨率、帧率等全部参数原样可调</sub></td>
+  </tr>
+</table>
 
 ### 🎬 视频编码双引擎 · H.264 生效态 / JPEG 兼容态（v4.15 实拍）
 
@@ -154,7 +164,7 @@
 
 ### 方式一：下载编译好的 exe（推荐，被控电脑不用装 Python）
 
-1. **下载**：点上方 [立即下载 v4.16 正式版 zip](https://github.com/keixiz/phone-pc-monitor/releases/download/v4.16/phone-pc-monitor-win.zip)，解压到一个**可写的文件夹**（如桌面或 `D:\phone-pc-monitor`，避免直接放 `C:\Program Files` 导致热更新无写权限）。
+1. **下载**：点上方 [立即下载 v4.17 正式版 zip](https://github.com/keixiz/phone-pc-monitor/releases/download/v4.17/phone-pc-monitor-win.zip)，解压到一个**可写的文件夹**（如桌面或 `D:\phone-pc-monitor`，避免直接放 `C:\Program Files` 导致热更新无写权限）。
    - 包内包含 `phone-pc-monitor.exe`（单文件自带 Python 运行时，**无黑窗口静默运行**）、`static/index.html`、`update-manifest.json`、`开放防火墙.bat`、`预设配置.bat`、`开机自启.bat`、`后台启动.vbs`、热点与摄像头检测脚本等。
 2. **放行防火墙（仅首次）**：右键 **`开放防火墙.bat`** → **以管理员身份运行**（放行默认 TCP `8000` 端口）。
 3. **启动程序**：双击 **`phone-pc-monitor.exe`**（或先双击 `预设配置.bat` 生成带强随机 token 的 `config.json`）。首次运行会在 exe 旁自动生成：
@@ -417,7 +427,7 @@ python lan/monitor-lan.py --doctor                                              
 - **GitHub Actions 云端打包（本地零 Python 环境）**：
   - 工作流：[`.github/workflows/build-windows-exe.yml`](.github/workflows/build-windows-exe.yml)（`windows-latest` + Python `3.12` + PyInstaller）。
   - 推 `main` 分支或在 Actions 页手动 **Run workflow**：构建完成后在该次运行页面底部下载 `phone-pc-monitor-windows` Artifact。
-  - 推 **`v*` 标签**（如 `v4.16`）或发布 Release：自动执行 `tools/check_version.py` **校验 tag 与代码 `APP_VERSION` 一致**，再打包并**真实运行 `phone-pc-monitor.exe --self-test-codec` 验证 PyAV/libx264 已正确内嵌可编码，且内置虚拟屏离线签名驱动包完整可用**，最后用 `tools/make_dist_zip.py` 生成包含 `phone-pc-monitor.exe`、`static/index.html`、`update-manifest.json` 等完整文件的 `phone-pc-monitor-win.zip` 并发布到 **GitHub Releases**（免登录直接下载）。
+  - 推 **`v*` 标签**（如 `v4.17`）或发布 Release：自动执行 `tools/check_version.py` **校验 tag 与代码 `APP_VERSION` 一致**，再打包并**真实运行 `phone-pc-monitor.exe --self-test-codec` 验证 PyAV/libx264 已正确内嵌可编码，且内置虚拟屏离线签名驱动包完整可用**，最后用 `tools/make_dist_zip.py` 生成包含 `phone-pc-monitor.exe`、`static/index.html`、`update-manifest.json` 等完整文件的 `phone-pc-monitor-win.zip` 并发布到 **GitHub Releases**（免登录直接下载）。
   - 打包依赖 `lan/requirements.txt` 已锁定 `av==19.1.0`，PyInstaller 通过 `lan/pyinst_hooks/hook-av.py` + `--collect-all av` 连同 FFmpeg DLL（`av.libs`）一起内嵌进单文件 exe，**被控电脑无需另行安装 FFmpeg**。因内置视频编码库，安装包体积会比纯 JPEG 旧版有所增大（属正常现象）。
 - 保姆级图文教程（Fork、手动触发、下载、首次运行）：[docs/build-windows-exe.md](docs/build-windows-exe.md)。
 
@@ -532,7 +542,17 @@ phone-pc-monitor/
 
 ## 📝 更新记录
 
-### v4.16（2026-12-28 · 当前正式版）
+### v4.17（2026-12-28 · 当前正式版）
+
+**首页清爽折叠 + 关闭触控彻底零气泡免打扰**：针对「关闭触控不要气泡提醒遮挡画面」「折叠画质选择，首页尽量整洁」反馈专项优化：
+
+- **关闭触控不再弹任何遮挡画面的气泡**：旧版点「关闭」档或底部拇指栏「触控」关闭时，会弹一条 30 多字的居中 toast「触控已关闭：画面仅观看不控鼠标…」；且在关闭触控状态下手指再碰一下屏幕，还会反复弹「触控已关闭（仅观看），不会操控电脑鼠标」。v4.17 彻底移除模式切换与触控关闭后误触画面的居中气泡（保留轻微震动与按钮高亮反馈），画面左下角仅保留一枚精简的小胶囊「触控已关 · 仅观看」提示状态。
+- **顺手修掉「什么都没点也隔一会儿弹『操作完成』」的隐藏元凶**：排查中发现 `vdisplay_status`（前端自动发起的虚拟屏状态只读查询）和「启用/禁用」等写操作混在同一个后端分支，末尾统一回发 `{"type":"toast","text":"操作完成"}`——导致页面加载 1.2 秒后屏幕中央就会自动弹出一条莫名其妙的蓝色「操作完成」气泡停留 2.6 秒。v4.17 将 `vdisplay_status` 拆为**纯静默查询分支**（照常回传 `vdisplay_state` 刷新插槽与倒计时，绝不发 toast），只有用户主动点击启用/禁用等写操作才回结果提示。
+- **修掉 H.264 画面左上角破图小图标与「实时画面」残字**：纯 H.264 模式起播时尚未收到 JPEG 帧，底层接收手势的 `<img>` 元素为「破图」状态，其原生破图图标和 `alt` 文字会从 `<video>` 透明黑边透出并和 LIVE 角标重叠。v4.17 在无有效 JPEG 源衬底层时通过 `opacity: 0` 与 `font-size: 0` 彻底隐藏破图占位（保留 `<img>` 的 pointer 手势接收能力，有真实 JPEG 底图时不受影响）。
+- **画质选择默认折叠，首屏立省约 583px 高度**：首页「画质与清晰度」卡片支持一键折叠，**首次访问默认收起**；收起后卡片仅保留「当前参数实时摘要（分辨率/帧率/码率/色彩）+ 当前编码小徽标（H.264 / JPEG）+ 黑金「画质设置 ▾」按钮」（实测高度从约 675px 压缩到约 92px），一屏即可完整放下画面、快捷按钮与拇指栏。点击标题栏或按钮即可展开全部画质与编码设置，手动展开/收起的状态通过 `localStorage`（`pcm_q2_panel_open`）记忆；所有原控件 DOM 完整保留，`quality2.js` 与 H.264 编码切换逻辑零改动。
+- **测试与真机浏览器验证**：新增 4 个自动化测试（源码级无 toast 断言 + **真起 `--demo` 子进程连 WebSocket 连续发送 `vdisplay_status` 与 `mouse release:all` 验证零 `toast` 推送且正常收到 `vdisplay_state`**）。全量 pytest 达 **`306 passed`**。真 Chromium 390×844 手机视口 E2E 验证：加载后 6 秒内零自动气泡、右上角关闭/关闭后点画面中央/拇指栏开关四种操作零气泡、折叠默认收起、展开后点击分辨率档位正常下发 WS 画质参数、刷新后记忆状态正确。
+
+### v4.16（2026-12-28）
 
 **虚拟屏驱动安装链路彻底重构：修掉「UAC 点了「是」也装不上」的四大根因，新增 0.18MB 官方签名驱动离线兜底**：
 
