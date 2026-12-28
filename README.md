@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.17">
+<a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.18">
   <img src="docs/readme/banner.png" alt="Phone PC Monitor - 手机浏览器就是你的随身电脑控制台" width="100%" />
 </a>
 
@@ -12,17 +12,17 @@
 </p>
 
 <p>
-  <a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.17"><img src="https://img.shields.io/github/v/release/keixiz/phone-pc-monitor?style=flat-square&color=d8b878&label=Release" alt="Release"></a>
+  <a href="https://github.com/keixiz/phone-pc-monitor/releases/tag/v4.18"><img src="https://img.shields.io/github/v/release/keixiz/phone-pc-monitor?style=flat-square&color=d8b878&label=Release" alt="Release"></a>
   <a href="https://github.com/keixiz/phone-pc-monitor/releases"><img src="https://img.shields.io/github/downloads/keixiz/phone-pc-monitor/total?style=flat-square&color=6ec3ff&label=Downloads" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-6ec3ff?style=flat-square&logo=windows&logoColor=white" alt="Platform">
   <img src="https://img.shields.io/badge/Python-3.8%2B%20(CI%203.12)-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
-  <a href="#tests"><img src="https://img.shields.io/badge/pytest-306%20passed-52d273?style=flat-square" alt="Tests"></a>
+  <a href="#tests"><img src="https://img.shields.io/badge/pytest-318%20passed-52d273?style=flat-square" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-d8b878?style=flat-square" alt="License"></a>
   <a href="https://github.com/keixiz/phone-pc-monitor/stargazers"><img src="https://img.shields.io/github/stars/keixiz/phone-pc-monitor?style=flat-square&color=f1d59b&label=Stars" alt="Stars"></a>
 </p>
 
 <p>
-  <a href="https://github.com/keixiz/phone-pc-monitor/releases/download/v4.17/phone-pc-monitor-win.zip"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20%E7%AB%8B%E5%8D%B3%E4%B8%8B%E8%BD%BD-Windows%20v4.17%20%E6%AD%A3%E5%BC%8F%E7%89%88%20(zip)-d8b878?style=for-the-badge&labelColor=1a1b20" alt="立即下载 Windows v4.17" height="38"></a>
+  <a href="https://github.com/keixiz/phone-pc-monitor/releases/download/v4.18/phone-pc-monitor-win.zip"><img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20%E7%AB%8B%E5%8D%B3%E4%B8%8B%E8%BD%BD-Windows%20v4.18%20%E6%AD%A3%E5%BC%8F%E7%89%88%20(zip)-d8b878?style=for-the-badge&labelColor=1a1b20" alt="立即下载 Windows v4.18" height="38"></a>
   &nbsp;
   <a href="#quickstart"><img src="https://img.shields.io/badge/%F0%9F%9A%80%20%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B-%E4%BD%BF%E7%94%A8%E6%95%99%E7%A8%8B-f5f2ea?style=for-the-badge&labelColor=1a1b20" alt="快速开始" height="38"></a>
 </p>
@@ -48,6 +48,7 @@
 
 | 亮点 | 说明 |
 |---|---|
+| ✍️ **书写痕迹记录与一笔一画回放（v4.18）** | 只截电脑屏幕**发生变化的小块区域**（不录全屏视频）：屏幕静止时零增长，落墨后用无损 PNG 补丁 + 定期关键帧精确重建画面，**末帧与原图逐像素差为 0**。系统页「书写痕迹」一键开始/停止保存，网页内可**拖动进度回看任意一笔、0.5×~8× 倍速、保存当前帧 PNG**，还能**导出单文件离线 HTML** 发给别人——无需联网无需播放器，双击就能看笔迹出现全过程。全程卡片内文字反馈，**零中央气泡**。 |
 | 🎬 **H.264 视频流引擎，告别逐帧 JPEG 卡顿（v4.15）** | 用 **PyAV `libx264` 帧间预测编码**（内嵌 FFmpeg DLL，电脑无需装 `ffmpeg`）替代旧版每秒 3~5 张 JPEG 大图：编码端 `veryfast + zerolatency` 低延迟软编，封装 **fMP4** 经 WebSocket 推送，手机浏览器 **MSE（MediaSource Extensions）原生解码播放**。同画面 1080p 基准实测流量比 JPEG q80 **节省 92.6%（约 1/13.5）**，省出的带宽让帧率可直冲 30fps 且画质更高清。面板「视频编码」支持 **H.264 视频流 / JPEG 兼容模式** 一键切换，**最后一帧定格无缝过渡零白屏**；浏览器不支持 MSE 或运行异常时**自动回退 JPEG** 并提示。 |
 | 🎛️ **画质四维独立，不再三档绑死** | **分辨率 / 帧率 / 码率上限 / 色度** 四个维度互不绑定，改一项其余不动。**`4:4:4 文字清晰`** 关闭色度抽样（`subsampling=0`），代码与彩色小字边缘不发虚、无彩边，且**纯软件编码无需显卡**；看视频切 `4:2:0 省流` 更省带宽。 |
 | ⚙️ **双环码控，带宽真压得下来** | 内环 `BitrateLimiter` 按原始编码字节动态调 JPEG 质量（4:4:4 保底质量 40 护住文字），外环 `TokenBucketShaper` 令牌桶硬限发送码率。原生 2K 4:4:4 设 3M 上限，实测从 **35.45 Mbps 压到 3.06 Mbps**（缩小 11.6 倍）且尺寸不缩水。 |
@@ -66,13 +67,26 @@
 
 > 以下均为 **真实界面实拍图**，统一黑金深色视觉，底部 5 大标签（画面 / 控制 / 声音 / 系统 / 更新）+ 顶部实时状态胶囊。
 
-### ✨ 首页清爽折叠 · 关闭触控零气泡（v4.17 手机整屏实拍）
+### ✍️ 书写痕迹：一笔一画真实回放（v4.18 实拍）
+
+> 以下为真实差分引擎录制 1280×720 手写「永」字（五笔顺序）后，在浏览器回放器拖动进度条抓取的**真实回放画面**，末帧与录制原图逐像素对比差值为 **0**：
+
+<img src="docs/ui-shots/ink-v418-stroke-replay-4stages.png" alt="书写痕迹四阶段一笔一画回放实拍" width="100%" />
 
 <table>
   <tr>
-    <td align="center" width="33.3%"><img src="docs/ui-shots/home-v417-collapsed-mobile.png" alt="首页默认收起画质整洁" height="480" /><br><sub><b>首页默认整洁</b> · 画质面板自动折叠为一小块，仍留参数摘要与 H.264 徽标</sub></td>
-    <td align="center" width="33.3%"><img src="docs/ui-shots/touch-v417-off-no-bubble.png" alt="关闭触控无气泡" height="480" /><br><sub><b>关闭触控零气泡</b> · 画面中央无任何弹窗，仅左下角一枚精简状态胶囊</sub></td>
-    <td align="center" width="33.3%"><img src="docs/ui-shots/home-v417-expanded-mobile.png" alt="点击展开画质设置" height="480" /><br><sub><b>点击「画质设置」展开</b> · 编码、分辨率、帧率等全部参数原样可调</sub></td>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/ink-v418-system-card.png" alt="系统页书写痕迹卡片" height="380" /><br><sub><b>系统 → 书写痕迹</b> · 简洁卡片一键录停，列表显示时长与体积</sub></td>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/ink-v418-replay-modal-mobile.png" alt="手机全屏回放器" height="380" /><br><sub><b>全屏回放器</b> · 拖动进度 / 倍速 / 存图 / 一键导出 HTML</sub></td>
+    <td align="center" width="33.3%"><img src="docs/ui-shots/ink-v418-exported-html-offline.png" alt="导出离线HTML双击播放" height="380" /><br><sub><b>导出离线 HTML</b> · 断网 <code>file://</code> 双击直接回放，可直接发给他人</sub></td>
+  </tr>
+</table>
+
+### ✨ 首页极简紧凑 · 存图真下载 · 关闭触控零提示（v4.18 实拍）
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/ui-shots/home-v418-clean-mobile.png" alt="v4.18 首页极简布局" height="540" /><br><sub><b>首页更干净</b> · 设备与显示器同一行 · 画质薄条仅一行摘要 · 去掉重复底栏和啰嗦文案 · 存图按钮一键真下载 PNG</sub></td>
+    <td align="center" width="50%"><img src="docs/ui-shots/touch-v418-off-zero-tip-mobile.png" alt="关闭触控零提示零胶囊" height="540" /><br><sub><b>关闭触控彻底零提示</b> · 无居中气泡、无左下角胶囊、无震动，画面亮度不变暗（状态看「关闭」高亮与底部「触控关」即可）</sub></td>
   </tr>
 </table>
 
@@ -164,7 +178,7 @@
 
 ### 方式一：下载编译好的 exe（推荐，被控电脑不用装 Python）
 
-1. **下载**：点上方 [立即下载 v4.17 正式版 zip](https://github.com/keixiz/phone-pc-monitor/releases/download/v4.17/phone-pc-monitor-win.zip)，解压到一个**可写的文件夹**（如桌面或 `D:\phone-pc-monitor`，避免直接放 `C:\Program Files` 导致热更新无写权限）。
+1. **下载**：点上方 [立即下载 v4.18 正式版 zip](https://github.com/keixiz/phone-pc-monitor/releases/download/v4.18/phone-pc-monitor-win.zip)，解压到一个**可写的文件夹**（如桌面或 `D:\phone-pc-monitor`，避免直接放 `C:\Program Files` 导致热更新无写权限）。
    - 包内包含 `phone-pc-monitor.exe`（单文件自带 Python 运行时，**无黑窗口静默运行**）、`static/index.html`、`update-manifest.json`、`开放防火墙.bat`、`预设配置.bat`、`开机自启.bat`、`后台启动.vbs`、热点与摄像头检测脚本等。
 2. **放行防火墙（仅首次）**：右键 **`开放防火墙.bat`** → **以管理员身份运行**（放行默认 TCP `8000` 端口）。
 3. **启动程序**：双击 **`phone-pc-monitor.exe`**（或先双击 `预设配置.bat` 生成带强随机 token 的 `config.json`）。首次运行会在 exe 旁自动生成：
@@ -427,7 +441,7 @@ python lan/monitor-lan.py --doctor                                              
 - **GitHub Actions 云端打包（本地零 Python 环境）**：
   - 工作流：[`.github/workflows/build-windows-exe.yml`](.github/workflows/build-windows-exe.yml)（`windows-latest` + Python `3.12` + PyInstaller）。
   - 推 `main` 分支或在 Actions 页手动 **Run workflow**：构建完成后在该次运行页面底部下载 `phone-pc-monitor-windows` Artifact。
-  - 推 **`v*` 标签**（如 `v4.17`）或发布 Release：自动执行 `tools/check_version.py` **校验 tag 与代码 `APP_VERSION` 一致**，再打包并**真实运行 `phone-pc-monitor.exe --self-test-codec` 验证 PyAV/libx264 已正确内嵌可编码，且内置虚拟屏离线签名驱动包完整可用**，最后用 `tools/make_dist_zip.py` 生成包含 `phone-pc-monitor.exe`、`static/index.html`、`update-manifest.json` 等完整文件的 `phone-pc-monitor-win.zip` 并发布到 **GitHub Releases**（免登录直接下载）。
+  - 推 **`v*` 标签**（如 `v4.17`）或发布 Release：自动执行 `tools/check_version.py` **校验 tag 与代码 `APP_VERSION` 一致**，再打包并**真实运行 `phone-pc-monitor.exe --self-test-codec` 验证 PyAV/libx264 已正确内嵌可编码，内置虚拟屏离线签名驱动包完整可用，且书写痕迹模块 `ink_module_ok` 自检通过**，最后用 `tools/make_dist_zip.py` 生成包含 `phone-pc-monitor.exe`、`static/index.html`、`update-manifest.json` 等完整文件的 `phone-pc-monitor-win.zip` 并发布到 **GitHub Releases**（免登录直接下载）。
   - 打包依赖 `lan/requirements.txt` 已锁定 `av==19.1.0`，PyInstaller 通过 `lan/pyinst_hooks/hook-av.py` + `--collect-all av` 连同 FFmpeg DLL（`av.libs`）一起内嵌进单文件 exe，**被控电脑无需另行安装 FFmpeg**。因内置视频编码库，安装包体积会比纯 JPEG 旧版有所增大（属正常现象）。
 - 保姆级图文教程（Fork、手动触发、下载、首次运行）：[docs/build-windows-exe.md](docs/build-windows-exe.md)。
 
@@ -436,7 +450,7 @@ python lan/monitor-lan.py --doctor                                              
 <a id="tests"></a>
 ## ✅ 测试与真实性能数据
 
-仓库重视「真跑验证」而不是只写界面。当前全量测试 **`python3 -m pytest -q` → `306 passed`**（同时验证屏蔽 `cv2`/`numpy`/`av` 的纯标准库 CI 环境：**`305 passed, 1 skipped`**），覆盖画质引擎、音频编解码、输入协议、局域网发现、虚拟屏、服务化、IME 探测、接线回归与 demo 冒烟：
+仓库重视「真跑验证」而不是只写界面。当前全量测试 **`python3 -m pytest -q` → `318 passed`**（同时验证屏蔽 `cv2`/`numpy`/`av` 的纯标准库 CI 环境：**`317 passed, 1 skipped`**），覆盖画质引擎、音频编解码、输入协议、局域网发现、虚拟屏、服务化、IME 探测、书写痕迹记录回放、接线回归与 demo 冒烟：
 
 | 测试文件 | 覆盖范围 |
 |---|---|
@@ -447,6 +461,7 @@ python lan/monitor-lan.py --doctor                                              
 | `test_vdisplay.py` / `test_vdisplay_setup.py` | 虚拟屏插槽状态机、宽限回收、驱动安装流程、UTF-16 INF 编码解析、非 API 资产发现、内置离线包兜底、UAC worker 子进程状态回传与真实 CLI 子进程冒烟 |
 | `test_service_install.py` / `test_ext_modules.py` | 服务自启安装/状态/卸载参数生成、外部扩展模块行为 |
 | `test_core.py` / `test_wiring_ext.py` / `test_smoke_demo.py` | 版本比较、路径防穿越、sha256 缓存、P0/P1 接线、`--demo` 真进程冒烟与画面收帧 |
+| `test_ink_trace.py` | 书写痕迹 RGB 差分、慢写微弱色差累积不漏笔、末帧像素级收敛、全屏自适应、关键帧乱序跳转零像素差、路径防穿越与录制中禁删、离线 HTML 自包含导出、PyInstaller hidden-import 与自检契约，以及真 `--demo` 子进程 WS 录停 + HTTP 全接口与 401 鉴权 E2E |
 | `test_h264_stream.py` / `test_touch_modes.py` | H.264 Annex-B/AVCC 解析、fMP4 init/moof/mdat 盒封装与解码回读、码率原地调节、WebSocket 路由双引擎切换、`ViewerOut` 保序队列丢帧等 IDR、版本一致性；触控三档前后端防误触 |
 
 ### 真进程零 mock E2E + 真浏览器 CDP 联调实测
@@ -462,6 +477,24 @@ python lan/monitor-lan.py --doctor                                              
 | 四维独立与档位兼容 | 真点击面板按钮改单项维度 + 旧三档切换 | 改一项其余三项保持不变；旧「流畅/均衡/省流」正常映射；浏览器解码帧 100% 为目标分辨率 |
 | 持久化记忆恢复 | 设 `1080p/60/40M/4:4:4` 后刷新 + 杀掉服务端重启 | 重新打开页面按钮与画面全部恢复为 `1080p / 60fps / 40M / 4:4:4` |
 | 音频与有声录屏 | ADPCM 压缩、AAC 混音录制 | Python/JS 编解码逐字节一致；`ffprobe` 实测 MP4 同时含视频轨与 **`aac` 音轨** |
+
+### 书写痕迹与首页体验真浏览器实测（v4.18 新增）
+
+所有数字来自本地真实录制引擎 + Chromium（Playwright）真机操作，非 mock：
+
+| 验证项 | 方法 | 实测结果 |
+|---|---|---|
+| 笔迹像素还原精度 | 录制 1280×720 手写「永」字五笔，回放跳至末帧与原始画面逐像素比较 | **最大像素差 `0`**（完全无损一致） |
+| 示例文件与离线导出体积 | 5.74 秒书写「永」字（103 次画面变化，1280×720） | `.ink` 文件 **316 KB**，导出的自包含离线 HTML 为 **417 KB** |
+| 离线 HTML 独立可用性 | 浏览器上下文设 `offline=True`（完全断网）用 `file://` 打开导出 HTML | **0 JS 报错**，底图与笔迹完整载入，进度条可正常拖动回放 |
+| 慢写微弱笔迹不漏字 | 单步亮度仅降 6（阈值设为 20）缓慢加深，考验参考差累积 | 完整捕捉并精确收敛；后端采用「只回贴已发送补丁」的重建参考帧，杜绝参考漂移 |
+| 连续密集书写存储开销 | 1600×900 画面模拟高速不停写字并翻页 15.27 秒 | 仅 **445.9 KB**（折算完全不歇气连续写约 **1.75 MB/分钟**），**画面静止时零增长** |
+| 首页存图按钮 | 点击首页「存图」捕获浏览器真实下载事件 | 下载到真实 PNG `screen-YYYYMMDD-HHMMSS.png`（**1920×1080**），按钮文字短暂显示「已存图 ✓」，无气泡 |
+| 破图与「实时画面」根除 | 直接 `removeAttribute('src')` 做极端破坏性测试 | `<img>` `alt=""`、占位为透明图、CSS 兜底 `opacity: 0`，**无破图图标也无文字** |
+| 关闭触控零打扰 | 点击触控「关闭」档并持续监听 MutationObserver 与震动接口 | **0 toast 气泡、0 左下胶囊、0 震动**（`badgeDisplay: none`、`hapticDelta: 0`） |
+| 全流程气泡统计 | 从开首页 → 关触控 → 存图 → 切系统页 → 打开回放 → 存帧 → 导出全程监听 | 全程 **`toasts_total: []`**，**0 JS 报错** |
+
+> **关于体积的实话**：在纯白底这种极简场景下，H.264 视频编码器把帧间残差压到极限后体积可以很小；「书写痕迹」的核心优势是**像素级无损（小字与彩笔不发虚）、任意拖进度秒跳任意一笔无需视频流解码、单文件离线 HTML 即点即看**，并且长时间书写占用很轻（正常边讲边写一小时约几十 MB）。
 
 ### H.264 视频流引擎真编码基准与浏览器 E2E 实测（v4.15 新增）
 
@@ -542,7 +575,15 @@ phone-pc-monitor/
 
 ## 📝 更新记录
 
-### v4.17（2026-12-28 · 当前正式版）
+### v4.18（2026-12-28 · 当前正式版）
+- **✍️ 新增「书写痕迹」记录与回放（系统 → 书写痕迹）**：不从 App 往屏幕画线，而是直接记录电脑屏幕上发生变化的小块区域（支持 8 / 12 / 20 帧每秒采样与 1280 / 1600 / 1920 清晰度选择）。采用「参考差累积 + 重建参考帧回贴 + 定期关键帧」机制，慢写淡笔不漏字、末帧像素级精确还原（实测像素差为 0）。支持网页内全屏回放（拖动进度、0.5×/1×/2×/4×/8× 倍速、重头播放、保存当前帧 PNG）、**一键导出单文件离线 HTML**（内嵌全部笔迹数据，无需联网，双击即可播放与保存画面），列表支持二次点击确认删除；录制与回放全程不弹中央气泡。 exe 自检同步加入 `ink_module_ok` 确保模块内嵌完整。
+- **📸 修复首页「存图」点了没反应**：根因是首页 `#act-snap` 按钮在源码里**从未绑定过点击事件**（全屏页的「存图」按钮也是转发点击给它，导致两个都无效）。现已实现从 `<video>`（H.264 流）或 `<img>`（JPEG）直接抓取当前帧导出高清 PNG 下载到本机，按钮文字短暂变为「已存图 ✓」并给予细绿框反馈，不弹气泡；未出画面时明确显示「未出画面」。
+- **🖼️ 彻底根除画面上的「空图片小图标」与「实时画面」文字**：将 `<img id="screen">` 的 `alt` 改为空并初始内置 1×1 透明占位图，配合 CSS `font-size:0 / opacity:0` 兜底——即使极端情况下 `src` 被清空也绝不渲染破图图标与文字。
+- **🤫 关闭触控彻底零提示**：在 v4.17 去掉居中气泡的基础上，进一步移除左下角「触控已关 · 仅观看」小胶囊、关闭触控时的震动提示（`haptic` 仅在非关闭模式触发），画面也不会变暗。同时顺手修复了**刚打开页面就莫名弹出「输入锁已解除」气泡**的问题（初次同步 `input_lock_state` 不再误报，仅在真正从锁定状态变为解锁时提示）。
+- **🧹 首页布局与文案精简**：设备名称胶囊与默认显示器合并为同一行（超长省略号，刷新图标缩小精简）；画质折叠卡标题由「画质与清晰度」精简为「画质」，右侧按钮改为「展开 / 收起」，摘要精简为一行 `fps · 宽×高`（H.264 徽标不再被挤到下一行），卡片内边距收紧更薄；去掉画面底部重复的参数信息条（左上 LIVE 标与画质摘要已足够）、画面页多余副标题和右下角「进入全屏」大文字（保留小巧全屏图标，功能不变）。
+- **测试与真浏览器验证**：新增 `test_ink_trace.py` 12 个测试（含重建参考帧回归、真 `--demo` 子进程 WS+HTTP 端到端与 401 鉴权）。全量 pytest 达 **`318 passed`**，模拟 CI 最小依赖环境 **`317 passed, 1 skipped`**。Chromium 真机 E2E 验证笔迹回放像素差为 0、存图真下载、离线 `file://` 脱网播放零报错、关闭触控与全流程 0 气泡。
+
+### v4.17（2026-12-28）
 
 **首页清爽折叠 + 关闭触控彻底零气泡免打扰**：针对「关闭触控不要气泡提醒遮挡画面」「折叠画质选择，首页尽量整洁」反馈专项优化：
 
@@ -700,6 +741,7 @@ v4.12 是一次大规模体验与架构升级，包含画质四维重做、音�
 | **「按住说话」没反应 / 浏览器不弹麦克风权限** | 手机浏览器要求**安全上下文（HTTPS 或 localhost）**才允许调用麦克风。编辑 `config.json` 把 `"https": false` 改为 `"https": true`（或启动加 `--https`）重启程序；手机重新打开 `https://...` 地址，首次提示「不安全」时点「高级 → 继续前往」（自签证书正常现象），并允许麦克风权限。 |
 | **画面黑屏 / 没有推流** | 先加 `--demo` 启动排除链路问题；确认依赖 `mss` 正常；Windows **锁屏界面或部分独占全屏游戏**截屏会是黑屏（可改用虚拟屏）；若单台手机连接卡死，服务端看门狗与前端 8 秒无帧重同步会自动恢复。 |
 | **摄像头打不开 / 画面出现「请切换至实体摄像头使用该应用」** | 这句提示**不是本软件绘制的**，而是电脑里某个虚拟摄像头设备输出的占位画面。v4.13 起程序默认锁定编号、不再擅自跳号：① 在画面页「摄像头」下方「**编号**」下拉框依次切换（通常是 0 或 2）直到出现真实镜头画面，选中会自动保存到 `config.json`；② 若灯亮无画面或提示打不开，直接点「**重连**」立即重新打开（不受冷却限制），打不开时会自动保持电脑屏幕画面；③ 若所有编号都不行，检查 Windows 设置 → 隐私和安全性 → 相机 → 打开「相机访问」与「**允许桌面应用访问相机**」，并关掉占用摄像头的微信/QQ/会议软件；④ 双击 `检测摄像头.bat` 可生成 `摄像头检测.txt`，「系统」页导出的诊断报告也会附带当前摄像头编号与运行状态。 |
+| **「书写痕迹」怎么用？导出的文件能直接发给别人吗？** | 打开底部「系统」标签 → 找到「书写痕迹」卡片 → 点「开始记录书写」，然后在电脑上正常写字、板书或批注（任何软件里的书写都能记，因为它只记屏幕画面变化）；写完点「停止并保存」。列表里点「▶ 回放」即可拖动进度看字一笔一笔写出来，点「存图」保存当前帧，点「导出」得到一个独立的 `.html` 文件——**微信或邮件发给别人，对方双击用浏览器打开就能离线回放**，不需要装本软件也不需要联网。 |
 | **触控怎么关闭？为什么选了触控板还是像直触？切到摄像头时碰画面会动鼠标？** | v4.14 已重构触控：① 想彻底不控鼠标，点画面右上角「**关闭**」档，或点底部拇指栏「**触控**」按钮（按钮变灰并显示「触控关」即关闭成功），关闭后摸画面不再发出鼠标点击/滑动；② 触控板模式现在手指按下**不会提前按左键**，只有滑动移光标、轻点单击、长按右键；③ 摄像头画面属于纯观看，前端和后端都会拦截鼠标手势，切回「屏幕」后自动恢复。 |
 | **任务管理器里有两个 exe / 想彻底关闭** | 正常：守护进程 + 主程序（双进程是崩溃自愈与热更新回滚机制的一部分）。要停止服务，请把两个 `phone-pc-monitor.exe` 都结束，或在任务管理器右键结束进程树。 |
 | **后台运行出问题去哪看日志** | 无窗口静默模式下所有运行日志写在程序同目录的 **`monitor-lan.log`**；热更新日志在 `updates/apply-update.log`。也可以运行 `phone-pc-monitor.exe --doctor` 或手机端「生成诊断报告」一键导出环境自检（报告自动隐藏 token 明文）。 |

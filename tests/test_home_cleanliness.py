@@ -15,8 +15,9 @@ def test_switching_touch_mode_does_not_pop_center_toast():
     end = HTML.index("function cycleMode()", start)
     body = HTML[start:end]
     assert "toast(" not in body, "setMode 内不应再调用中央 toast 气泡"
-    assert "haptic(8)" in body, "保留轻微震动反馈"
-    assert "'触控已关 · 仅观看'" in HTML
+    assert "mode !== 'off'" in body, "关闭触控时也不触发震动提示"
+    assert "'触控已关 · 仅观看'" not in HTML, "关闭触控不应再出现任何文字提示"
+    assert "#touch-off-badge { display: none !important; }" in HTML
 
 
 def test_touching_screen_while_touch_disabled_does_not_pop_toast():
@@ -32,6 +33,7 @@ def test_quality_panel_collapsible_default_collapsed_and_preserves_all_controls(
     assert "#q2-quality-card.q2-collapsed > #q2-seg-host" in HTML
     assert "#q2-quality-card.q2-collapsed > .q2-qm-ops" in HTML
     assert "var savedOpen = false;" in HTML
+    assert 'id="q2-collapse-label"' in HTML
     assert "pcm_q2_panel_open" in HTML
     # 所有原始画质控件 DOM 必须原样保留，确保 quality2.js / h264player.js 绑定不受影响
     for cid in ("q2-seg-host", "q2-adaptive-sw", "q2-hud-sw", "q2-reset-btn", "qm-now", "q2-summary-main", "q2-down-badge"):

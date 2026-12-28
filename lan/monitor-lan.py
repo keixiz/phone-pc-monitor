@@ -61,6 +61,10 @@ try:
     import vdisplay_setup as _vds
 except Exception as _vds_import_err:
     _vds = None
+try:
+    import ink_trace as _ink_mod
+except Exception:
+    _ink_mod = None
 
 
 # Windows 控制台偶尔不是 UTF-8，中文日志别把程序整崩
@@ -107,7 +111,7 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.17"
+APP_VERSION = "4.18"
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -2237,7 +2241,7 @@ async def agent_loop(link):
                 elif name is not None and t in (
                         "stats", "motion", "dir_list", "file_data", "chat",
                         "process_list", "toast", "audio_state", "camera_probe",
-                        "input_lock_state", "recording_state",
+                        "input_lock_state", "recording_state", "ink_state",
                         "audio_loopback_state", "audio_chunk", "quick_result",
                         "monitors", "clipboard", "command_result",
                         "input_state", "vdisplay_state", "vdisplay_install_progress",
@@ -2544,7 +2548,8 @@ async def viewer_session(request, ws):
                            "stream_stats_query", "privacy_config", "window_list",
                            "window_focus", "clipboard_auto_sync",
                            "quality_set", "quality_query", "audio_loopback_quality",
-                           "lan_discover", "ime_query", "hotkey"):
+                           "lan_discover", "ime_query", "hotkey",
+                           "ink_start", "ink_stop", "ink_status"):
                     choice = hub.viewer_choice.get(ws)
                     if choice not in hub.agents and hub.agents:
                         choice = list(hub.agents)[0]
@@ -5096,6 +5101,41 @@ async def dispatch(link, state, screen_grab, cam, data):
         await link_send(link, RECORDER.status())
     elif t == "record_status":
         await link_send(link, RECORDER.status())
+    elif t == "ink_start":
+        if INK_TRACKER is None:
+            await link_send(link, {"type": "ink_state", "running": False, "recording": False,
+                                   "error": "书写痕迹模块未加载，请更新完整版本"})
+        else:
+            try:
+                _ifps = float(data.get("fps", 12) or 12)
+            except Exception:
+                _ifps = 12.0
+            try:
+                _imd = int(data.get("max_dim", 1600) or 1600)
+            except Exception:
+                _imd = 1600
+            try:
+                _ith = int(data.get("threshold", 16) or 16)
+            except Exception:
+                _ith = 16
+            _ok, _st = await run_blocking(INK_TRACKER.start, _ifps, _imd, _ith)
+            _st["type"] = "ink_state"
+            await link_send(link, _st)
+    elif t == "ink_stop":
+        if INK_TRACKER is None:
+            await link_send(link, {"type": "ink_state", "running": False, "recording": False,
+                                   "error": "书写痕迹模块未加载"})
+        else:
+            _ok, _st = await run_blocking(INK_TRACKER.stop)
+            _st["type"] = "ink_state"
+            await link_send(link, _st)
+    elif t == "ink_status":
+        # 纯只读静默查询：只回 ink_state，绝不发 toast 气泡
+        if INK_TRACKER is not None:
+            await link_send(link, INK_TRACKER.status())
+        else:
+            await link_send(link, {"type": "ink_state", "running": False, "recording": False,
+                                   "error": "书写痕迹模块未加载"})
     elif t == "audio_loopback_start":
         # 声音推流：默认关闭，手机端手动打开才推；声卡不支持时报原因不崩溃。
         try:
@@ -6186,6 +6226,64 @@ class ScreenRecorder:
 RECORDER = ScreenRecorder()
 
 
+def _ink_out_dir():
+    return _recordings_dir()
+
+
+def _make_ink_grabber():
+    """书写痕迹专用抓屏器（返回 PIL.Image 原图；在采样线程内独占创建与释放 mss，不干扰推流管线）。"""
+    if CFG.get("demo"):
+        demo_grab = make_demo_grabber()
+        lk = threading.Lock()
+
+        def _grab_demo():
+            with lk:
+                try:
+                    return demo_grab(return_image=True)
+                except Exception as e:
+                    log.error("demo 书写痕迹抓屏失败: %s", e)
+                    return None
+        return _grab_demo
+
+    holder = {"sct": None}
+
+    def grab():
+        try:
+            import mss
+            from PIL import Image
+            sct = holder["sct"]
+            if sct is None:
+                sct = mss.MSS() if hasattr(mss, "MSS") else mss.mss()
+                holder["sct"] = sct
+            mons = sct.monitors
+            idx = int(CFG.get("monitor_index", 1) or 0)
+            if idx < 0 or idx >= len(mons):
+                idx = 1 if len(mons) > 1 else 0
+            shot = sct.grab(mons[idx])
+            # 不叠画闪烁鼠标光标，避免光标移动被当成满屏细碎笔迹；保留原始分辨率交由会话统一缩放
+            return Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+        except Exception as e:
+            log.error("书写痕迹截屏失败: %s", e)
+            return None
+
+    def _close():
+        sct = holder.get("sct")
+        holder["sct"] = None
+        if sct is not None:
+            try:
+                sct.close()
+            except Exception:
+                pass
+
+    grab.close = _close
+    return grab
+
+
+INK_TRACKER = (_ink_mod.InkTraceManager(
+    out_dir_getter=_ink_out_dir, grabber_factory=_make_ink_grabber
+) if _ink_mod is not None else None)
+
+
 def _recordings_list():
     root = _recordings_dir()
     items = []
@@ -7032,6 +7130,85 @@ async def recording_delete(request):
     except Exception as e:
         return web.json_response({"error": "删除失败: %s" % e}, status=500)
     return web.json_response({"ok": True, "name": name})
+
+
+async def ink_sessions_list(request):
+    """书写痕迹列表 + 当前记录状态（token 校验）。"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    if INK_TRACKER is None:
+        return web.json_response({"sessions": [], "ink": {"type": "ink_state", "running": False, "error": "模块未加载"}})
+    sessions = await run_blocking(INK_TRACKER.list_sessions)
+    return web.json_response({"sessions": sessions, "ink": INK_TRACKER.status()})
+
+
+async def ink_session_meta(request):
+    """单个书写记录元数据与全量轻量事件索引（token 校验）。"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    if INK_TRACKER is None:
+        return web.json_response({"error": "模块未加载"}, status=503)
+    path = INK_TRACKER.path_for(request.query.get("id", ""))
+    if not path:
+        return web.json_response({"error": "没有这个书写记录"}, status=404)
+    try:
+        meta = await run_blocking(_ink_mod.read_meta, path)
+        return web.json_response(meta)
+    except Exception as e:
+        return web.json_response({"error": "读取失败: %s" % e}, status=500)
+
+
+async def ink_session_images(request):
+    """按需批量取补丁图片 dataURL（token 校验，POST JSON {id, files:[...]}）。"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    if INK_TRACKER is None:
+        return web.json_response({"error": "模块未加载"}, status=503)
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    path = INK_TRACKER.path_for((data or {}).get("id"))
+    if not path:
+        return web.json_response({"error": "没有这个书写记录"}, status=404)
+    try:
+        imgs = await run_blocking(_ink_mod.read_images_b64, path, (data or {}).get("files") or [], 400)
+        return web.json_response({"images": imgs})
+    except Exception as e:
+        return web.json_response({"error": "读取图片失败: %s" % e}, status=500)
+
+
+async def ink_export_html(request):
+    """导出离线自包含 HTML 书写回放文件（token 校验）。"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    if INK_TRACKER is None:
+        return web.json_response({"error": "模块未加载"}, status=503)
+    raw_id = request.query.get("id", "")
+    path = INK_TRACKER.path_for(raw_id)
+    if not path:
+        return web.json_response({"error": "没有这个书写记录"}, status=404)
+    try:
+        html = await run_blocking(_ink_mod.build_standalone_html, path)
+        fname = "ink-%s-replay.html" % (_ink_mod.safe_session_id(raw_id) or "trace")
+        return web.Response(text=html, content_type="text/html", charset="utf-8",
+                            headers={"Content-Disposition": 'attachment; filename="%s"' % fname})
+    except Exception as e:
+        return web.json_response({"error": "导出失败: %s" % e}, status=500)
+
+
+async def ink_session_delete(request):
+    """删除一个书写痕迹文件（token 校验，POST JSON {id}）。"""
+    if not check_token(request):
+        return web.Response(status=401, text="unauthorized")
+    if INK_TRACKER is None:
+        return web.json_response({"error": "模块未加载"}, status=503)
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    ok, msg = await run_blocking(INK_TRACKER.delete, (data or {}).get("id"))
+    return web.json_response({"ok": ok, "error": msg}, status=200 if ok else 400)
 
 
 async def sync_list(request):
@@ -8632,6 +8809,11 @@ async def main():
     app.router.add_get("/recordings_list", recordings_list)
     app.router.add_get("/recording_file", recording_file)
     app.router.add_post("/recording_delete", recording_delete)
+    app.router.add_get("/ink_list", ink_sessions_list)
+    app.router.add_get("/ink_meta", ink_session_meta)
+    app.router.add_post("/ink_images", ink_session_images)
+    app.router.add_get("/ink_export_html", ink_export_html)
+    app.router.add_post("/ink_delete", ink_session_delete)
     app.router.add_get("/sync_list", sync_list)
     app.router.add_get("/sync_download", sync_download)
     app.router.add_post("/sync_upload", sync_upload)
@@ -8804,7 +8986,15 @@ def _run_codec_selftest(out_path):
             except Exception:
                 bundled_ok = False
             res["vdd_bundled_ok"] = bool(bundled_ok)
-            res["ok"] = bool(len(segs) >= 25 and decoded >= 25 and segs[0][1] and init_bytes and bundled_ok)
+            ink_ok = False
+            try:
+                ink_ok = bool(_ink_mod.run_self_test()) if _ink_mod is not None else False
+            except Exception:
+                ink_ok = False
+            res["ink_module_ok"] = bool(ink_ok)
+            res["ok"] = bool(len(segs) >= 25 and decoded >= 25 and segs[0][1] and init_bytes and bundled_ok and ink_ok)
+            if not ink_ok:
+                res["error"] = (res["error"] + ";" if res["error"] else "") + "书写痕迹 ink_trace 模块自检失败或缺失"
             if not bundled_ok:
                 res["error"] = (res["error"] + ";" if res["error"] else "") + "内置虚拟屏驱动包缺失或不完整"
             if not res["ok"]:

@@ -1908,6 +1908,29 @@ html[data-theme="light"] .vd-elev-box { background: #f3f4f6; border-color: rgba(
 #q2-quality-card.q2-collapsed > .q2-qm-status,
 #q2-quality-card.q2-collapsed > .q2-qm-ops,
 #q2-quality-card.q2-collapsed > .q2-qm-foot { display: none !important; }
+
+
+/* ===== v4.18 首页精简：设备/显示器合一、画质折叠紧凑、触控零提示、全屏小图标 ===== */
+.top-chips-wrap { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; min-width: 0; }
+.top-chips-wrap #devices { flex: 1 1 auto; min-width: 0; margin: 0 !important; overflow: hidden; white-space: nowrap; }
+.top-chips-wrap #devices .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: middle; }
+.top-chips-wrap .disp-row { flex: 0 0 auto; margin: 0 !important; display: flex; align-items: center; gap: 6px; }
+.top-chips-wrap #disp-chips { display: flex; align-items: center; gap: 5px; }
+.top-chips-wrap #disp-add { min-width: 34px !important; width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+
+#touch-off-badge { display: none !important; }
+#stage-meta { display: none !important; }
+
+#btn-stage-fs { min-width: 0 !important; padding: 8px !important; border-radius: 12px !important; }
+#btn-stage-fs svg { margin: 0 !important; }
+
+#act-snap.snap-ok { border-color: rgba(52,199,89,.65) !important; color: #6fe38b !important; }
+
+#q2-quality-card.q2-collapsed { padding-top: 10px !important; padding-bottom: 10px !important; }
+#q2-quality-card .q2-now-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; margin-top: 3px; }
+#q2-quality-card #qm-now { margin-left: 0 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+#q2-quality-card.q2-collapsed .q2-mini-codec { flex-shrink: 0; margin-left: 2px; }
+#q2-quality-card .q2-collapse-btn { white-space: nowrap; }
 /* ===== p1/p1.css ===== */
 /* ================= P0 清零 + P1 批次前端样式（p1.css，最后注入） ================= */
 #view-system .section, #view-control .section { scroll-margin-top: 72px; }
@@ -2408,6 +2431,114 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
 .h264-codec-badge.jpg {
   background: rgba(148, 163, 184, .12); color: #A1A1AA; border-color: rgba(148, 163, 184, .22);
 }
+
+/* v4.18 双保险：任何状态下 #screen 都不显示破图图标或 alt 文字 */
+#screen { color: transparent !important; font-size: 0 !important; line-height: 0 !important; }
+#screen[src=""], #screen:not([src]) { opacity: 0 !important; }
+/* ===== p2/inktrace.css ===== */
+/* ===== 书写痕迹记录与回放（v4.18） ===== */
+#sec-ink .ink-opts {
+  display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 10px;
+}
+#sec-ink .ink-opt-item {
+  flex: 1 1 135px; display: flex; flex-direction: column; gap: 4px;
+  font-size: 11px; color: var(--dim, #8d939e);
+}
+#sec-ink .ink-opt-item select {
+  background: rgba(255,255,255,.045); color: var(--text, #eceef2);
+  border: 1px solid rgba(215,180,106,.24); border-radius: 9px;
+  padding: 8px 10px; font-size: 13px; outline: none;
+}
+#sec-ink .ink-opt-item select option { background: #171922; color: #eceef2; }
+
+#sec-ink .ink-live-bar {
+  margin-top: 10px; padding: 8px 11px; border-radius: 10px;
+  background: rgba(52,199,89,.09); border: 1px solid rgba(52,199,89,.26);
+  color: #7be495; font-size: 12px; line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+#sec-ink .ink-live-bar[hidden] { display: none !important; }
+
+#sec-ink .ink-list {
+  margin-top: 10px; display: flex; flex-direction: column; gap: 8px;
+}
+#sec-ink .ink-item {
+  padding: 10px 11px; border-radius: 12px;
+  background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.07);
+}
+#sec-ink .ink-item-hd {
+  display: flex; justify-content: space-between; align-items: baseline;
+  gap: 8px; margin-bottom: 8px;
+}
+#sec-ink .ink-item-name {
+  font-size: 13px; font-weight: 600; color: var(--text, #eceef2);
+}
+#sec-ink .ink-item-meta {
+  font-size: 11px; color: var(--dim, #8d939e); font-variant-numeric: tabular-nums;
+}
+#sec-ink .ink-item-btns { display: flex; gap: 7px; flex-wrap: wrap; }
+#sec-ink .ink-item-btns .base { flex: 1; min-width: 72px; font-size: 12px; min-height: 34px; }
+#sec-ink .ink-empty {
+  padding: 12px 10px; text-align: center; font-size: 12px;
+  color: var(--dim, #8d939e); background: rgba(255,255,255,.02); border-radius: 10px;
+}
+
+/* 全屏回放覆盖层（移到 body 直下，fixed 全屏） */
+.ink-modal {
+  position: fixed; inset: 0; z-index: 99999;
+  background: rgba(9,10,14,.98); backdrop-filter: blur(8px);
+  display: flex; flex-direction: column;
+  color: #eceef2;
+}
+.ink-modal[hidden] { display: none !important; }
+
+.inkm-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+  border-bottom: 1px solid rgba(215,180,106,.16); background: rgba(17,19,26,.92);
+}
+.inkm-title { font-size: 15px; font-weight: 700; color: #ecd08a; min-width: 0; }
+.inkm-title span { display: block; font-size: 11px; font-weight: 400; color: #9aa0ab; margin-top: 2px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inkm-top-btns { display: flex; gap: 8px; flex-shrink: 0; }
+.inkm-top-btns .base { min-height: 36px; padding: 0 12px; font-size: 12px; }
+
+.inkm-stage {
+  flex: 1; min-height: 0; position: relative;
+  display: flex; align-items: center; justify-content: center; padding: 10px;
+  overflow: hidden;
+}
+#inkm-canvas {
+  max-width: 100%; max-height: 100%; background: #fff;
+  border-radius: 8px; box-shadow: 0 10px 36px rgba(0,0,0,.6);
+  object-fit: contain;
+}
+.inkm-loading {
+  position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%);
+  padding: 6px 14px; border-radius: 999px; font-size: 12px;
+  background: rgba(20,22,30,.88); color: #ecd08a; border: 1px solid rgba(215,180,106,.35);
+  pointer-events: none;
+}
+.inkm-loading[hidden] { display: none !important; }
+
+.inkm-ctrl {
+  padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+  background: rgba(17,19,26,.96); border-top: 1px solid rgba(215,180,106,.16);
+}
+#inkm-seek { width: 100%; margin: 2px 0 10px; accent-color: #d7b46a; }
+.inkm-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.inkm-row .base { min-height: 38px; padding: 0 13px; font-size: 13px; }
+.inkm-time { margin-left: auto; font-size: 13px; color: #ecd08a; font-variant-numeric: tabular-nums; }
+.inkm-hint { margin-top: 7px; font-size: 11px; color: #8d939e; }
+
+/* v4.18 副标题正常换行不溢出 */
+#sec-ink #ink-state-meta {
+  flex: 1; min-width: 0;
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  line-height: 1.45 !important;
+}
   </style>
 <body>
   <!-- D2 shell：整段替换基线顶栏 header（基线 402–436 行，锚点 topbar） -->
@@ -2456,17 +2587,17 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   <main id="views">
     <!-- D2 screen：整段替换基线画面页 section（基线 439–486 行，锚点 view-screen） -->
 <section id="view-screen" class="view active">
-  <div class="view-head"><h2>实时画面</h2><p>看电脑屏幕，点画面直接操作电脑</p></div>
+  <div class="view-head"><h2>实时画面</h2></div>
 
-  <!-- 设备 chip 行：renderDevices 直接覆盖 innerHTML，保持空容器 + 空占位 -->
-  <div id="devices"><div class="chip empty">等待设备…</div></div>
-
-  <!-- 显示器 chip 行：#disp-chips 由 d2.js 从 #monitor-select 同步；「+」复用 #monitor-refresh -->
-  <div class="disp-row">
-    <div id="disp-chips" role="group" aria-label="显示器列表"></div>
-    <button id="disp-add" type="button" class="chip chip-add" title="刷新显示器" aria-label="刷新显示器">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-    </button>
+  <!-- 设备与显示器合并为一行紧凑 chips（id 全部保留） -->
+  <div class="top-chips-wrap">
+    <div id="devices"><div class="chip empty">等待设备…</div></div>
+    <div class="disp-row">
+      <div id="disp-chips" role="group" aria-label="显示器列表"></div>
+      <button id="disp-add" type="button" class="chip chip-add" title="刷新显示器列表" aria-label="刷新显示器列表">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+      </button>
+    </div>
   </div>
   <!-- 原 select 视觉隐藏但保留在 DOM：renderMonitors 仍往里填 option，onchange 基线已绑 -->
   <select id="monitor-select" class="sr-only" tabindex="-1" aria-hidden="true"><option value="">--</option></select>
@@ -2474,7 +2605,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
 
   <!-- ===== 画面卡 ===== -->
   <div id="stage">
-    <img id="screen" alt="实时画面">
+    <img id="screen" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
     <video id="screen-video" muted playsinline autoplay></video>
     <div id="mode-seg" role="group" aria-label="操作模式">
       <button data-mode="touchpad">触控板</button>
@@ -2492,7 +2623,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     </div>
     <button id="btn-stage-fs" type="button" class="stage-fs" aria-label="进入全屏">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
-      <span>进入全屏</span>
+
     </button>
   </div>
 
@@ -2500,7 +2631,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   <div class="pill-row quick">
     <button id="btn-screen" class="pill" type="button"><svg class="ic" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/></svg>屏幕</button>
     <button id="btn-cam" class="pill" type="button"><svg class="ic" viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3"/></svg>摄像头</button>
-    <button id="act-snap" class="pill" type="button"><svg class="ic" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>存图</button>
+    <button id="act-snap" class="pill" type="button"><svg class="ic" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span id="act-snap-text">存图</span></button>
     <button id="btn-ov" class="pill" type="button"><svg class="ic" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><line x1="6" y1="9" x2="13" y2="9"/><line x1="6" y1="13" x2="18" y2="13"/></svg>字幕</button>
   </div>
 
@@ -2529,10 +2660,10 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   <div class="section card q2-quality-card" id="q2-quality-card">
     <div class="q2-qm-head">
       <div class="q2-qm-title-wrap">
-        <div class="section-title q2-qm-title">画质与清晰度<span id="q2-down-badge" class="q2-down-badge hidden">自动降档中</span></div>
+        <div class="section-title q2-qm-title">画质<span id="q2-down-badge" class="q2-down-badge hidden">自动降档中</span></div>
         <div class="q2-now-row"><span id="qm-now" class="q2-qm-now">60 fps · 1920×1080 · 上限 20 Mbps · 4:2:0</span><span id="q2-collapsed-codec" class="q2-mini-codec h264">H.264</span></div>
       </div>
-      <button type="button" id="q2-collapse-btn" class="q2-collapse-btn" aria-expanded="false" aria-controls="q2-seg-host"><span>画质设置</span><span class="q2-collapse-arrow">▾</span></button>
+      <button type="button" id="q2-collapse-btn" class="q2-collapse-btn" aria-expanded="false" aria-controls="q2-seg-host"><span id="q2-collapse-label">展开</span><span class="q2-collapse-arrow">▾</span></button>
     </div>
     <div id="q2-seg-host"></div>
     <div class="q2-qm-status">
@@ -2835,6 +2966,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     <button data-scroll="sec-files">文件</button>
     <button data-scroll="sec-sync">同步</button>
     <button data-scroll="sec-rec">录制</button>
+    <button data-scroll="sec-ink">书写痕迹</button>
     <button data-scroll="sec-proof">存证</button>
     <button data-scroll="sec-wallpaper">壁纸</button>
     <button data-scroll="sec-conn">连接</button>
@@ -3191,6 +3323,41 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     <div id="rec-list" class="list-stack"></div>
   </div>
 
+  <!-- 书写痕迹记录（增量局部区域录制，非全屏视频） -->
+  <div class="section card" id="sec-ink">
+    <div class="section-title">书写痕迹</div>
+    <div class="section-sub">只记画面变化的小块区域，回放每一笔书写过程</div>
+    <div class="row-item">
+      <span class="tile"><svg class="ic" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
+      <div class="ri-main">
+        <span class="ri-name" id="ink-state-title">未在记录</span>
+        <span class="ri-meta" id="ink-state-meta">电脑写字或批注时点下方开始，自动记录每一笔</span>
+      </div>
+    </div>
+    <div class="ink-opts">
+      <label class="ink-opt-item">采样帧率
+        <select id="ink-fps">
+          <option value="8">省电 · 8 帧/秒</option>
+          <option value="12" selected>标准 · 12 帧/秒</option>
+          <option value="20">细腻 · 20 帧/秒</option>
+        </select>
+      </label>
+      <label class="ink-opt-item">画面清晰度
+        <select id="ink-max-dim">
+          <option value="1280">流畅 · 1280p 宽</option>
+          <option value="1600" selected>标准 · 1600 宽</option>
+          <option value="1920">清晰 · 1920 宽</option>
+        </select>
+      </label>
+    </div>
+    <div class="row pills">
+      <button id="ink-toggle-btn" class="base pill primary">开始记录书写</button>
+      <button id="ink-refresh-btn" class="base pill">刷新列表</button>
+    </div>
+    <div id="ink-live-bar" class="ink-live-bar" hidden></div>
+    <div id="ink-list" class="ink-list"></div>
+  </div>
+
   <!-- 定时存证 -->
   <div class="section card" id="sec-proof-timer">
     <div class="section-title">定时存证</div>
@@ -3309,6 +3476,31 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     <div class="section-title">聊天</div>
     <div class="section-sub">给电脑前的人发消息</div>
     <div class="row"><button id="act-chat" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>打开聊天</button></div>
+  </div>
+  <!-- 书写痕迹全屏回放层（JS 启动后移至 body 直下） -->
+  <div id="ink-modal" class="ink-modal" hidden>
+    <div class="inkm-top">
+      <div class="inkm-title">书写痕迹回放<span id="inkm-sub">正在载入…</span></div>
+      <div class="inkm-top-btns">
+        <button id="inkm-snap" type="button" class="base pill">存图</button>
+        <a id="inkm-export" class="base pill" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">导出</a>
+        <button id="inkm-close" type="button" class="base pill" aria-label="关闭回放">✕</button>
+      </div>
+    </div>
+    <div class="inkm-stage">
+      <canvas id="inkm-canvas" width="1280" height="720"></canvas>
+      <div id="inkm-loading" class="inkm-loading">正在载入笔迹…</div>
+    </div>
+    <div class="inkm-ctrl">
+      <input type="range" id="inkm-seek" min="0" max="1000" value="0" step="1" aria-label="回放进度条">
+      <div class="inkm-row">
+        <button id="inkm-play" type="button" class="base pill primary">▶ 播放</button>
+        <button id="inkm-restart" type="button" class="base pill">重头</button>
+        <button id="inkm-speed" type="button" class="base pill">1×</button>
+        <span id="inkm-time" class="inkm-time">00:00.0 / 00:00.0</span>
+      </div>
+      <div class="inkm-hint">拖动回看任意一笔 · 存图保存当前画面 · 导出 HTML 可离线分享</div>
+    </div>
   </div>
 </section>
 
@@ -3670,9 +3862,10 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
           toast(r.hint || '摄像头检测完成');
         }
         else if (m.type === 'input_lock_state') {
-          inputLockOn = !!m.on;
+          var prevLocked = window.__pcmInputLockPrev === true;
+          window.__pcmInputLockPrev = !!m.on;
           if (typeof updateInputLockUI === 'function') updateInputLockUI();
-          if (!inputLockOn) {
+          if (prevLocked && !window.__pcmInputLockPrev) {
             toast('输入锁已解除');
             if (privacyOn) {
               privacyOn = false;
@@ -3682,6 +3875,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
           }
         }
         else if (m.type === 'recording_state') { updateRecUI(m); }
+        else if (m.type === 'ink_state') { if (window.__pcmInkStateHook) { try { window.__pcmInkStateHook(m); } catch (e) {} } }
         else if (m.type === 'audio_loopback_state') { updateLbUI(m); }
         else if (m.type === 'audio_chunk') { playLbChunk(m); }
         else if (m.type === 'quick_result') {
@@ -5108,7 +5302,73 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     var mode = order[(i + 1) % order.length];
     setStreamMode(mode, labels[mode]);
   };
-  $('fs-snap').onclick = function () { $('act-snap').click(); };
+  // ---------- 存图：把当前画面直接保存为 PNG 到本设备（手机相册/下载或电脑下载） ----------
+  var _snapBusy = false;
+  function saveCurrentScreenToDevice() {
+    if (_snapBusy) return;
+    var vid = $('screen-video'), im = $('screen');
+    var cv = document.createElement('canvas');
+    var okCanvas = false;
+    try {
+      if (vid && vid.videoWidth > 0 && vid.readyState >= 2) {
+        cv.width = vid.videoWidth; cv.height = vid.videoHeight;
+        cv.getContext('2d').drawImage(vid, 0, 0, cv.width, cv.height);
+        okCanvas = true;
+      } else if (im && im.naturalWidth > 16 && im.naturalHeight > 16) {
+        cv.width = im.naturalWidth; cv.height = im.naturalHeight;
+        cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+        okCanvas = true;
+      }
+    } catch (err) { okCanvas = false; }
+
+    var lbl = $('act-snap-text');
+    var snapBtn = $('act-snap');
+    var fsB = $('fs-snap');
+    function flashBtn(text) {
+      if (lbl) lbl.textContent = text;
+      if (fsB) fsB.textContent = text;
+      if (snapBtn) snapBtn.classList.add('snap-ok');
+      clearTimeout(_snapFlashTimer);
+      _snapFlashTimer = setTimeout(function () {
+        if (lbl) lbl.textContent = '存图';
+        if (fsB) fsB.textContent = '存图';
+        if (snapBtn) snapBtn.classList.remove('snap-ok');
+      }, 1500);
+    }
+    if (!okCanvas) { flashBtn('未出画面'); return; }
+
+    _snapBusy = true;
+    function deliver(blob) {
+      _snapBusy = false;
+      if (!blob) { flashBtn('保存失败'); return; }
+      try {
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        var d = new Date();
+        function pad(n) { return (n < 10 ? '0' : '') + n; }
+        a.href = url;
+        a.download = 'screen-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' +
+          pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + '.png';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 8000);
+        flashBtn('已存图 ✓');
+      } catch (e2) { flashBtn('保存失败'); }
+    }
+    try {
+      if (cv.toBlob) cv.toBlob(deliver, 'image/png');
+      else {
+        var bin = atob(cv.toDataURL('image/png').split(',')[1]);
+        var arr = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        deliver(new Blob([arr], {type: 'image/png'}));
+      }
+    } catch (e3) { deliver(null); }
+  }
+  var _snapFlashTimer = null;
+  $('act-snap').onclick = function (e) { if (e) e.stopPropagation(); saveCurrentScreenToDevice(); };
+  $('fs-snap').onclick = function (e) { if (e) e.stopPropagation(); saveCurrentScreenToDevice(); };
   $('fs-keyboard').onclick = function () {
     $('fs-kbd-mask').classList.remove('hidden');
     $('fs-kbd-panel').classList.remove('hidden');
@@ -5189,20 +5449,9 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   function canSendMouse() { return touchMode !== 'off' && !isCameraView(); }
 
   function syncTouchHint() {
+    // 关闭触控完全零提示：左下角胶囊永不显示，画面干干净净
     var b = $('touch-off-badge');
-    if (b) {
-      if (isCameraView()) {
-        b.textContent = '摄像头画面 · 仅观看';
-        b.classList.add('cam');
-        b.classList.remove('hidden');
-      } else if (touchMode === 'off') {
-        b.textContent = '触控已关 · 仅观看';
-        b.classList.remove('cam');
-        b.classList.remove('hidden');
-      } else {
-        b.classList.add('hidden');
-      }
-    }
+    if (b) { b.textContent = ''; b.classList.add('hidden'); }
     if (img) {
       img.classList.toggle('cam-view', isCameraView());
       img.classList.toggle('touch-off', touchMode === 'off');
@@ -5242,8 +5491,8 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     if (tl) tl.textContent = (mode === 'off') ? '触控关' : '触控';
     if (typeof syncFsDock === 'function') syncFsDock();
     syncTouchHint();
-    if (!silent) {
-      // 仅保留轻微震动反馈与按钮/拇指栏文字同步，不再弹 toast 气泡遮挡画面（尤其关闭触控时）
+    if (!silent && mode !== 'off') {
+      // 关闭触控不弹气泡、不显示胶囊、不震动；仅切回开启档给一下轻震确认手感
       haptic(8);
     }
   }
@@ -5936,22 +6185,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     if (window.MutationObserver) new MutationObserver(fillChip).observe(chips, { childList: true });
   }
 
-  /* B2. 画面卡底部信息条：分辨率 · 帧率，把上下黑边变成「播放器」信息位 */
-  var stage = $('stage'), scr = $('screen');
-  if (stage && scr) {
-    var meta = document.createElement('div');
-    meta.id = 'stage-meta';
-    stage.appendChild(meta);
-    var paintMeta = function () {
-      if (!scr.naturalWidth) { meta.textContent = ''; return; }
-      var fpsTxt = (($('qm-now') || {}).textContent || '').split('·')[0].replace(/[^0-9.]/g, '');
-      meta.textContent = scr.naturalWidth + '×' + scr.naturalHeight + (fpsTxt ? ' · ' + fpsTxt + ' fps' : '');
-    };
-    scr.addEventListener('load', paintMeta);
-    setInterval(paintMeta, 2000);
-    paintMeta();
-  }
-
+  /* B2. 首页信息去重：画面内不再额外叠加分辨率·帧率文字条（左上角 LIVE 标与画质摘要已展示） */
 
   /* D. 横向滚动行右端渐隐（滚到末端取消遮罩） */
   ['disp-chips', 'devices', 'thumbbar', 'sys-subnav'].forEach(function (id) {
@@ -6525,6 +6759,8 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       card.classList.toggle('q2-collapsed', !!collapsed);
       var btn = $('q2-collapse-btn');
       if (btn) btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      var lbl = $('q2-collapse-label');
+      if (lbl) lbl.textContent = collapsed ? '展开' : '收起';
     }
     var savedOpen = false;
     try { savedOpen = window.localStorage.getItem(KEY) === '1'; } catch (e) {}
@@ -8276,7 +8512,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     var limStr = fmtLimitMbps(qState.max_kbps, c.mbps || 20);
 
     var qmNow = document.getElementById('qm-now');
-    if (qmNow) qmNow.textContent = tf + ' fps · ' + tw + '×' + th + ' · 上限 ' + limStr + ' Mbps · ' + yuvTxt;
+    if (qmNow) qmNow.textContent = tf + ' fps · ' + tw + '×' + th;
 
     var mainEl = document.getElementById('q2-summary-main');
     if (mainEl) mainEl.textContent = '当前流：' + tw + '×' + th + ' · ' + tf + ' fps · 上限 ' + limStr + ' Mbps · ' + yuvTxt;
@@ -10385,6 +10621,707 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   // 立即绑定 WS（__pcmP2 在 quality2.js 定义；h264player.js 排在它之后执行，因此已存在）
   bindGlobal();
 })();
+
+  /* ===== p2/inktrace.js ===== */
+  /* ==========================================================================
+   * 书写痕迹记录与回放（v4.18 · 增量局部区域录制 + Canvas 时间轴回放）
+   * 全程零中央 toast 气泡：状态全部展示在卡片内文字与回放层控制栏中。
+   * ======================================================================== */
+  (function initInkTraceUI() {
+    if (window.__pcmInkTraceLoaded) return;
+    window.__pcmInkTraceLoaded = true;
+
+    function byId(id) {
+      try { if (typeof $ === 'function') return $(id); } catch (e) {}
+      return document.getElementById(id);
+    }
+    function authToken() {
+      try { if (typeof token !== 'undefined' && token) return token; } catch (e) {}
+      try { return new URLSearchParams(location.search).get('token') || ''; } catch (e) { return ''; }
+    }
+    function sendWs(obj) {
+      try { if (typeof send === 'function') { send(obj); return true; } } catch (e) {}
+      try {
+        if (typeof ws !== 'undefined' && ws && ws.readyState === 1) {
+          ws.send(JSON.stringify(obj)); return true;
+        }
+      } catch (e) {}
+      return false;
+    }
+    function buzz(ms) {
+      try { if (navigator.vibrate) navigator.vibrate(ms || 8); } catch (e) {}
+    }
+    function fmtSize(n) {
+      if (!n && n !== 0) return '0 KB';
+      if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+      return Math.max(1, Math.round(n / 1024)) + ' KB';
+    }
+    function fmtDur(ms) {
+      var s = Math.max(0, Number(ms) || 0) / 1000;
+      var m = Math.floor(s / 60);
+      var r = s - m * 60;
+      return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r.toFixed(1);
+    }
+    function apiUrl(path) {
+      return path + (path.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(authToken());
+    }
+
+    var modalEl = byId('ink-modal');
+    if (modalEl && modalEl.parentNode !== document.body) {
+      document.body.appendChild(modalEl);
+    }
+
+    var state = {
+      recording: false,
+      recordStartedLocal: 0,
+      lastServerDuration: 0,
+      sessionId: null,
+      pollTimer: null,
+      ticker: null,
+      sessions: []
+    };
+
+    function setStatusText(meta, err) {
+      var tEl = byId('ink-state-title');
+      var mEl = byId('ink-state-meta');
+      var btn = byId('ink-toggle-btn');
+      var bar = byId('ink-live-bar');
+      var running = !!(state.recording);
+      if (tEl) tEl.textContent = running ? '正在记录电脑书写过程' : '未在记录';
+      if (btn) {
+        btn.textContent = running ? '停止并保存' : '开始记录书写';
+        btn.classList.toggle('danger', running);
+        btn.classList.toggle('primary', !running);
+      }
+      if (bar) bar.hidden = !running;
+      if (err) {
+        if (mEl) mEl.textContent = '提示：' + err;
+        return;
+      }
+      if (!running && mEl) {
+        mEl.textContent = '电脑写字或批注时点下方开始，自动记录每一笔';
+      }
+    }
+
+    function applyInkState(m) {
+      if (!m) return;
+      var wasRunning = state.recording;
+      state.recording = !!m.running;
+      state.sessionId = m.id || null;
+      if (typeof m.duration_ms === 'number') state.lastServerDuration = m.duration_ms;
+      if (state.recording && !wasRunning) {
+        state.recordStartedLocal = Date.now() - (m.duration_ms || 0);
+        startTimers();
+      }
+      if (!state.recording && wasRunning) {
+        stopTimers();
+        if (m.last_saved || m.saved_id) {
+          var sm = byId('ink-state-meta');
+          var saved = m.last_saved || {};
+          if (sm && saved.id) {
+            sm.textContent = '已保存：' + fmtDur(saved.duration_ms || 0) + ' · ' +
+              fmtSize(saved.size_bytes || 0) + ' · 可在下方点「回放」查看';
+          }
+        }
+        loadList();
+      }
+      renderLiveStats(m);
+      setStatusText(m, m.error && state.recording ? m.error : '');
+      if (m.error && !state.recording) setStatusText(m, m.error);
+    }
+
+    function renderLiveStats(m) {
+      var bar = byId('ink-live-bar');
+      if (!bar || !state.recording) return;
+      var dur = Math.max(state.lastServerDuration || 0, Date.now() - (state.recordStartedLocal || Date.now()));
+      var cnt = m && typeof m.event_count === 'number' ? m.event_count : state._lastEvCount || 0;
+      var sz = m && typeof m.size_bytes === 'number' ? m.size_bytes : state._lastSize || 0;
+      if (m && typeof m.event_count === 'number') state._lastEvCount = m.event_count;
+      if (m && typeof m.size_bytes === 'number') state._lastSize = m.size_bytes;
+      bar.textContent = '● 记录中 · 已录 ' + fmtDur(dur) + ' · 记下 ' + cnt + ' 次画面变化 · 笔迹数据约 ' + fmtSize(sz);
+    }
+
+    function startTimers() {
+      stopTimers();
+      state.pollTimer = setInterval(function () {
+        if (state.recording) sendWs({ type: 'ink_status' });
+      }, 1000);
+      state.ticker = setInterval(function () {
+        if (state.recording) renderLiveStats(null);
+      }, 250);
+    }
+    function stopTimers() {
+      if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
+      if (state.ticker) { clearInterval(state.ticker); state.ticker = null; }
+    }
+
+    // 接收后端 ink_state（挂载到主 WS 分发钩子，重连也不会丢）
+    window.__pcmInkStateHook = function (m) {
+      try { applyInkState(m); } catch (e) {}
+    };
+
+    function loadList() {
+      fetch(apiUrl('/ink_list'))
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (d) {
+          if (d.ink) applyInkState(d.ink);
+          state.sessions = d.sessions || [];
+          renderList();
+        })
+        .catch(function (e) {
+          var box = byId('ink-list');
+          if (box) box.innerHTML = '<div class="ink-empty">读取列表失败：' + escHtml(e.message) + '</div>';
+        });
+    }
+
+    function escHtml(s) {
+      return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function renderList() {
+      var box = byId('ink-list');
+      if (!box) return;
+      box.innerHTML = '';
+      if (!state.sessions.length) {
+        box.innerHTML = '<div class="ink-empty">还没有书写记录 · 点上方「开始记录书写」在电脑上写几笔试试</div>';
+        return;
+      }
+      state.sessions.forEach(function (item) {
+        var row = document.createElement('div');
+        row.className = 'ink-item';
+
+        var hd = document.createElement('div');
+        hd.className = 'ink-item-hd';
+        var nm = document.createElement('span');
+        nm.className = 'ink-item-name';
+        nm.textContent = (item.created_at || item.id || '').replace(/^\d{4}-/, '').slice(0, 14);
+        var mt = document.createElement('span');
+        mt.className = 'ink-item-meta';
+        mt.textContent = fmtDur(item.duration_ms) + ' · ' + fmtSize(item.size_bytes);
+        hd.appendChild(nm);
+        hd.appendChild(mt);
+
+        var btns = document.createElement('div');
+        btns.className = 'ink-item-btns';
+
+        var playB = document.createElement('button');
+        playB.className = 'base primary';
+        playB.textContent = '▶ 回放';
+        playB.onclick = function () { buzz(8); openPlayer(item.id); };
+
+        var htmlA = document.createElement('a');
+        htmlA.className = 'base';
+        htmlA.style.textDecoration = 'none';
+        htmlA.style.display = 'inline-flex';
+        htmlA.style.alignItems = 'center';
+        htmlA.style.justifyContent = 'center';
+        htmlA.textContent = '导出 HTML';
+        htmlA.href = apiUrl('/ink_export_html?id=' + encodeURIComponent(item.id));
+
+        var delB = document.createElement('button');
+        delB.className = 'base danger';
+        delB.textContent = '删除';
+        delB.onclick = function () {
+          buzz(8);
+          if (delB.dataset.confirm !== '1') {
+            delB.dataset.confirm = '1';
+            delB.textContent = '再点确认';
+            setTimeout(function () { delB.dataset.confirm = ''; delB.textContent = '删除'; }, 2600);
+            return;
+          }
+          fetch(apiUrl('/ink_delete'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: item.id })
+          }).then(function (r) { return r.json(); }).then(function (d) {
+            if (d.ok) loadList();
+            else {
+              var mEl = byId('ink-state-meta');
+              if (mEl) mEl.textContent = '提示：' + (d.error || '删除失败');
+            }
+          }).catch(function (e) {
+            var mEl = byId('ink-state-meta');
+            if (mEl) mEl.textContent = '提示：删除失败 ' + e.message;
+          });
+        };
+
+        btns.appendChild(playB);
+        btns.appendChild(htmlA);
+        btns.appendChild(delB);
+        row.appendChild(hd);
+        row.appendChild(btns);
+        box.appendChild(row);
+      });
+    }
+
+    // ---------------- 卡片按钮绑定 ----------------
+    var toggleBtn = byId('ink-toggle-btn');
+    if (toggleBtn) {
+      toggleBtn.onclick = function () {
+        buzz(8);
+        if (state.recording) {
+          toggleBtn.disabled = true;
+          var sm = byId('ink-state-meta');
+          if (sm) sm.textContent = '正在保存书写痕迹文件…';
+          sendWs({ type: 'ink_stop' });
+          setTimeout(function () { toggleBtn.disabled = false; }, 1500);
+        } else {
+          var fpsEl = byId('ink-fps');
+          var dimEl = byId('ink-max-dim');
+          var fps = fpsEl ? parseFloat(fpsEl.value || '12') : 12;
+          var dim = dimEl ? parseInt(dimEl.value || '1600', 10) : 1600;
+          var ok = sendWs({ type: 'ink_start', fps: fps, max_dim: dim });
+          var mEl = byId('ink-state-meta');
+          if (!ok && mEl) mEl.textContent = '提示：连接未就绪，请稍候再试';
+        }
+      };
+    }
+    var refreshBtn = byId('ink-refresh-btn');
+    if (refreshBtn) {
+      refreshBtn.onclick = function () {
+        buzz(8);
+        refreshBtn.textContent = '已刷新';
+        setTimeout(function () { refreshBtn.textContent = '刷新列表'; }, 1000);
+        loadList();
+        sendWs({ type: 'ink_status' });
+      };
+    }
+    document.querySelectorAll('.tab[data-view="view-system"]').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        setTimeout(function () { loadList(); sendWs({ type: 'ink_status' }); }, 120);
+      });
+    });
+
+    // ======================== 回放器（Canvas 增量补丁 + 关键帧快速跳转） ========================
+    var player = null;
+
+    function openPlayer(id) {
+      var modal = byId('ink-modal');
+      if (!modal) return;
+      modal.hidden = false;
+      try { document.body.style.overflow = 'hidden'; } catch (e) {}
+      var ld = byId('inkm-loading');
+      if (ld) { ld.hidden = false; ld.textContent = '正在读取书写索引…'; }
+      var sub = byId('inkm-sub');
+      if (sub) sub.textContent = '正在载入 ' + id;
+      var expA = byId('inkm-export');
+      if (expA) { expA.href = apiUrl('/ink_export_html?id=' + encodeURIComponent(id)); }
+
+      fetch(apiUrl('/ink_meta?id=' + encodeURIComponent(id)))
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (meta) {
+          if (sub) sub.textContent = (meta.created_at || '') + ' · ' + meta.width + '×' + meta.height;
+          player = createPlayer(meta, id);
+          player.open();
+        })
+        .catch(function (e) {
+          if (ld) { ld.hidden = false; ld.textContent = '载入失败：' + e.message + '（点右上角关闭）'; }
+        });
+    }
+
+    function closePlayer() {
+      if (player) { player.destroy(); player = null; }
+      var modal = byId('ink-modal');
+      if (modal) modal.hidden = true;
+      try { document.body.style.overflow = ''; } catch (e) {}
+    }
+
+    var closeBtn = byId('inkm-close');
+    if (closeBtn) closeBtn.onclick = function () { buzz(8); closePlayer(); };
+
+    function createPlayer(meta, id) {
+      var cv = byId('inkm-canvas');
+      var ctx = cv.getContext('2d');
+      cv.width = meta.width || 1280;
+      cv.height = meta.height || 720;
+      var W = cv.width, H = cv.height;
+      var events = meta.events || [];
+      var durMs = Math.max(1, Number(meta.duration_ms) || 1);
+      var baseKey = meta.base_file || 'base.jpg';
+
+      // 预建关键帧索引位置数组，跳转时二分定位 O(log K)
+      var kfIdxList = [];
+      for (var i = 0; i < events.length; i++) {
+        if (events[i].keyframe) kfIdxList.push(i);
+      }
+
+      var cache = new Map();     // filename -> { status:'loading'|'ready'|'err', img:Image, promise:Promise }
+      var inflight = {};         // filename -> true
+      var clock = 0;
+
+      var pstate = {
+        t: 0,
+        playing: true,
+        speed: 1,
+        drawnUntil: -1,
+        destroyed: false,
+        rafId: null,
+        renderSeq: 0,
+        lastFrameTs: 0,
+        lastPrefetchTs: 0
+      };
+
+      function cacheGet(key) {
+        var e = cache.get(key);
+        if (!e || e.status !== 'ready') return null;
+        e.lastUsed = ++clock;
+        return (e.img && e.img.complete && e.img.naturalWidth > 0) ? e.img : null;
+      }
+
+      function pruneCache() {
+        if (cache.size <= 1600) return;
+        var arr = [];
+        cache.forEach(function (v, k) { if (!inflight[k]) arr.push([k, v.lastUsed || 0]); });
+        arr.sort(function (a, b) { return a[1] - b[1]; });
+        var removeN = Math.min(400, Math.max(0, arr.length - 1200));
+        for (var i = 0; i < removeN; i++) {
+          cache.delete(arr[i][0]);
+        }
+      }
+
+      function fetchImagesBatch(keys) {
+        var unique = [];
+        var seen = {};
+        keys.forEach(function (k) {
+          if (k && !seen[k]) { seen[k] = true; unique.push(k); }
+        });
+        var batches = [];
+        for (var i = 0; i < unique.length; i += 200) batches.push(unique.slice(i, i + 200));
+
+        var tasks = batches.map(function (batch) {
+          var needed = batch.filter(function (k) {
+            var e = cache.get(k);
+            return !(e && e.status === 'ready');
+          });
+          if (!needed.length) return Promise.resolve();
+
+          var bkey = needed.join(',');
+          var entryObj = { status: 'loading', promise: null, img: null, lastUsed: ++clock };
+          needed.forEach(function (k) {
+            if (!cache.get(k) || cache.get(k).status !== 'ready') cache.set(k, entryObj);
+          });
+
+          entryObj.promise = fetch(apiUrl('/ink_images'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: id, files: needed })
+          }).then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json();
+          }).then(function (d) {
+            var imgs = (d && d.images) || {};
+            var loads = needed.map(function (k) {
+              return new Promise(function (resolve) {
+                if (!imgs[k]) { resolve(); return; }
+                var im = new Image();
+                im.onload = function () {
+                  cache.set(k, { status: 'ready', img: im, lastUsed: ++clock });
+                  resolve();
+                };
+                im.onerror = function () { resolve(); };
+                im.src = imgs[k];
+              });
+            });
+            return Promise.all(loads).then(function () { pruneCache(); });
+          }).catch(function () {
+            needed.forEach(function (k) { cache.delete(k); });
+          });
+          return entryObj.promise;
+        });
+        return Promise.all(tasks);
+      }
+
+      function collectKeysInRange(fromT, toT, includeBase) {
+        var set = {};
+        var out = [];
+        function add(k) { if (k && !set[k]) { set[k] = true; out.push(k); } }
+        if (includeBase) add(baseKey);
+        for (var i = 0; i < events.length; i++) {
+          var ev = events[i];
+          if (ev.t < fromT || ev.t > toT) continue;
+          if (ev.keyframe) { add(ev.keyframe); continue; }
+          var its = ev.items || [];
+          for (var j = 0; j < its.length; j++) add(its[j] && its[j][0]);
+        }
+        return out;
+      }
+
+      function drawEventNow(ev) {
+        if (ev.keyframe) {
+          var kf = cacheGet(ev.keyframe);
+          if (kf) ctx.drawImage(kf, 0, 0, W, H);
+          return true;
+        }
+        var its = ev.items || [];
+        for (var i = 0; i < its.length; i++) {
+          var it = its[i];
+          var im = cacheGet(it[0]);
+          if (im) {
+            ctx.drawImage(im, 0, 0, im.naturalWidth, im.naturalHeight, it[1], it[2], it[3], it[4]);
+          } else {
+            return false; // 有图片未就绪，交由调用方决定是否推进
+          }
+        }
+        return true;
+      }
+
+      function startEventIndexAfter(ms) {
+        var lo = 0, hi = events.length;
+        while (lo < hi) {
+          var mid = (lo + hi) >> 1;
+          if (events[mid].t <= ms) lo = mid + 1;
+          else hi = mid;
+        }
+        return lo;
+      }
+
+      // 同步用「当前已缓存图片」立刻画一版（拖动条跟手，不阻塞 UI）
+      function drawSyncAt(t) {
+        t = Math.max(0, Math.min(durMs, t));
+        // 找最后一个 t <= t 的关键帧
+        var kPos = -1;
+        var lo = 0, hi = kfIdxList.length - 1;
+        while (lo <= hi) {
+          var mid = (lo + hi) >> 1;
+          if (events[kfIdxList[mid]].t <= t) { kPos = mid; lo = mid + 1; }
+          else hi = mid - 1;
+        }
+        var startIdx = 0;
+        var drewBase = false;
+        if (kPos >= 0) {
+          var kEv = events[kfIdxList[kPos]];
+          var kf = cacheGet(kEv.keyframe);
+          if (kf) {
+            ctx.drawImage(kf, 0, 0, W, H);
+            startIdx = kfIdxList[kPos] + 1;
+            drewBase = true;
+          }
+        }
+        if (!drewBase) {
+          var b = cacheGet(baseKey);
+          if (b) ctx.drawImage(b, 0, 0, W, H);
+          else { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H); }
+        }
+        for (var i = startIdx; i < events.length && events[i].t <= t; i++) {
+          drawEventNow(events[i]);
+        }
+        pstate.drawnUntil = t;
+        pstate.t = t;
+        updateHud();
+      }
+
+      function renderAt(t, opts) {
+        opts = opts || {};
+        t = Math.max(0, Math.min(durMs, t));
+        drawSyncAt(t);
+        var seq = ++pstate.renderSeq;
+        // 计算本次画面需要的所有图片 key
+        var needKeys = [];
+        var hasKf = false;
+        for (var i = 0; i < events.length && events[i].t <= t; i++) {
+          if (events[i].keyframe) { hasKf = true; }
+        }
+        if (hasKf) {
+          var kPos = -1;
+          var l2 = 0, h2 = kfIdxList.length - 1;
+          while (l2 <= h2) {
+            var m = (l2 + h2) >> 1;
+            if (events[kfIdxList[m]].t <= t) { kPos = m; l2 = m + 1; } else h2 = m - 1;
+          }
+          needKeys.push(events[kfIdxList[kPos]].keyframe);
+          for (var j = kfIdxList[kPos] + 1; j < events.length && events[j].t <= t; j++) {
+            var its = events[j].items || [];
+            for (var k = 0; k < its.length; k++) needKeys.push(its[k][0]);
+          }
+        } else {
+          needKeys.push(baseKey);
+          for (var a = 0; a < events.length && events[a].t <= t; a++) {
+            var ev = events[a];
+            if (ev.keyframe) needKeys.push(ev.keyframe);
+            var its2 = ev.items || [];
+            for (var b = 0; b < its2.length; b++) needKeys.push(its2[b][0]);
+          }
+        }
+        var missing = needKeys.filter(function (k) { return !cacheGet(k); });
+        if (!missing.length) {
+          var ld0 = byId('inkm-loading'); if (ld0) ld0.hidden = true;
+          return Promise.resolve();
+        }
+        var ld = byId('inkm-loading');
+        if (ld && !opts.quiet) { ld.hidden = false; ld.textContent = '正在补齐笔迹细节…'; }
+        return fetchImagesBatch(missing).then(function () {
+          if (pstate.destroyed || seq !== pstate.renderSeq) return;
+          drawSyncAt(t);
+          var ld2 = byId('inkm-loading'); if (ld2) ld2.hidden = true;
+        });
+      }
+
+      function updateHud() {
+        var tm = byId('inkm-time');
+        if (tm) tm.textContent = fmtDur(pstate.t) + ' / ' + fmtDur(durMs);
+        var seek = byId('inkm-seek');
+        if (seek && document.activeElement !== seek) {
+          seek.max = String(Math.round(durMs));
+          seek.value = String(Math.round(pstate.t));
+        }
+      }
+
+      function setPlaying(on) {
+        pstate.playing = !!on;
+        var btn = byId('inkm-play');
+        if (btn) btn.textContent = pstate.playing ? '⏸ 暂停' : '▶ 播放';
+      }
+
+      function tick(now) {
+        if (pstate.destroyed) return;
+        var dt = pstate.lastFrameTs ? Math.min(120, now - pstate.lastFrameTs) : 16;
+        pstate.lastFrameTs = now;
+
+        // 后台预取未来 4 秒的笔迹图片，保证顺序播放永远有图可画
+        if (now - pstate.lastPrefetchTs > 300) {
+          pstate.lastPrefetchTs = now;
+          var horizon = Math.min(durMs, pstate.t + Math.max(2000, 3000 * pstate.speed));
+          var keys = collectKeysInRange(pstate.drawnUntil, horizon, pstate.drawnUntil < 0);
+          var missing = keys.filter(function (k) { return !cacheGet(k); });
+          if (missing.length) fetchImagesBatch(missing.slice(0, 400));
+        }
+
+        if (pstate.playing) {
+          var nextT = pstate.t + dt * pstate.speed;
+          var capped = false;
+          if (nextT >= durMs) { nextT = durMs; capped = true; }
+
+          // 增量绘制：(drawnUntil, nextT] 之间事件按序贴上去；遇到未 ready 图片则停在原地等它，绝不漏笔
+          var idx = startEventIndexAfter(Math.max(0, pstate.drawnUntil));
+          if (pstate.drawnUntil < 0) idx = 0;
+          var allReady = true;
+          var lastDoneT = pstate.drawnUntil < 0 ? 0 : pstate.drawnUntil;
+          if (pstate.drawnUntil < 0) {
+            var b0 = cacheGet(baseKey);
+            if (b0) { ctx.drawImage(b0, 0, 0, W, H); lastDoneT = -0.1; }
+            else allReady = false;
+          }
+          for (var i = idx; i < events.length && events[i].t <= nextT; i++) {
+            var ev = events[i];
+            // 检查该事件所有图是否已就绪
+            var evReady = true;
+            if (ev.keyframe) {
+              if (!cacheGet(ev.keyframe)) evReady = false;
+            } else {
+              var its = ev.items || [];
+              for (var k = 0; k < its.length; k++) if (!cacheGet(its[k][0])) { evReady = false; break; }
+            }
+            if (!evReady) { allReady = false; break; }
+            drawEventNow(ev);
+            lastDoneT = Math.max(lastDoneT, ev.t);
+          }
+
+          if (allReady || lastDoneT >= nextT) {
+            // 若区间内无未绘制事件，直接推进时间轴
+            pstate.drawnUntil = nextT;
+            pstate.t = nextT;
+          } else {
+            // 有事件图片还没到位：连续完整画到的事件立即推进游标，未到的停下等图，绝不错序漏笔
+            if (lastDoneT > pstate.drawnUntil) pstate.drawnUntil = lastDoneT;
+            pstate.t = Math.min(nextT, Math.max(pstate.t, lastDoneT + 120));
+          }
+
+          if (capped && allReady) {
+            pstate.t = durMs;
+            setPlaying(false);
+          }
+          updateHud();
+        }
+        pstate.rafId = requestAnimationFrame(tick);
+      }
+
+      var seekBound = false;
+      function bindControlsOnce() {
+        if (seekBound) return;
+        seekBound = true;
+        var seek = byId('inkm-seek');
+        if (seek) {
+          seek.addEventListener('input', function () {
+            setPlaying(false);
+            renderAt(Number(this.value), { quiet: true });
+          });
+        }
+        var playB = byId('inkm-play');
+        if (playB) {
+          playB.onclick = function () {
+            buzz(8);
+            if (!pstate.playing && pstate.t >= durMs - 20) {
+              pstate.drawnUntil = -1;
+              renderAt(0);
+            }
+            setPlaying(!pstate.playing);
+          };
+        }
+        var reB = byId('inkm-restart');
+        if (reB) {
+          reB.onclick = function () {
+            buzz(8);
+            pstate.drawnUntil = -1;
+            renderAt(0).then(function () { setPlaying(true); });
+          };
+        }
+        var spB = byId('inkm-speed');
+        if (spB) {
+          spB.onclick = function () {
+            buzz(8);
+            var arr = [1, 2, 4, 8, 0.5];
+            pstate.speed = arr[(arr.indexOf(pstate.speed) + 1) % arr.length];
+            this.textContent = pstate.speed + '×';
+          };
+        }
+        var snapB = byId('inkm-snap');
+        if (snapB) {
+          snapB.onclick = function () {
+            buzz(8);
+            renderAt(pstate.t).then(function () {
+              try {
+                var a = document.createElement('a');
+                a.download = 'ink-frame-' + Math.round(pstate.t) + 'ms.png';
+                a.href = cv.toDataURL('image/png');
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                var old = snapB.textContent;
+                snapB.textContent = '已存图 ✓';
+                setTimeout(function () { snapB.textContent = old; }, 1600);
+              } catch (e) {}
+            });
+          };
+        }
+      }
+
+      return {
+        open: function () {
+          bindControlsOnce();
+          // 立即加载底图（和首屏起始画面），打开瞬间即可看到纸面/屏幕底图
+          fetchImagesBatch([baseKey]).then(function () {
+            if (pstate.destroyed) return;
+            pstate.drawnUntil = -1;
+            return renderAt(0);
+          }).then(function () {
+            if (pstate.destroyed) return;
+            var ld = byId('inkm-loading'); if (ld) ld.hidden = true;
+            setPlaying(true);
+            pstate.lastFrameTs = 0;
+            pstate.rafId = requestAnimationFrame(tick);
+          });
+        },
+        destroy: function () {
+          pstate.destroyed = true;
+          pstate.renderSeq++;
+          if (pstate.rafId) cancelAnimationFrame(pstate.rafId);
+        }
+      };
+    }
+
+    // 初始静默拉一次历史列表（不弹任何气泡）
+    setTimeout(function () { try { loadList(); } catch (e) {} }, 1800);
+  })();
 })();
 </script>
 
