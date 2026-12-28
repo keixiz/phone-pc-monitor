@@ -69,6 +69,17 @@ def make_installer(vd, be=None, admin=True, winget="/fake/winget.exe", hooks=Non
 
 # ---------------- 命令与参数构造 ----------------
 
+def _wait_install_done(inst, timeout=15.0):
+    """按截止时间轮询安装线程结束（完成即提前退出，避免 CI 慢机固定短轮询竞态）。"""
+    import time as _t
+    deadline = _t.monotonic() + timeout
+    while _t.monotonic() < deadline:
+        if not inst.snapshot()["running"]:
+            return True
+        _t.sleep(0.05)
+    return not inst.snapshot()["running"]
+
+
 def test_winget_args_are_silent_and_exact(mon):
     vds = mon._vds
     args = vds.winget_install_args("winget.exe")
@@ -328,10 +339,7 @@ def test_concurrent_start_is_rejected(mon, tmp_path):
     assert not accepted2 and "正在安装中" in msg2
     gate.set()
     import time
-    for _ in range(40):
-        if not inst.snapshot()["running"]:
-            break
-        time.sleep(0.05)
+    _wait_install_done(inst, timeout=15.0)
 
 
 # ---------------- 端到端：协议经 hub 转发 ----------------
@@ -659,10 +667,7 @@ def test_uac_cancelled_1223_returns_need_elevation(mon, tmp_path):
     })
     inst.work_dir = str(tmp_path)
     inst.start(allow_uac=True)
-    for _ in range(40):
-        if not inst.snapshot()["running"]:
-            break
-        _t.sleep(0.05)
+    _wait_install_done(inst, timeout=15.0)
     snap = inst.snapshot()
     assert snap["state"] == "need_elevation"
     assert "「否」或关闭" in snap["message"]
@@ -693,10 +698,7 @@ def test_uac_success_wrapper_consumes_atomic_status_file(mon, tmp_path):
     inst.add_listener(lambda s: seen.append(s["state"]))
     accepted, msg, _ = inst.start(allow_uac=True, force_zip=True)
     assert accepted
-    for _ in range(60):
-        if not inst.snapshot()["running"]:
-            break
-        _t.sleep(0.05)
+    _wait_install_done(inst, timeout=15.0)
     snap = inst.snapshot()
     assert snap["state"] == "success" and "安装成功" in snap["message"], snap
     assert "uac_wait" not in seen[-1:]
@@ -712,10 +714,7 @@ def test_uac_worker_exit_without_status_gives_actionable_error(mon, tmp_path):
     })
     inst.work_dir = str(tmp_path)
     inst.start(allow_uac=True)
-    for _ in range(60):
-        if not inst.snapshot()["running"]:
-            break
-        _t.sleep(0.05)
+    _wait_install_done(inst, timeout=15.0)
     snap = inst.snapshot()
     assert snap["state"] == "failed" and "以管理员身份运行" in snap["message"]
 

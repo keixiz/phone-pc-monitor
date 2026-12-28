@@ -436,7 +436,7 @@ python lan/monitor-lan.py --doctor                                              
 <a id="tests"></a>
 ## ✅ 测试与真实性能数据
 
-仓库重视「真跑验证」而不是只写界面。当前全量测试 **`python3 -m pytest -q` → `302 passed`**（同时验证屏蔽 `cv2`/`numpy`/`av` 的纯标准库 CI 环境：**`301 passed, 1 skipped`**），覆盖画质引擎、音频编解码、输入协议、局域网发现、虚拟屏、服务化、IME 探测、接线回归与 demo 冒烟：
+仓库重视「真跑验证」而不是只写界面。当前全量测试 **`python3 -m pytest -q` → `306 passed`**（同时验证屏蔽 `cv2`/`numpy`/`av` 的纯标准库 CI 环境：**`305 passed, 1 skipped`**），覆盖画质引擎、音频编解码、输入协议、局域网发现、虚拟屏、服务化、IME 探测、接线回归与 demo 冒烟：
 
 | 测试文件 | 覆盖范围 |
 |---|---|
@@ -562,7 +562,7 @@ phone-pc-monitor/
 - **内置官方原版签名驱动包离线兜底（仅 0.18MB）**：将上游 `VirtualDrivers/Virtual-Display-Driver` 发布的官方原版 `VirtualDisplayDriver-x64.Driver.Only.zip`（189,381 字节，含 `MttVDD.cat` SignPath 签名文件、`MttVDD.dll`、`MttVDD.inf` 与 `vdd_settings.xml`，未改一字节）连同上游 MIT LICENSE 一起内嵌进 exe（PyInstaller `--add-data "drivers_vdd;drivers_vdd"`，Workflow 与本地 `打包exe.bat` 同步配置）。在线下载或 winget 全部失败时自动回退到该内置包离线解压安装；即使断外网也能直接选择「驱动包直装」。`--self-test-codec` 同步新增 `vdd_bundled_ok` 检查，CI 打包后会实测验证内置包内含 `.inf` 与 `.cat`。
 - **安装顺序与验收逻辑符合 Windows PnP 规范，不再误报失败**：改为先 `pnputil /add-driver <inf>`（仅入库、带 `/install` 交给后步）→ 用 `SetupAPI` 检查是否已存在同硬件 ID 的 Root 枚举设备（**存在则复用，不重复 `CreateRootDeviceNode` 造幽灵节点**）→ 不存在才创建设备节点 → `SetupDiCallClassInstaller` / `newdev.dll` 绑定驱动 + `pnputil /scan-devices` 触发 PnP 重枚举 → 轮询 `has_virtual_output()` 或 PnP 设备状态健康（`problem == 0`）持续稳定后判定成功；对「驱动健康但屏幕未激活」情况自动尝试把虚拟屏 attach 到桌面右侧。**不再把「未激活屏幕」误判为安装失败**；失败时读取设备管理器问题码（如 `28` 驱动未安装、`52` 签名验证未通过、`10/31` 设备启动失败）翻译成具体中文解决方案，并在界面提供日志路径展示与「**复制错误详情与日志路径**」按钮。
 - **前端交互与视觉升级**：初始态新增「跳过 winget · 用官方驱动包直装（更快）」按钮；提权态区分普通「弹窗提权安装」与「弹窗提权 · 驱动包直装（跳过 winget）」；`uac_cancelled` 场景给出明确的场景化说明与琥珀色原因提示；安装进度区显示详细日志文件路径；次级按钮统一为黑金描边胶囊风格，移动端 390px 窄屏实测无横向溢出。命令行另支持手动诊断用法（若自动安装仍异常，可管理员终端运行 `pnputil /add-driver <解压目录>\MttVDD.inf /install`）。
-- **质量验证**：新增 19 个虚拟屏安装专项测试（含 **5 种编码 INF 读取**、真实内置签名包解压解析 `Root\MttVDD`、PyInstaller `_MEIPASS` 内嵌路径查找、排除 audio/x86 资产跨版本挑选、非 API 网页解析不触 API 与回退逻辑、下载全挂回退内置包离线安装、已有节点不重复创建、PnP 错误码 52 提示、frozen/source 提权命令行构造、UAC 1223 取消与原子状态文件消费，以及**真子进程执行 `monitor-lan.py --vdisplay-install-worker` 验证参数被接受且状态/日志文件真实生成**）。全量测试提升至 **302 passed**（模拟 CI 最小依赖环境 **301 passed, 1 skipped**），并通过 Chromium 真机渲染截图验收全部安装状态。
+- **质量验证**：新增 19 个虚拟屏安装专项测试（含 **5 种编码 INF 读取**、真实内置签名包解压解析 `Root\MttVDD`、PyInstaller `_MEIPASS` 内嵌路径查找、排除 audio/x86 资产跨版本挑选、非 API 网页解析不触 API 与回退逻辑、下载全挂回退内置包离线安装、已有节点不重复创建、PnP 错误码 52 提示、frozen/source 提权命令行构造、UAC 1223 取消与原子状态文件消费，以及**真子进程执行 `monitor-lan.py --vdisplay-install-worker` 验证参数被接受且状态/日志文件真实生成**）。全量测试提升至 **306 passed**（模拟 CI 最小依赖环境 **305 passed, 1 skipped**），并通过 Chromium 真机渲染截图验收全部安装状态。
 
 ### v4.15（2026-12-28）
 
