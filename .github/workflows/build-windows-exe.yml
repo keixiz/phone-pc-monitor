@@ -41,7 +41,7 @@ jobs:
       - name: PyInstaller 打包（单文件、无窗口）
         working-directory: lan
         shell: pwsh
-        run: python -m PyInstaller --clean --onefile --noconsole --name phone-pc-monitor --add-data "static;static" --add-data "drivers_vdd;drivers_vdd" --hidden-import h264_stream --hidden-import ink_trace --additional-hooks-dir pyinst_hooks --collect-all av --hidden-import tkinter --hidden-import cv2 --hidden-import cryptography --collect-submodules pynput --collect-submodules mss --hidden-import soundcard --collect-all soundcard --hidden-import qrcode --collect-submodules qrcode --hidden-import adaptive --hidden-import ledger --hidden-import sys_tools --hidden-import cli_remote --hidden-import vdisplay --hidden-import vdisplay_setup --hidden-import quality_presets --hidden-import audio_codec --hidden-import lan_discovery --hidden-import ime_probe --hidden-import service_install monitor-lan.py
+        run: python -m PyInstaller --clean --onefile --noconsole --name phone-pc-monitor --add-data "static;static" --add-data "drivers_vdd;drivers_vdd" --hidden-import h264_stream --hidden-import ink_trace --hidden-import screen_notice --additional-hooks-dir pyinst_hooks --collect-all av --hidden-import tkinter --hidden-import cv2 --hidden-import cryptography --collect-submodules pynput --collect-submodules mss --hidden-import soundcard --collect-all soundcard --hidden-import qrcode --collect-submodules qrcode --hidden-import adaptive --hidden-import ledger --hidden-import sys_tools --hidden-import cli_remote --hidden-import vdisplay --hidden-import vdisplay_setup --hidden-import quality_presets --hidden-import audio_codec --hidden-import lan_discovery --hidden-import ime_probe --hidden-import service_install monitor-lan.py
 
       - name: 冒烟自检 exe（内嵌 PyAV 实编码 + 内置虚拟屏离线驱动包完整性）
         shell: pwsh
@@ -57,6 +57,7 @@ jobs:
           $j = Get-Content $jsonPath -Raw | ConvertFrom-Json
           if (-not $j.ok) { throw "exe 自检失败（编码器、书写痕迹模块或内置驱动包）：$($j.error)" }
           if (-not $j.ink_module_ok) { throw "exe 书写痕迹模块自检失败" }
+            if (-not $j.notice_module_ok) { throw "exe 横幅气泡模块自检失败" }
 
       - name: 组装发布目录 + 生成热更新清单
         working-directory: lan

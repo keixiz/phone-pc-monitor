@@ -21,7 +21,7 @@ def _copy_lan(dst):
                  "quality_presets.py", "audio_codec.py", "lan_discovery.py",
                  "ime_probe.py", "service_install.py",
                  "config.example.json", "requirements.txt",
-                 "h264_stream.py", "ink_trace.py"):
+                 "h264_stream.py", "ink_trace.py", "screen_notice.py"):
         src = os.path.join(LAN_DIR, name)
         if os.path.isfile(src):
             shutil.copy2(src, os.path.join(dst, name))

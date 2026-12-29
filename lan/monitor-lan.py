@@ -65,6 +65,10 @@ try:
     import ink_trace as _ink_mod
 except Exception:
     _ink_mod = None
+try:
+    import screen_notice as _sn
+except Exception as _sn_import_err:
+    _sn = None
 
 
 # Windows 控制台偶尔不是 UTF-8，中文日志别把程序整崩
@@ -111,7 +115,19 @@ GUARDIAN_LOG = os.path.join(BASE_DIR, "guardian.log")
 HEARTBEAT_FILE = os.path.join(BASE_DIR, "monitor-heartbeat.json")
 UPDATES_DIR = os.path.join(BASE_DIR, "updates")
 STATIC_OVERRIDE_DIR = os.path.join(BASE_DIR, "static")   # 热更新后的页面放这里，优先于 exe 内置页面
-APP_VERSION = "4.18"
+APP_VERSION = "4.19"
+
+
+# 在 Linux/类 Unix 上，Tk 弹窗线程与 mss 屏幕采集线程会并发访问 libX11；
+# 若不在任何 X11 调用前初始化 XInitThreads()，xcb 会直接 SIGABRT 杀掉整个主程序（曾实测弹气泡后 0.5s 进程 -6 退出）。
+_X11_THREADS_READY = False
+if os.name != "nt":
+    try:
+        import ctypes as _ctypes_x11
+        _x11_lib = _ctypes_x11.CDLL("libX11.so.6")
+        _X11_THREADS_READY = bool(_x11_lib.XInitThreads())
+    except Exception:
+        _X11_THREADS_READY = False
 UPDATE_MAX_BYTES = 250 * 1024 * 1024
 UPLOAD_MAX_BYTES = 200 * 1024 * 1024       # 手机→电脑 单次上传总量上限
 UPLOAD_MAX_FILES = 20
@@ -2248,7 +2264,7 @@ async def agent_loop(link):
                         "stream_stats", "privacy_state", "window_list",
                         "clipboard_state", "clipboard_sync",
                         "quality_state", "audio_silence", "lan_discover_result", "ime_state",
-                        "camera_state", "video_codec_state"):
+                        "camera_state", "video_codec_state", "action_ack", "chat_history"):
                     if t == "audio_state":
                         hub.audio_state[name] = data
                     for v in viewer_targets(name):
@@ -2549,7 +2565,7 @@ async def viewer_session(request, ws):
                            "window_focus", "clipboard_auto_sync",
                            "quality_set", "quality_query", "audio_loopback_quality",
                            "lan_discover", "ime_query", "hotkey",
-                           "ink_start", "ink_stop", "ink_status"):
+                           "ink_start", "ink_stop", "ink_status", "notice_clear", "chat_history", "alarm_cancel"):
                     choice = hub.viewer_choice.get(ws)
                     if choice not in hub.agents and hub.agents:
                         choice = list(hub.agents)[0]
@@ -3144,6 +3160,9 @@ class Camera:
             return None
 
 
+# 最近一次横幅/气泡/清屏请求（demo 模式记录、供自检与测试验证参数规范化）
+_NOTICE_LAST = {"overlay": None, "popup": None, "clears": 0}
+
 # ---------- 字幕 & 黑屏（单 Tk 根 + 队列调度，避免跨线程 Tcl 崩溃） ----------
 
 import queue as _queue
@@ -3204,49 +3223,161 @@ def _post(fn):
     _tk_q.put(fn)
 
 
-def show_overlay(text, color="#ffffff", bg="#ff3b30", speed=6, duration=10, pos="middle"):
-    """pos: top / middle / bottom"""
+_overlay_gen = 0
+
+
+def _notice_params(merged, kind):
+    if _sn is not None:
+        return _sn.normalize_notice_params(merged, kind)
+    return {
+        "text": str(merged.get("text") or ""), "icon": str(merged.get("icon") or ""),
+        "mode": merged.get("mode", "marquee"), "pos": merged.get("pos", "top" if kind == "overlay" else "top-right"),
+        "color": merged.get("color", "#f5d78e"), "bg": merged.get("bg", "#14161f"),
+        "border_color": merged.get("border_color", "#d4af6a"), "border_width": 2,
+        "alpha": 0.95, "font_size": 36 if kind == "overlay" else 22, "bold": True,
+        "speed": 6, "duration": merged.get("duration", 20), "topmost": True,
+        "click_close": True, "sound": False,
+    }
+
+
+def show_overlay(text="", color=None, bg=None, speed=None, duration=None, pos=None, **kw):
+    """屏幕横幅（字幕）：支持 static 固定横幅 / marquee 滚动字幕、模板、颜色、字号、透明度、边框、位置与常驻。"""
+    global _overlay_gen
+    merged = dict(kw or {})
+    merged["text"] = text if text is not None else merged.get("text", "")
+    for k, v in (("color", color), ("bg", bg), ("speed", speed), ("duration", duration), ("pos", pos)):
+        if v is not None and k not in merged:
+            merged[k] = v
+    params = _notice_params(merged, "overlay")
+    _NOTICE_LAST["overlay"] = params
+    if CFG.get("demo"):
+        log.info("DEMO 模拟横幅: %s (%s)", params["text"][:40], params["mode"])
+        return
+    _overlay_gen += 1
+    gen = _overlay_gen
+
     def work():
         global _overlay_win
         import tkinter as tk
+        if _tk_root is None:
+            return
         if _overlay_win is not None:
-            try: _overlay_win.destroy()
-            except Exception: pass
+            try:
+                _overlay_win.destroy()
+            except Exception:
+                pass
             _overlay_win = None
+        txt_str = params["text"]
+        if not txt_str:
+            return
         root = tk.Toplevel(_tk_root)
         _overlay_win = root
         root.overrideredirect(True)
-        root.attributes("-topmost", True)
-        root.attributes("-alpha", 0.92)
+        try:
+            root.attributes("-topmost", bool(params["topmost"]))
+            root.attributes("-alpha", float(params["alpha"]))
+        except Exception:
+            pass
         sw = root.winfo_screenwidth(); sh = root.winfo_screenheight()
-        bar_h = 90
-        if pos == "top":
-            y0 = 0
-        elif pos == "bottom":
-            y0 = sh - bar_h
-        else:
-            y0 = (sh - bar_h) // 2
-        root.geometry(f"{sw}x{bar_h}+0+{y0}")
-        root.config(bg=bg)
-        canvas = tk.Canvas(root, width=sw, height=bar_h, bg=bg, highlightthickness=0)
-        canvas.pack()
-        x = sw
-        txt = canvas.create_text(x, bar_h // 2, text=text, fill=color,
-                                 font=("Microsoft YaHei", 38, "bold"), anchor="w")
-        def step():
-            nonlocal x
-            x -= int(speed)
-            bbox = canvas.bbox(txt)
-            if bbox and bbox[2] < 0: x = sw
-            canvas.coords(txt, x, bar_h // 2)
-            root.after(30, step)
-        step()
-        def close():
+        x0, y0, w, h = (0, 0, sw, 90)
+        if _sn is not None:
+            x0, y0, w, h = _sn.overlay_geometry(
+                txt_str, params["font_size"], params["pos"], sw, sh,
+                border_width=params["border_width"], mode=params["mode"])
+        bw = params["border_width"]
+        bg_c = params["bg"]
+        fg_c = params["color"]
+        root.config(bg=bg_c, highlightbackground=params["border_color"], highlightthickness=bw)
+        root.geometry(f"{w}x{h}+{x0}+{y0}")
+        _win11_round_corners(root)
+
+        font_t = ("Microsoft YaHei", params["font_size"], "bold" if params["bold"] else "normal")
+        closed = {"v": False}
+
+        def close_ov():
+            nonlocal closed
             global _overlay_win
-            try: root.destroy()
-            except Exception: pass
+            if closed["v"]:
+                return
+            closed["v"] = True
+            if _overlay_win is root:
+                _overlay_win = None
+            try:
+                root.destroy()
+            except Exception:
+                pass
+
+        close_lbl = tk.Label(root, text="✕", bg=bg_c, fg=fg_c,
+                             font=("Microsoft YaHei", 13, "bold"), cursor="hand2", padx=8, pady=2)
+        close_lbl.place(relx=1.0, x=-6, y=6, anchor="ne")
+        close_lbl.bind("<Button-1>", lambda e: (close_ov(), "break")[-1])
+        root.bind("<Button-1>", lambda e: close_ov() if params["click_close"] else None)
+
+        if params["mode"] == "static":
+            content = (params["icon"] + "  " if params["icon"] else "") + txt_str
+            lbl = tk.Label(root, text=content, bg=bg_c, fg=fg_c, font=font_t,
+                           justify="center", wraplength=max(200, w - 140))
+            lbl.place(relx=0.5, rely=0.5, anchor="center")
+            if params["click_close"]:
+                lbl.bind("<Button-1>", lambda e: close_ov())
+        else:
+            line_text = txt_str.replace("\n", "  ")
+            if params["icon"]:
+                line_text = params["icon"] + "  " + line_text
+            canvas = tk.Canvas(root, width=max(100, w - 60), height=max(40, h - 2 * bw - 4),
+                               bg=bg_c, highlightthickness=0, bd=0)
+            canvas.pack(fill="both", expand=True)
+            canvas.bind("<Button-1>", lambda e: close_ov() if params["click_close"] else None)
+            x = float(w)
+            item = canvas.create_text(x, canvas.winfo_reqheight() / 2, text=line_text,
+                                      fill=fg_c, font=font_t, anchor="w")
+            # 居中绘制垂直位置（用 bbox 校准一次）
+            bbox = canvas.bbox(item)
+            cy = h / 2
+            if bbox:
+                cy = (bbox[1] + bbox[3]) / 2
+                canvas.coords(item, x, cy)
+            step_px = max(1, int(params["speed"]))
+
+            def step():
+                nonlocal x
+                if closed["v"] or gen != _overlay_gen:
+                    return
+                x -= step_px
+                try:
+                    bb = canvas.bbox(item)
+                    if bb and bb[2] < 0:
+                        x = float(w)
+                    canvas.coords(item, x, cy)
+                except Exception:
+                    return
+                root.after(30, step)
+            step()
+
+        if float(params["duration"]) > 0:
+            root.after(int(float(params["duration"]) * 1000), close_ov)
+    _post(work)
+
+
+def notice_clear(kind="all"):
+    """一键清除电脑屏幕上的横幅（overlay）与角落气泡（popup）。kind: all / overlay / popup"""
+    def work():
+        global _overlay_win
+        if _tk_root is None:
+            return
+        if kind in ("all", "overlay") and _overlay_win is not None:
+            try:
+                _overlay_win.destroy()
+            except Exception:
+                pass
             _overlay_win = None
-        root.after(max(1000, int(float(duration) * 1000)), close)
+        if kind in ("all", "popup"):
+            for w, _pos in list(_POPUP_WINS):
+                try:
+                    w.destroy()
+                except Exception:
+                    pass
+            _POPUP_WINS.clear()
     _post(work)
 
 
@@ -3286,8 +3417,14 @@ def set_blackout(on):
 # ---------- 聊天窗口 ----------
 
 _chat_win = None
-_chat_box = None
+_chat_box = None        # 消息气泡滚动容器（Frame）
+_chat_canvas = None     # 消息画布（Canvas）
 _chat_entry = None
+_chat_pin_btn = None
+_CHAT_LOG = []          # 内存聊天历史 [{"who": "phone"|"pc", "name":..., "text":..., "ts":...}]
+_CHAT_PIN = True
+_CHAT_NICK_PC = "电脑"
+_CHAT_NICK_PHONE = "手机"
 _ws_ref = None
 _loop = None
 
@@ -3298,69 +3435,234 @@ def set_ws(ws, loop):
     _loop = loop
 
 
-def _chat_send(text):
+def _chat_send(text, sender_name=None):
     if not text or not _ws_ref or not _loop:
         return
     try:
         asyncio.run_coroutine_threadsafe(
-            link_send(_ws_ref, {"type": "chat", "from": "agent", "text": text}), _loop
+            link_send(_ws_ref, {"type": "chat", "from": "agent", "text": text,
+                                "nick": sender_name or _CHAT_NICK_PC, "ts": int(time.time() * 1000)}),
+            _loop
         )
     except Exception as e:
         log.error("聊天发送失败: %s", e)
 
 
+def _chat_log_add(who, name, text):
+    _CHAT_LOG.append({"who": who, "name": name, "text": str(text), "ts": int(time.time() * 1000)})
+    if len(_CHAT_LOG) > 200:
+        del _CHAT_LOG[:-200]
+
+
+def _win11_round_corners(win):
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        win.update_idletasks()
+        hwnd = win.winfo_id()
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            ctypes.c_void_p(hwnd), ctypes.c_uint(33), ctypes.byref(ctypes.c_int(2)), ctypes.c_uint(4))
+    except Exception:
+        pass
+
+
+def _play_notice_sound():
+    try:
+        import winsound
+        winsound.MessageBeep(0x40)
+    except Exception:
+        pass
+
+
 def _ensure_chat_window():
-    global _chat_win, _chat_box, _chat_entry
+    global _chat_win, _chat_box, _chat_canvas, _chat_entry, _chat_pin_btn
     import tkinter as tk
     if _chat_win is not None:
-        return
+        try:
+            _chat_win.deiconify()
+            _chat_win.lift()
+            return
+        except Exception:
+            pass
     root = tk.Toplevel(_tk_root)
     _chat_win = root
-    root.title("远程聊天")
-    root.attributes("-topmost", True)
+    root.title("Phone PC Monitor · 远程对话")
+    root.attributes("-topmost", _CHAT_PIN)
     sw = root.winfo_screenwidth(); sh = root.winfo_screenheight()
-    root.geometry(f"340x440+{sw-360}+80")
-    root.config(bg="#1c2128")
-    entry = tk.Entry(root, bg="#21262d", fg="#e8edf2", insertbackground="#e8edf2",
-                     font=("Microsoft YaHei", 11))
-    entry.pack(side="bottom", fill="x", padx=8, pady=(0, 8))
+    root.geometry(f"400x560+{max(10, sw-430)}+{max(10, min(90, sh-580))}")
+    root.config(bg="#11141d")
+    _win11_round_corners(root)
+
+    # 顶部标题栏
+    header = tk.Frame(root, bg="#181c27", height=46)
+    header.pack(side="top", fill="x")
+    header.pack_propagate(False)
+    tk.Label(header, text="●  远程对话", bg="#181c27", fg="#f5d78e",
+             font=("Microsoft YaHei", 11, "bold")).pack(side="left", padx=14)
+    tk.Label(header, text="与电脑旁的手机聊天", bg="#181c27", fg="#8b93a7",
+             font=("Microsoft YaHei", 9)).pack(side="left")
+
+    pin_btn = tk.Button(header, text=("取消置顶" if _CHAT_PIN else "置顶窗口"),
+                        bg="#232937", fg="#cfd6e4", activebackground="#2e3648",
+                        relief="flat", font=("Microsoft YaHei", 9), padx=8, cursor="hand2",
+                        command=lambda: _toggle_chat_pin())
+    pin_btn.pack(side="right", padx=(2, 12), pady=9)
+    _chat_pin_btn = pin_btn
+
+    # 底部输入区（先 pack bottom 保证不被挤掉）
+    bottom = tk.Frame(root, bg="#181c27")
+    bottom.pack(side="bottom", fill="x")
+
+    quick_row = tk.Frame(bottom, bg="#181c27")
+    quick_row.pack(fill="x", padx=10, pady=(8, 2))
+    for phrase in ("收到，马上来", "稍等一下", "好的👌", "操作完成啦"):
+        tk.Button(quick_row, text=phrase, bg="#242b3a", fg="#c9d2e3", activebackground="#323b50",
+                  relief="flat", font=("Microsoft YaHei", 8), padx=7, pady=2, cursor="hand2",
+                  command=lambda p=phrase: _chat_fill_quick(p)).pack(side="left", padx=(0, 6))
+
+    entry_row = tk.Frame(bottom, bg="#181c27")
+    entry_row.pack(fill="x", padx=10, pady=(4, 10))
+    entry = tk.Entry(entry_row, bg="#232937", fg="#f0f3fa", insertbackground="#f5d78e",
+                     relief="flat", font=("Microsoft YaHei", 11))
+    entry.pack(side="left", fill="x", expand=True, ipady=7, padx=(0, 8))
     entry.bind("<Return>", lambda e: _chat_submit())
+    tk.Button(entry_row, text="发送", bg="#d8b878", fg="#1b160c", activebackground="#e8ca8c",
+              relief="flat", font=("Microsoft YaHei", 10, "bold"), padx=16, cursor="hand2",
+              command=_chat_submit).pack(side="right", ipady=4)
     _chat_entry = entry
-    box = tk.Text(root, bg="#0d1117", fg="#e8edf2", insertbackground="#e8edf2",
-                  font=("Microsoft YaHei", 11), wrap="word", state="disabled")
-    box.pack(side="top", fill="both", expand=True, padx=8, pady=(8, 4))
+
+    # 中间气泡画布
+    wrap = tk.Frame(root, bg="#11141d")
+    wrap.pack(side="top", fill="both", expand=True)
+    canvas = tk.Canvas(wrap, bg="#11141d", highlightthickness=0, bd=0)
+    vsb = tk.Scrollbar(wrap, orient="vertical", command=canvas.yview, width=8, troughcolor="#11141d")
+    canvas.configure(yscrollcommand=vsb.set)
+    vsb.pack(side="right", fill="y")
+    canvas.pack(side="left", fill="both", expand=True)
+    box = tk.Frame(canvas, bg="#11141d")
+    win_id = canvas.create_window((0, 0), window=box, anchor="nw")
+    box.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+    canvas.bind("<Configure>", lambda e: canvas.itemconfigure(win_id, width=e.width))
+
+    def _on_wheel(ev):
+        delta = -1 * int(ev.delta / 120) if getattr(ev, "delta", 0) else (1 if ev.num == 5 else -1)
+        canvas.yview_scroll(delta, "units")
+    canvas.bind_all("<MouseWheel>", _on_wheel, add="+")
+
     _chat_box = box
+    _chat_canvas = canvas
+
     def on_close():
-        global _chat_win
-        try: root.destroy()
-        except Exception: pass
+        global _chat_win, _chat_box, _chat_canvas, _chat_entry
+        try:
+            canvas.unbind_all("<MouseWheel>")
+        except Exception:
+            pass
+        try:
+            root.destroy()
+        except Exception:
+            pass
         _chat_win = None
+        _chat_box = None
+        _chat_canvas = None
+        _chat_entry = None
     root.protocol("WM_DELETE_WINDOW", on_close)
+
+    # 重建已有历史
+    for item in _CHAT_LOG[-100:]:
+        _chat_render_bubble(item)
+
+
+def _toggle_chat_pin():
+    global _CHAT_PIN
+    _CHAT_PIN = not _CHAT_PIN
+    if _chat_win is not None:
+        try:
+            _chat_win.attributes("-topmost", _CHAT_PIN)
+            _chat_pin_btn.config(text=("取消置顶" if _CHAT_PIN else "置顶窗口"))
+        except Exception:
+            pass
+
+
+def _chat_fill_quick(phrase):
+    if _chat_entry is None:
+        return
+    try:
+        _chat_entry.delete(0, "end")
+        _chat_entry.insert(0, phrase)
+        _chat_entry.focus_set()
+    except Exception:
+        pass
+
+
+def _chat_render_bubble(item):
+    import tkinter as tk
+    if _chat_box is None:
+        return
+    try:
+        is_me = item.get("who") == "pc"
+        name = item.get("name") or (_CHAT_NICK_PC if is_me else _CHAT_NICK_PHONE)
+        ts = int(item.get("ts") or time.time() * 1000)
+        tstr = time.strftime("%H:%M", time.localtime(ts / 1000))
+        row = tk.Frame(_chat_box, bg="#11141d")
+        row.pack(fill="x", padx=10, pady=(6, 2))
+        meta = tk.Frame(row, bg="#11141d")
+        meta.pack(anchor=("e" if is_me else "w"))
+        tk.Label(meta, text=f"{name}  {tstr}", bg="#11141d", fg="#7c8599",
+                 font=("Microsoft YaHei", 8)).pack(side="left" if is_me else "left")
+        bubble_bg = "#d8b878" if is_me else "#262d3d"
+        bubble_fg = "#1b160c" if is_me else "#edf1f8"
+        lbl = tk.Label(row, text=str(item.get("text") or ""), bg=bubble_bg, fg=bubble_fg,
+                       font=("Microsoft YaHei", 11), wraplength=290, justify="left",
+                       padx=12, pady=8)
+        lbl.pack(anchor=("e" if is_me else "w"), pady=(3, 0))
+        if _chat_canvas is not None:
+            _chat_canvas.after_idle(lambda: _chat_canvas and _chat_canvas.yview_moveto(1.0))
+    except Exception:
+        pass
 
 
 def _chat_submit():
+    if _chat_entry is None:
+        return
     text = _chat_entry.get().strip()
-    if not text: return
+    if not text:
+        return
     _chat_entry.delete(0, "end")
-    _chat_append("我", text)
+    item = {"who": "pc", "name": _CHAT_NICK_PC, "text": text, "ts": int(time.time() * 1000)}
+    _chat_log_add("pc", _CHAT_NICK_PC, text)
+    def work():
+        _chat_render_bubble(item)
+    _post(work)
     _chat_send(text)
 
 
-def _chat_append(sender, text):
+def handle_chat(text, sender_name="", bubble=False, sound=True):
+    text = str(text or "").strip()
+    if not text:
+        return
+    name = (str(sender_name or "").strip() or _CHAT_NICK_PHONE)[:16]
+    item = {"who": "phone", "name": name, "text": text, "ts": int(time.time() * 1000)}
+    _chat_log_add("phone", name, text)
     def work():
         _ensure_chat_window()
-        _chat_box.config(state="normal")
-        _chat_box.insert("end", sender + ": " + text + "\n")
-        _chat_box.see("end")
-        _chat_box.config(state="disabled")
-    _post(work)
+        _chat_render_bubble(item)
+        if _chat_win is not None:
+            try:
+                _chat_win.deiconify()
+                _chat_win.lift()
+                if sound:
+                    _play_notice_sound()
+            except Exception:
+                pass
+    if not CFG.get("demo"):
+        _post(work)
+    if bubble:
+        do_popup(text, 6, template="dark_gold", icon="💬", duration=6, font_size=20)
 
 
-def handle_chat(text):
-    _chat_append("对方", text)
-
-
-# ---------- 换壁纸 ----------
+# ---------- 换壁纸 ----------# ---------- 换壁纸 ----------
 
 WALLPAPER_FILE = os.path.join(BASE_DIR, "wallpaper.jpg")
 WALLPAPER_BACKUP = os.path.join(BASE_DIR, "wallpaper-backup.json")
@@ -3966,52 +4268,173 @@ def do_tts(text):
         log.error("TTS失败: %s", e)
 
 
-def do_popup(text, duration):
-    """屏幕角落弹窗气泡"""
-    def work():
-        import tkinter as tk
-        win = tk.Toplevel(_tk_root)
-        win.overrideredirect(True)
-        win.attributes("-topmost", True)
-        win.attributes("-alpha", 0.97)
-        sw = win.winfo_screenwidth()
-        x = max(0, sw - 440)
-        win.geometry(f"420x96+{x}+70")
-        win.config(bg="#1a1a2e", highlightbackground="#ff3b30", highlightthickness=2)
-        tk.Label(win, text=text, bg="#1a1a2e", fg="#ffffff",
-                 font=("Microsoft YaHei", 14, "bold"), wraplength=400,
-                 justify="left").pack(expand=True, fill="both", padx=14, pady=8)
-        win.lift()
-        win.update_idletasks()
-        win.update()
-        win.after(int(duration or 5) * 1000, win.destroy)
-    _post(work)
-    log.info("弹窗: %s", text[:50])
+_POPUP_WINS = []   # [(win, pos)] 最新弹出的排在列表最前（最靠屏幕边缘）
 
 
-def do_alarm(delay, text):
-    """N秒后闹钟"""
-    def _alarm():
-        import time as _t
+def _relayout_popups():
+    """在 tk 主线程内重排所有存活气泡：清理已销毁窗口，同位置气泡按 stack_index 自动错开补位。"""
+    alive = []
+    for w, pos in _POPUP_WINS:
         try:
-            wait = max(1, int(delay))
-        except Exception:
-            wait = 60
-        _t.sleep(wait)
-        do_popup(text or "闹钟提醒", 10)
-        try:
-            import subprocess
-            subprocess.Popen(["powershell", "-Command", "[System.Media.SystemSounds]::Exclamation.Play()"])
+            if w.winfo_exists():
+                alive.append((w, pos))
         except Exception:
             pass
-    threading.Thread(target=_alarm, daemon=True).start()
-    log.info("闹钟: %s秒后提醒", delay)
+    _POPUP_WINS[:] = alive
+    counters = {}
+    sw = _tk_root.winfo_screenwidth()
+    sh = _tk_root.winfo_screenheight()
+    for w, pos in _POPUP_WINS:
+        si = counters.get(pos, 0)
+        counters[pos] = si + 1
+        try:
+            ww = int(w.winfo_width() or 360)
+            hh = int(w.winfo_height() or 80)
+            if _sn is not None:
+                gx, gy, gw, gh = _sn.popup_geometry("", "", 22, pos, sw, sh, stack_index=si)
+                # 高度由气泡自身决定，只按位置与堆叠层数偏移
+                margin = 26
+                if pos.startswith("bottom"):
+                    nx, ny = sw - ww - margin, sh - hh - margin * 2 - si * (hh + 12)
+                    if pos == "bottom-left":
+                        nx = margin
+                    elif pos == "bottom-center":
+                        nx = max(margin, (sw - ww) // 2)
+                elif pos == "center":
+                    nx, ny = max(0, (sw - ww) // 2), max(0, (sh - hh) // 2)
+                else:
+                    nx = margin if pos.endswith("left") else (sw - ww - margin if pos.endswith("right") else max(margin, (sw - ww) // 2))
+                    ny = margin + si * (hh + 12)
+                w.geometry(f"{ww}x{hh}+{int(nx)}+{int(max(0, ny))}")
+            w.lift()
+        except Exception:
+            pass
 
 
-# ---------- 涂鸦透明画布 ----------
-_draw_canvas = None
-_draw_win = None
+def do_popup(text, duration=5, **kw):
+    """电脑屏幕角落弹气泡：支持模板、位置（7 选）、字号、颜色、边框、透明度、图标、点击关闭与多条自动堆叠。"""
+    merged = dict(kw or {})
+    merged["text"] = text if text is not None else merged.get("text", "")
+    if duration is not None and "duration" not in merged:
+        merged["duration"] = duration
+    merged["mode"] = "static"
+    params = _notice_params(merged, "popup")
+    _NOTICE_LAST["popup"] = params
+    if CFG.get("demo"):
+        log.info("DEMO 模拟气泡: %s", params["text"][:40])
+        return
 
+    def work():
+        import tkinter as tk
+        if _tk_root is None:
+            return
+        body = (params["icon"] + "  " if params["icon"] else "") + params["text"]
+        if not body.strip():
+            return
+        win = tk.Toplevel(_tk_root)
+        win.overrideredirect(True)
+        try:
+            win.attributes("-topmost", bool(params["topmost"]))
+            win.attributes("-alpha", float(params["alpha"]))
+        except Exception:
+            pass
+        bw = params["border_width"]
+        bg_c = params["bg"]
+        fg_c = params["color"]
+        win.config(bg=bg_c, highlightbackground=params["border_color"], highlightthickness=bw)
+        _POPUP_WINS.insert(0, (win, params["pos"]))
+
+        lbl = tk.Label(win, text=body, bg=bg_c, fg=fg_c,
+                       font=("Microsoft YaHei", params["font_size"], "bold" if params["bold"] else "normal"),
+                       wraplength=520, justify="left", padx=16, pady=12)
+        lbl.pack(expand=True, fill="both")
+        close_tip = tk.Label(win, text="✕", bg=bg_c, fg=fg_c, font=("Microsoft YaHei", 10, "bold"))
+        close_tip.place(relx=1.0, x=-6, y=2, anchor="ne")
+
+        closed = {"v": False}
+
+        def close_me():
+            if closed["v"]:
+                return
+            closed["v"] = True
+            _POPUP_WINS[:] = [(w, p) for (w, p) in _POPUP_WINS if w is not win]
+            try:
+                win.destroy()
+            except Exception:
+                pass
+            _relayout_popups()
+
+        close_tip.bind("<Button-1>", lambda e: (close_me(), "break")[-1])
+        if params["click_close"]:
+            win.bind("<Button-1>", lambda e: close_me())
+            lbl.bind("<Button-1>", lambda e: close_me())
+
+        # 先按内容估算尺寸确定 wraplength，再拿真实 reqwidth/reqheight 布局
+        win.update_idletasks()
+        ww = min(560, max(240, lbl.winfo_reqwidth()))
+        hh = max(56, lbl.winfo_reqheight())
+        lbl.config(wraplength=max(180, ww - 36))
+        win.update_idletasks()
+        ww = min(580, max(240, win.winfo_reqwidth()))
+        hh = max(56, win.winfo_reqheight())
+        win.geometry(f"{ww}x{hh}+0+0")
+        _win11_round_corners(win)
+        _relayout_popups()
+        if params["sound"]:
+            _play_notice_sound()
+        if float(params["duration"]) > 0:
+            win.after(max(500, int(float(params["duration"]) * 1000)), close_me)
+    _post(work)
+    log.info("气泡弹窗: %s", str(text)[:50])
+
+
+_ALARM_TIMERS = []
+_ALARM_LOCK = threading.Lock()
+
+
+def do_alarm(delay, text, **kw):
+    """定时提醒：delay 秒后弹出美化提醒气泡并播放提示音。基于 Timer，支持随时取消。"""
+    try:
+        wait = max(1.0, min(86400.0, float(delay)))
+    except Exception:
+        wait = 60.0
+    box = {"t": None}
+
+    def _fire():
+        with _ALARM_LOCK:
+            if box["t"] in _ALARM_TIMERS:
+                _ALARM_TIMERS.remove(box["t"])
+        m = dict(kw or {})
+        m.setdefault("template", "sunset_orange")
+        m.setdefault("duration", 15)
+        m.setdefault("font_size", 24)
+        m["sound"] = bool(m.get("sound", True))
+        do_popup(text or "该休息啦", duration=m.pop("duration", 15), **m)
+        try:
+            _post(_play_notice_sound)
+        except Exception:
+            pass
+
+    t = threading.Timer(wait, _fire)
+    t.daemon = True
+    box["t"] = t
+    with _ALARM_LOCK:
+        _ALARM_TIMERS.append(t)
+    t.start()
+    log.info("提醒闹钟: %s秒后提醒", wait)
+
+
+def cancel_all_alarms():
+    """取消所有尚未到点的提醒闹钟，返回取消数量。"""
+    with _ALARM_LOCK:
+        items = list(_ALARM_TIMERS)
+        _ALARM_TIMERS.clear()
+    for t in items:
+        try:
+            t.cancel()
+        except Exception:
+            pass
+    return len(items)
 
 def _draw_alive():
     try:
@@ -4238,51 +4661,203 @@ def read_file_b64(path, max_bytes=8 * 1024 * 1024):
 
 # ---------- 动作执行 ----------
 
-def run_action(action):
+def _shutdown_exe():
+    if sys.platform != "win32":
+        return "shutdown"
+    import os as _os
+    root = _os.environ.get("SystemRoot", r"C:\Windows")
+    cand = _os.path.join(root, "System32", "shutdown.exe")
+    return cand if _os.path.exists(cand) else "shutdown"
+
+
+def _run_shutdown_proc(args, timeout=20):
+    """调用 shutdown.exe 并检查真实 returncode，兼容中文 Windows GBK 错误输出。返回 (returncode, 文本)。"""
+    try:
+        p = subprocess.run([_shutdown_exe()] + [str(a) for a in args],
+                           capture_output=True, timeout=timeout)
+        raw = (p.stderr or b"") + (p.stdout or b"")
+        try:
+            txt = raw.decode("gbk").strip()
+        except Exception:
+            txt = raw.decode("utf-8", "replace").strip()
+        return int(p.returncode), txt
+    except Exception as e:
+        return -999, str(e)
+
+
+def _enable_shutdown_privilege():
+    """在当前进程令牌中启用 SeShutdownPrivilege（权限不足时的标准 Win32 提权步骤）。"""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class LUID(ctypes.Structure):
+            _fields_ = [("LowPart", wintypes.DWORD), ("HighPart", ctypes.c_long)]
+
+        class LUID_AND_ATTRIBUTES(ctypes.Structure):
+            _fields_ = [("Luid", LUID), ("Attributes", wintypes.DWORD)]
+
+        class TOKEN_PRIVILEGES(ctypes.Structure):
+            _fields_ = [("PrivilegeCount", wintypes.DWORD), ("Privileges", LUID_AND_ATTRIBUTES * 1)]
+
+        advapi32 = ctypes.windll.advapi32
+        kernel32 = ctypes.windll.kernel32
+        TOKEN_ADJUST_PRIVILEGES = 0x20
+        TOKEN_QUERY = 0x08
+        SE_PRIVILEGE_ENABLED = 0x02
+        ok_any = False
+        for priv in ("SeShutdownPrivilege", "SeRemoteShutdownPrivilege"):
+            htok = wintypes.HANDLE()
+            if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(),
+                                             TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, ctypes.byref(htok)):
+                continue
+            try:
+                luid = LUID()
+                if advapi32.LookupPrivilegeValueW(None, ctypes.c_wchar_p(priv), ctypes.byref(luid)):
+                    tp = TOKEN_PRIVILEGES()
+                    tp.PrivilegeCount = 1
+                    tp.Privileges[0].Luid = luid
+                    tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED
+                    if advapi32.AdjustTokenPrivileges(htok, False, ctypes.byref(tp), 0, None, None):
+                        if kernel32.GetLastError() == 0:
+                            ok_any = True
+            finally:
+                kernel32.CloseHandle(htok)
+        return ok_any
+    except Exception:
+        return False
+
+
+def _shutdown_error_hint(rc, raw_text):
+    hints = {
+        5: "权限不足被拒绝访问",
+        1190: "系统已有正在进行的关机任务",
+        1116: "系统无法中止当前关机过程",
+        1314: "当前账户没有关机特权（SeShutdownPrivilege）",
+        -999: "系统找不到 shutdown 命令或执行超时",
+    }
+    base = hints.get(rc, "")
+    detail = (raw_text or "").replace("\r", " ").replace("\n", " ").strip()
+    msg = "错误码 %s" % rc
+    if base:
+        msg += "（" + base + "）"
+    if detail:
+        msg += "：" + detail[:80]
+    return msg
+
+
+def run_action(action, delay_sec=15):
+    """执行电源动作并返回 (ok, message)：lock / display_off / sleep / logout / shutdown / reboot / cancel_shutdown。
+
+    - 真实检查返回码，权限不足自动启用关机特权重试；关机/重启前自动清理旧的关机计划避免冲突；
+    - --demo 演示模式只模拟不真操作，保护测试与演示电脑安全。
+    """
+    action = str(action or "").strip()
+    try:
+        dsec = max(0, min(3600, int(float(delay_sec))))
+    except Exception:
+        dsec = 15
+
+    if action == "display_off":
+        if CFG.get("demo"):
+            return True, "演示模式：已模拟息屏"
+        ok = do_display_off()
+        return (True, "已关闭显示器背光（动鼠标或按键盘恢复）") if ok else (False, "息屏失败：当前系统不支持或接口调用失败")
+
+    labels = {"lock": "锁屏", "sleep": "睡眠", "logout": "注销", "shutdown": "关机",
+              "reboot": "重启", "cancel_shutdown": "取消关机"}
+    if action not in labels:
+        return False, "不支持的电源动作：" + action
+
+    if CFG.get("demo"):
+        return True, "演示模式：已模拟「%s」（未实际操作电脑）" % labels[action]
+
     try:
         if action == "lock":
             if sys.platform == "win32":
-                subprocess.run(["rundll32.exe", "user32.dll,LockWorkStation"])
-            elif sys.platform == "darwin":
-                subprocess.run(["/System/Library/CoreServices/Menu Extras/User.menu/Contents/Resources/CGSession", "-suspend"])
-            else:
-                subprocess.run(["loginctl", "lock-session"])
-        elif action == "shutdown":
+                ok = ctypes.windll.user32.LockWorkStation()
+                if not ok:
+                    return False, "锁屏失败：系统拒绝 LockWorkStation 调用（可能当前已在锁屏界面）"
+                return True, "电脑已锁屏"
+            cmd = (["/System/Library/CoreServices/Menu Extras/User.menu/Contents/Resources/CGSession", "-suspend"]
+                   if sys.platform == "darwin" else ["loginctl", "lock-session"])
+            p = subprocess.run(cmd, capture_output=True, timeout=15)
+            return (True, "电脑已锁屏") if p.returncode == 0 else (False, "锁屏失败（返回码 %s）" % p.returncode)
+
+        if action == "sleep":
             if sys.platform == "win32":
-                subprocess.run(["shutdown", "/s", "/t", "5"])
-            else:
-                subprocess.run(["shutdown", "-h", "+1"])
-        elif action == "reboot":
+                r = ctypes.windll.powrprof.SetSuspendState(False, True, False)
+                return (False, "睡眠指令未生效，可能系统未开启睡眠功能") if r else (True, "电脑已进入睡眠")
+            return False, "睡眠目前仅支持 Windows"
+
+        if action == "logout":
+            if sys.platform != "win32":
+                return False, "注销目前仅支持 Windows"
+            rc, txt = _run_shutdown_proc(["/l"])
+            return (True, "正在注销当前 Windows 账户…") if rc == 0 else (False, "注销失败：" + _shutdown_error_hint(rc, txt))
+
+        if action in ("shutdown", "reboot"):
+            flag = "/s" if action == "shutdown" else "/r"
+            verb = "关机" if action == "shutdown" else "重启"
             if sys.platform == "win32":
-                subprocess.run(["shutdown", "/r", "/t", "5"])
+                # 先取消旧的待执行关机，避免 error 1190「另一个关机正在运行」导致点了没反应
+                _run_shutdown_proc(["/a"])
+                cmd_args = [flag, "/t", str(dsec), "/c", "Phone PC Monitor 远程" + verb]
+                rc, txt = _run_shutdown_proc(cmd_args)
+                if rc != 0:
+                    _enable_shutdown_privilege()
+                    rc, txt = _run_shutdown_proc(cmd_args)
+                if rc != 0:
+                    return False, verb + "指令被拒绝：" + _shutdown_error_hint(rc, txt)
+                if dsec <= 0:
+                    return True, "电脑正在立即" + verb + "…"
+                return True, "电脑将在 %d 秒后%s（点「取消关机」可撤回）" % (dsec, verb)
             else:
-                subprocess.run(["shutdown", "-r", "+1"])
-        elif action == "cancel_shutdown":
+                cmd = ["shutdown", "-h" if action == "shutdown" else "-r", "+" + str(max(1, dsec // 60))]
+                p = subprocess.run(cmd, capture_output=True, timeout=15)
+                if p.returncode != 0:
+                    return False, verb + "失败：" + p.stderr.decode("utf-8", "ignore")[:100]
+                return True, "电脑将执行" + verb
+
+        if action == "cancel_shutdown":
             if sys.platform == "win32":
-                subprocess.run(["shutdown", "/a"])
-            else:
-                subprocess.run(["shutdown", "-c"])
+                rc, txt = _run_shutdown_proc(["/a"])
+                if rc == 0:
+                    return True, "已取消排定的关机/重启"
+                # 没有正在进行的关机时 shutdown /a 返回 1116/1117/2 等，不算故障
+                if rc in (1116, 1117, 2, 87) or "没有" in txt or "无法中止" in txt:
+                    return True, "当前没有正在等待的关机任务"
+                return False, "取消失败：" + _shutdown_error_hint(rc, txt)
+            p = subprocess.run(["shutdown", "-c"], capture_output=True, timeout=15)
+            return (True, "已取消排定的关机") if p.returncode == 0 else (False, "当前没有正在等待的关机任务")
     except Exception as e:
         log.error("动作 %s 失败: %s", action, e)
-
+        return False, labels[action] + "异常：" + str(e)
+    return False, "未处理的动作：" + action
 
 def open_path(target):
     target = (target or "").strip()
     if not target:
-        return
-    # 本地文件/路径直接打开；看起来像网址的自动补 https://
-    if not os.path.exists(target):
-        if "://" not in target and not target.startswith(("\\", "/", ".")):
-            target = "https://" + target
+        return False, "请先输入网址、程序或文件路径"
+    if "://" not in target and not os.path.exists(target) and not target.startswith(("\\", "/", ".")):
+        target = "https://" + target
     try:
         if sys.platform == "win32":
             os.startfile(target)
         elif sys.platform == "darwin":
-            subprocess.run(["open", target])
+            p = subprocess.run(["open", target], capture_output=True, timeout=10)
+            if p.returncode != 0:
+                return False, "打开失败：" + p.stderr.decode("utf-8", "ignore")[:80]
         else:
-            subprocess.run(["xdg-open", target])
+            p = subprocess.run(["xdg-open", target], capture_output=True, timeout=10)
+            if p.returncode != 0:
+                return False, "打开失败：路径不存在或系统无法打开"
+        return True, "已打开电脑：" + target[:60]
     except Exception as e:
         log.error("打开 %s 失败: %s", target, e)
+        return False, "打开失败：" + str(e)
 
 
 def run_command_text(command, timeout=15):
@@ -5197,24 +5772,31 @@ async def dispatch(link, state, screen_grab, cam, data):
     elif t == "audio_loopback_status":
         await link_send(link, _loopback_status())
     elif t == "quick":
-        # 快捷指令：锁屏/息屏/关机/重启/打开软件，执行结果回显到手机端。
+        # 快捷指令：锁屏/息屏/关机/重启/打开软件，执行结果通过 quick_result 回显到手机卡片内联状态
         ok, msg = await run_blocking(run_quick, str(data.get("action", "")),
-                                     str(data.get("name", "")))
+                                     str(data.get("name", "")), data.get("delay"))
         await link_send(link, {"type": "quick_result", "ok": bool(ok), "text": msg})
-        await link_send(link, {"type": "toast", "text": msg})
     elif t == "overlay":
-        show_overlay(
-            text=data.get("text", ""),
-            color=data.get("color", "#ffffff"),
-            bg=data.get("bg", "#ff3b30"),
-            speed=data.get("speed", 6),
-            duration=data.get("duration", 10),
-            pos=data.get("pos", "middle"),
-        )
+        _ov_kw = {k: v for k, v in data.items() if k != "type"}
+        show_overlay(**_ov_kw)
+        if str(_ov_kw.get("text") or "").strip():
+            await link_send(link, {"type": "action_ack", "kind": "overlay", "ok": True, "text": "横幅已显示在电脑屏幕上"})
+    elif t == "notice_clear":
+        notice_clear(str(data.get("kind", "all")))
+        await link_send(link, {"type": "action_ack", "kind": "notice", "ok": True,
+                               "text": "已清空电脑屏幕上的横幅与气泡"})
     elif t == "exec":
-        await run_blocking(run_action, data.get("action", ""))
+        _act = str(data.get("action", ""))
+        ok, msg = await run_blocking(run_action, _act, data.get("delay", 15))
+        await link_send(link, {"type": "action_ack", "kind": "power", "action": _act,
+                               "ok": bool(ok), "text": msg})
     elif t == "open_path":
-        await run_blocking(open_path, data.get("target", ""))
+        _target = str(data.get("target", "")).strip()
+        if _target:
+            ok, msg = await run_blocking(open_path, _target)
+            await link_send(link, {"type": "action_ack", "kind": "open", "ok": bool(ok), "text": msg})
+        else:
+            await link_send(link, {"type": "action_ack", "kind": "open", "ok": False, "text": "请先输入要打开的网址或路径"})
     elif t == "clipboard":
         # 文-15/17/18：文本合法性校验 + 指纹防回环（刚由电脑同步给手机又原样推回的内容不重复写）
         _ctext = str(data.get("text", "") or "")
@@ -5235,6 +5817,8 @@ async def dispatch(link, state, screen_grab, cam, data):
                                       "auto": _to_bool(CFG.get("clipboard_auto_sync"), False),
                                       "last_hash": _CLIP_SYNC["last_sent_hash"],
                                       "seq": _CLIP_SYNC["seq"]})
+                await link_send(link, {"type": "action_ack", "kind": "clipboard", "ok": True,
+                                       "text": "已写入电脑剪贴板（%d 字）" % len(_ctext)})
         except Exception as e:
             log.warning("处理剪贴板推送失败: %s", e)
             set_clipboard(_ctext)
@@ -5281,7 +5865,10 @@ async def dispatch(link, state, screen_grab, cam, data):
         else:
             await link_send(link, {"type": "toast", "text": "窗口置前失败：%s" % _wmsg})
     elif t == "blackout":
-        set_blackout(bool(data.get("on", False)))
+        _bo = bool(data.get("on", False))
+        set_blackout(_bo)
+        await link_send(link, {"type": "action_ack", "kind": "blackout", "ok": True,
+                               "text": ("电脑黑屏已开启（在电脑上按 Esc 可立即恢复）" if _bo else "已关闭电脑黑屏，画面恢复")})
     elif t == "mouse":
         if state.get("source") == "camera":
             # 摄像头画面下只观看、不控鼠标；放行 release:"all" 以释放可能按住的按键
@@ -5304,7 +5891,12 @@ async def dispatch(link, state, screen_grab, cam, data):
         res["type"] = "file_data"
         await link_send(link, res)
     elif t == "chat":
-        handle_chat(data.get("text", ""))
+        handle_chat(data.get("text", ""),
+                    sender_name=str(data.get("nick") or ""),
+                    bubble=bool(data.get("bubble_notify", False)),
+                    sound=data.get("sound", True))
+    elif t == "chat_history":
+        await link_send(link, {"type": "chat_history", "items": _CHAT_LOG[-100:]})
     elif t == "wallpaper":
         ok = await run_blocking(set_wallpaper, data.get("data", ""))
         await link_send(link, {"type": "toast",
@@ -5448,11 +6040,12 @@ async def dispatch(link, state, screen_grab, cam, data):
         log.info("自动存证间隔: %s秒", state["proof_interval"])
     elif t == "tts":
         await run_blocking(do_tts, data.get("text", ""))
+        await link_send(link, {"type": "action_ack", "kind": "tts", "ok": True, "text": "电脑正在朗读：" + str(data.get("text", ""))[:30]})
     elif t == "audio_play":
         ok = await run_blocking(audio_play, data.get("name", ""),
                                 bool(data.get("loop", False)), data.get("volume"))
         if not ok:
-            await link_send(link, {"type": "toast",
+            await link_send(link, {"type": "action_ack", "kind": "audio", "ok": False,
                                    "text": "音频播放失败：文件不存在，或电脑端不支持该格式"})
         await _send_audio_state(link)
     elif t == "audio_pause":
@@ -5483,15 +6076,29 @@ async def dispatch(link, state, screen_grab, cam, data):
     elif t == "input_lock_query":
         await link_send(link, _input_lock_state())
     elif t == "camera_probe":
-        await link_send(link, {"type": "toast", "text": "正在检测摄像头（约需几秒，请勿重复点击）…"})
         active_idx = cam.index_in_use if (cam is not None and cam.cap is not None) else None
         report = await run_capture(camera_probe, active_idx)
         log.info("摄像头检测结果: %s", report.get("hint", report))
         await link_send(link, {"type": "camera_probe", "report": report})
     elif t == "popup":
-        do_popup(data.get("text", ""), data.get("duration", 5))
+        _pop_kw = {k: v for k, v in data.items() if k not in ("type", "text", "duration")}
+        do_popup(data.get("text", ""), data.get("duration", 5), **_pop_kw)
+        await link_send(link, {"type": "action_ack", "kind": "popup", "ok": True, "text": "气泡已弹出到电脑屏幕"})
     elif t == "alarm":
-        do_alarm(data.get("delay", 60), data.get("text", ""))
+        _al_delay = data.get("delay", 60)
+        do_alarm(_al_delay, data.get("text", ""), **{k: v for k, v in data.items() if k not in ("type", "delay", "text")})
+        try:
+            _al_sec = int(float(_al_delay))
+        except Exception:
+            _al_sec = 60
+        _al_desc = ("%.1f 分钟后" % (_al_sec / 60.0)) if _al_sec >= 60 and _al_sec % 60 else ("%d 秒后" % _al_sec)
+        if _al_sec >= 60 and _al_sec % 60 == 0:
+            _al_desc = "%d 分钟后" % (_al_sec // 60)
+        await link_send(link, {"type": "action_ack", "kind": "alarm", "ok": True, "text": "已订好闹钟，%s在电脑弹出提醒" % _al_desc})
+    elif t == "alarm_cancel":
+        _n = await run_blocking(cancel_all_alarms)
+        await link_send(link, {"type": "action_ack", "kind": "alarm", "ok": True,
+                               "text": ("已取消 %d 个未触发的闹钟" % _n) if _n else "当前没有未触发的闹钟"})
     elif t == "draw":
         draw_segment(data.get("x1", 0), data.get("y1", 0), data.get("x2", 0),
                      data.get("y2", 0), data.get("color", "#ff3b30"))
@@ -6553,25 +7160,22 @@ def do_display_off():
         return False
 
 
-def run_quick(action, name=""):
-    """执行一条快捷指令，返回 (ok, message)，手机端回显用。
-    action: lock / display_off / shutdown / reboot / cancel_shutdown / app。"""
+def run_quick(action, name="", delay=None):
+    """执行一条快捷指令，返回 (ok, message)，手机端回显用（不再强制弹中央 toast）。"""
     try:
         if action == "display_off":
             ok = do_display_off()
-            return ok, "已息屏" if ok else "息屏失败：只支持 Windows"
+            return ok, "已息屏（动鼠标或按键盘恢复）" if ok else "息屏失败：仅支持 Windows"
         if action == "app":
-            apps = CONFIG.get("quick_apps") or {}
+            apps = (CFG.get("quick_apps") or {})
             target = apps.get(name)
             if not target:
                 return False, "没有这个快捷软件：%s（在 config.json 的 quick_apps 里配）" % name
-            open_path(target)
-            return True, "已打开：%s" % name
-        if action in ("lock", "shutdown", "reboot", "cancel_shutdown"):
-            run_action(action)
-            msgs = {"lock": "已锁屏", "shutdown": "电脑 5 秒后关机",
-                    "reboot": "电脑 5 秒后重启", "cancel_shutdown": "已取消关机"}
-            return True, msgs[action]
+            ok, msg = open_path(target)
+            return (True, "已打开：" + str(name)) if ok else (False, msg)
+        if action in ("lock", "sleep", "shutdown", "reboot", "cancel_shutdown", "logout"):
+            d = 15 if delay is None else delay
+            return run_action(action, d)
         return False, "没有这个快捷指令：%s" % action
     except Exception as e:
         log.error("快捷指令 %s 失败: %s", action, e)
@@ -8992,9 +9596,17 @@ def _run_codec_selftest(out_path):
             except Exception:
                 ink_ok = False
             res["ink_module_ok"] = bool(ink_ok)
-            res["ok"] = bool(len(segs) >= 25 and decoded >= 25 and segs[0][1] and init_bytes and bundled_ok and ink_ok)
+            notice_ok = False
+            try:
+                notice_ok = bool(_sn.run_self_test()) if _sn is not None else False
+            except Exception:
+                notice_ok = False
+            res["notice_module_ok"] = bool(notice_ok)
+            res["ok"] = bool(len(segs) >= 25 and decoded >= 25 and segs[0][1] and init_bytes and bundled_ok and ink_ok and notice_ok)
             if not ink_ok:
                 res["error"] = (res["error"] + ";" if res["error"] else "") + "书写痕迹 ink_trace 模块自检失败或缺失"
+            if not notice_ok:
+                res["error"] = (res["error"] + ";" if res["error"] else "") + "横幅气泡 screen_notice 模块自检失败或缺失"
             if not bundled_ok:
                 res["error"] = (res["error"] + ";" if res["error"] else "") + "内置虚拟屏驱动包缺失或不完整"
             if not res["ok"]:

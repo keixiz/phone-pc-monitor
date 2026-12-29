@@ -2539,6 +2539,412 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   text-overflow: clip !important;
   line-height: 1.45 !important;
 }
+/* ===== p2/sysstudio.css ===== */
+/* ======================================================================
+ * v4.19 · 菜单整合折叠 + 电源内联确认 + 横幅气泡自定义 + 双向气泡聊天
+ * 全部使用项目主题变量，深浅色主题自动适配；全程零遮挡画面的居中 toast。
+ * ==================================================================== */
+
+/* ---------- 吸顶分类切换栏（系统页 / 控制页通用） ---------- */
+.sys-head-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.sys-head-tip { font-size: 11px; color: var(--dim); }
+.sys-nav-sticky {
+  position: sticky; top: -1px; z-index: 30;
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 -2px 12px; padding: 8px 2px 10px;
+  background: var(--bg);
+  border-bottom: 1px solid rgba(255,255,255,.04);
+}
+.sys-cat-bar, .ctrl-cat-bar {
+  flex: 1; min-width: 0;
+  display: grid; gap: 4px;
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: 14px; padding: 4px;
+}
+.sys-cat-bar { grid-template-columns: repeat(5, 1fr); }
+.ctrl-cat-bar { grid-template-columns: repeat(3, 1fr); }
+.sys-cat-bar button, .ctrl-cat-bar button {
+  appearance: none; border: 0; background: transparent;
+  color: var(--mut); font-family: var(--sans); font-size: 12px; font-weight: 600;
+  padding: 8px 2px; border-radius: 10px; cursor: pointer;
+  white-space: nowrap; transition: background .15s, color .15s;
+  line-height: 1.2;
+}
+.sys-cat-bar button.on, .ctrl-cat-bar button.on {
+  background: var(--acc); color: var(--acc-ink);
+  box-shadow: 0 3px 10px rgba(201, 168, 106, .22);
+}
+.ctrl-subnav-wrap { margin: 0 0 12px; }
+
+.sys-collapse-btn {
+  flex: 0 0 auto; appearance: none; border: 1px solid var(--line2);
+  background: var(--card); color: var(--mut);
+  font-size: 11px; font-weight: 600; padding: 9px 10px;
+  border-radius: 12px; cursor: pointer; font-family: var(--sans);
+}
+.sys-collapse-btn.on { color: var(--acc); border-color: var(--acc); }
+
+/* 系统页当前分类以外的卡片彻底隐藏（避免折叠 DOM 仍占排版） */
+#view-system > .section[data-cat-hidden="1"] { display: none !important; }
+#view-control > .section[data-ctrl-hidden="1"] { display: none !important; }
+
+/* 紧凑卡片副标题与内联状态字 */
+#view-system .section { padding: 14px 14px 14px; margin-bottom: 10px; border-radius: var(--r-card); }
+#view-system .section .section-title { margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }
+#view-system .section .section-sub { margin: -4px 0 8px; font-size: 11px; line-height: 1.5; }
+.pw-status {
+  margin-top: 8px; font-size: 11.5px; line-height: 1.45;
+  color: var(--mut); word-break: break-word;
+}
+.pw-status.ok { color: var(--ok); }
+.pw-status.err { color: var(--danger); }
+.pw-status.busy { color: var(--acc); }
+
+/* ---------- 电源宫格与内联确认 ---------- */
+.pw-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.pw-btn {
+  appearance: none; border: 1px solid var(--line); background: var(--field);
+  color: var(--txt); border-radius: 12px; padding: 9px 2px 8px;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  font-family: var(--sans); font-size: 11.5px; font-weight: 600; cursor: pointer;
+  transition: transform .1s, background .15s, border-color .15s;
+}
+.pw-btn:active { transform: scale(.95); }
+.pw-btn .pw-ic { font-size: 17px; line-height: 1; }
+.pw-btn.pw-danger { border-color: rgba(255, 69, 58, .35); background: var(--danger-tint); color: #ff6b61; }
+.pw-btn.pw-warn-on { border-color: var(--acc); background: var(--acc); color: var(--acc-ink); }
+
+.pw-subrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 9px; flex-wrap: wrap; }
+.pw-cancel-btn { font-size: 12px; padding: 6px 11px; }
+.pw-delay-seg {
+  display: flex; align-items: center; gap: 2px;
+  background: var(--field); border: 1px solid var(--line);
+  border-radius: 10px; padding: 2px;
+}
+.pw-delay-lbl { font-size: 10.5px; color: var(--dim); padding: 0 5px 0 7px; }
+.pw-delay-seg button {
+  appearance: none; border: 0; background: transparent; color: var(--mut);
+  font-size: 11px; padding: 5px 7px; border-radius: 8px; cursor: pointer; font-family: var(--sans);
+}
+.pw-delay-seg button.on { background: var(--acc); color: var(--acc-ink); font-weight: 700; }
+
+.pw-confirm {
+  margin-top: 10px; padding: 10px 11px; border-radius: 12px;
+  background: rgba(201, 168, 106, .11); border: 1px solid rgba(201, 168, 106, .42);
+}
+.pw-confirm-txt { font-size: 12.5px; color: var(--txt); line-height: 1.5; font-weight: 600; }
+.pw-confirm-btns { display: flex; gap: 8px; margin-top: 8px; }
+.pw-confirm-btns button { flex: 1; padding: 8px 10px; font-size: 12.5px; }
+
+.pw-row2 {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 0 0; margin-top: 9px; border-top: 1px solid var(--line);
+}
+.pw-row2-name { font-size: 13px; font-weight: 600; color: var(--txt); }
+.pw-row2-meta { font-size: 11px; color: var(--dim); margin-top: 2px; }
+#act-blackout.on, #act-privacy.on, #chat-bubble-toggle.on {
+  background: var(--acc); color: var(--acc-ink); border-color: var(--acc); font-weight: 700;
+}
+.pw-logout-link {
+  margin-top: 10px; width: 100%; background: none; border: 0; color: var(--dim);
+  font-size: 11px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
+  padding: 3px 0; font-family: var(--sans);
+}
+
+/* ---------- 屏幕横幅 & 气泡自定义卡 ---------- */
+.bc-kind-seg {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+  background: var(--field); border: 1px solid var(--line); border-radius: 11px; padding: 3px; margin-bottom: 10px;
+}
+.bc-kind-seg button {
+  appearance: none; border: 0; background: transparent; color: var(--mut);
+  font-size: 12px; font-weight: 600; padding: 7px 4px; border-radius: 8px; cursor: pointer; font-family: var(--sans);
+}
+.bc-kind-seg button.on { background: var(--acc); color: var(--acc-ink); }
+
+.bc-stage {
+  position: relative; height: 128px; border-radius: 13px; margin-bottom: 10px;
+  background-color: #20242f;
+  background-image: linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px),
+                    linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px);
+  background-size: 18px 18px;
+  border: 1px solid var(--line); overflow: hidden;
+}
+.bc-stage-tag {
+  position: absolute; left: 8px; bottom: 6px; font-size: 9.5px; color: rgba(255,255,255,.38);
+  pointer-events: none; z-index: 1;
+}
+.bc-preview {
+  position: absolute; z-index: 2;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  max-width: 86%; max-height: 76%; overflow: hidden;
+  padding: 6px 12px; border-radius: 10px; font-weight: 700; line-height: 1.3;
+  white-space: pre-wrap; word-break: break-word; text-align: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
+  transition: top .18s, bottom .18s, left .18s, right .18s, transform .18s, background-color .12s, color .12s;
+}
+#sec-popup input { width: 100%; margin: 0 0 8px; }
+.bc-input-wrap { width: 100%; }
+
+.bc-icon-row { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 10px; }
+.bc-icon-row button {
+  appearance: none; border: 1px solid var(--line); background: var(--field); color: var(--txt);
+  border-radius: 999px; padding: 5px 9px; font-size: 12px; cursor: pointer; font-family: var(--sans);
+}
+.bc-icon-row button.on { border-color: var(--acc); background: rgba(201, 168, 106, .16); color: var(--acc); }
+
+.bc-sub-lbl { font-size: 11px; color: var(--mut); font-weight: 600; margin: 8px 0 6px; }
+.bc-tpl-row {
+  display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none;
+}
+.bc-tpl-row::-webkit-scrollbar { display: none; }
+.bc-tpl-pill {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px;
+  appearance: none; border: 1px solid var(--line); background: var(--field); color: var(--txt);
+  border-radius: 999px; padding: 6px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; font-family: var(--sans);
+}
+.bc-tpl-pill .dot { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid transparent; display: inline-block; }
+.bc-tpl-pill.on { border-color: var(--acc); background: rgba(201, 168, 106, .16); color: var(--acc); }
+
+.bc-pos-row { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.bc-pos-row button, .bc-dur-seg button {
+  appearance: none; border: 1px solid var(--line); background: var(--field); color: var(--mut);
+  border-radius: 9px; padding: 6px 10px; font-size: 11.5px; cursor: pointer; font-family: var(--sans);
+}
+.bc-pos-row button.on, .bc-dur-seg button.on {
+  border-color: var(--acc); background: rgba(201, 168, 106, .17); color: var(--acc); font-weight: 700;
+}
+
+.bc-color-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+.bc-color-lbl { font-size: 11px; color: var(--mut); display: block; margin-bottom: 5px; }
+.bc-swatches { display: flex; gap: 5px; flex-wrap: wrap; }
+.bc-swatch {
+  width: 20px; height: 20px; border-radius: 50%; border: 2px solid rgba(255,255,255,.2);
+  cursor: pointer; padding: 0;
+}
+.bc-swatch.on { border-color: var(--acc); box-shadow: 0 0 0 2px rgba(201,168,106,.35); }
+.bc-color-pick-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.bc-pick {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--mut);
+  background: var(--field); border: 1px solid var(--line); border-radius: 9px; padding: 4px 8px;
+}
+.bc-pick input[type="color"] {
+  width: 24px; height: 22px; border: 0; padding: 0; background: transparent; cursor: pointer; border-radius: 4px;
+}
+
+.bc-details {
+  margin-top: 10px; border: 1px solid var(--line); border-radius: 11px;
+  background: var(--field); padding: 8px 10px;
+}
+.bc-details summary {
+  font-size: 11.5px; color: var(--acc); font-weight: 600; cursor: pointer; list-style: none;
+}
+.bc-details summary::-webkit-details-marker { display: none; }
+.bc-details summary::after { content: ' ▾'; font-size: 10px; }
+.bc-details[open] summary::after { content: ' ▴'; }
+.bc-slider-row { margin-top: 9px; }
+.bc-slider-row span { font-size: 11.5px; color: var(--mut); display: flex; justify-content: space-between; }
+.bc-slider-row b { color: var(--txt); font-weight: 700; }
+.bc-slider-row input[type="range"] { width: 100%; margin-top: 3px; accent-color: var(--acc); }
+.bc-check-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.bc-check-row label { font-size: 11px; color: var(--txt); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.bc-check-row input { accent-color: var(--acc); }
+
+.bc-dur-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.bc-dur-lbl { font-size: 11.5px; color: var(--mut); }
+.bc-dur-seg { display: flex; flex-wrap: wrap; gap: 5px; }
+.bc-actions { display: flex; gap: 8px; margin-top: 11px; }
+.bc-send-btn { flex: 1.5; }
+.bc-actions #bc-clear { flex: 1; }
+
+/* 语音喊话与闹钟 */
+.tts-quick-row { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.tts-quick-row button {
+  appearance: none; border: 1px solid var(--line); background: var(--field); color: var(--mut);
+  border-radius: 999px; padding: 5px 9px; font-size: 11px; cursor: pointer; font-family: var(--sans);
+}
+.tts-quick-row button:active { color: var(--acc); border-color: var(--acc); }
+#sec-tts input { margin-bottom: 8px; }
+.alarm-custom-row {
+  display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap;
+}
+.alarm-custom-row input {
+  width: 72px; padding: 8px 10px; margin: 0;
+}
+.alarm-min-unit { font-size: 12px; color: var(--mut); flex: 1; }
+.alarm-custom-row button { padding: 8px 12px; font-size: 12px; }
+
+/* 打开与剪贴板紧凑行 */
+.so-row { display: flex; gap: 7px; margin-bottom: 8px; align-items: center; }
+.so-row input { flex: 1; min-width: 0; margin: 0 !important; }
+.so-row button { flex: 0 0 auto; padding-left: 16px; padding-right: 16px; }
+
+/* ---------- 聊天：气泡流（内嵌卡 + 全屏抽屉共享） ---------- */
+.chat-unread {
+  background: var(--danger); color: #fff; font-size: 10px; font-weight: 700;
+  border-radius: 999px; min-width: 17px; height: 17px; line-height: 17px;
+  text-align: center; padding: 0 5px; margin-left: 4px;
+}
+.chat-flow {
+  display: flex; flex-direction: column; gap: 9px;
+  background: rgba(7, 10, 18, .55); border: 1px solid var(--line);
+  border-radius: 14px; padding: 11px 10px; overflow-y: auto;
+}
+[data-theme="light"] .chat-flow { background: rgba(120, 130, 150, .08); }
+.chat-flow-inline { height: 168px; margin-bottom: 8px; }
+.chat-empty-tip {
+  text-align: center; color: var(--dim); font-size: 11.5px; padding: 24px 8px; line-height: 1.6;
+}
+.chat-msg-row { display: flex; flex-direction: column; max-width: 86%; flex-shrink: 0; }
+.chat-msg-row.me { align-self: flex-end; align-items: flex-end; }
+.chat-msg-row.pc { align-self: flex-start; align-items: flex-start; }
+.chat-msg-meta { font-size: 10px; color: var(--dim); margin: 0 4px 3px; }
+.chat-bubble {
+  padding: 8px 12px; border-radius: 15px; font-size: 13.5px; line-height: 1.5;
+  word-break: break-word; white-space: pre-wrap;
+}
+.chat-msg-row.me .chat-bubble {
+  background: var(--acc); color: var(--acc-ink); border-bottom-right-radius: 5px; font-weight: 500;
+}
+.chat-msg-row.pc .chat-bubble {
+  background: #262d3d; color: #eef2fa; border-bottom-left-radius: 5px;
+  border: 1px solid rgba(255,255,255,.06);
+}
+[data-theme="light"] .chat-msg-row.pc .chat-bubble { background: #ffffff; color: #1f2430; border-color: var(--line); }
+
+.chat-quick-row {
+  display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px; scrollbar-width: none;
+}
+.chat-quick-row::-webkit-scrollbar { display: none; }
+.chat-quick-chip {
+  flex: 0 0 auto; appearance: none; border: 1px solid var(--line); background: var(--field);
+  color: var(--txt); border-radius: 999px; padding: 6px 11px; font-size: 11.5px; cursor: pointer; font-family: var(--sans);
+  white-space: nowrap;
+}
+.chat-quick-chip:active { border-color: var(--acc); color: var(--acc); }
+.chat-input-row { display: flex; gap: 7px; align-items: center; }
+.chat-input-row input { flex: 1; min-width: 0; margin: 0 !important; }
+.chat-input-row button { flex: 0 0 auto; padding-left: 15px; padding-right: 15px; }
+.chat-foot-row { display: flex; gap: 7px; justify-content: space-between; margin-top: 9px; flex-wrap: wrap; }
+
+/* 全屏聊天面板专属 */
+#chat-panel.sheet {
+  max-height: 90vh; overflow-y: auto;
+}
+#chat-log.chat-log-pro {
+  height: 44vh !important; min-height: 240px !important;
+  margin-bottom: 9px !important;
+}
+.chat-panel-tools { display: flex; justify-content: space-between; align-items: center; margin: 6px 0; gap: 8px; }
+.chat-tool-btn {
+  appearance: none; border: 1px solid var(--line); background: var(--field); color: var(--mut);
+  border-radius: 9px; padding: 5px 10px; font-size: 11.5px; cursor: pointer; font-family: var(--sans);
+}
+.chat-tool-btn.on { color: var(--acc); border-color: var(--acc); }
+.chat-emoji-grid {
+  display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px;
+  background: var(--field); border: 1px solid var(--line); border-radius: 12px; padding: 8px; margin-bottom: 8px;
+}
+.chat-emoji-grid button {
+  appearance: none; border: 0; background: transparent; font-size: 20px; padding: 4px 0;
+  border-radius: 8px; cursor: pointer; line-height: 1.2;
+}
+.chat-emoji-grid button:hover { background: rgba(255,255,255,.08); }
+.chat-panel-input-row { display: flex; gap: 8px; align-items: center; margin-top: 2px; }
+.chat-panel-input-row #chat-input { flex: 1; min-width: 0; margin: 0 !important; }
+.chat-panel-input-row #chat-send { flex: 0 0 auto; margin: 0; padding: 11px 18px; }
+.chat-emoji-btn { font-size: 20px !important; padding: 8px 10px !important; }
+.chat-settings {
+  margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; background: var(--field);
+}
+.chat-settings summary { font-size: 11.5px; color: var(--acc); cursor: pointer; font-weight: 600; list-style: none; }
+.chat-settings summary::-webkit-details-marker { display: none; }
+.cs-row { display: flex; align-items: center; gap: 8px; margin-top: 9px; flex-wrap: wrap; }
+.cs-row label { font-size: 11.5px; color: var(--mut); display: inline-flex; align-items: center; gap: 4px; }
+.cs-row input[type="text"] { width: 90px; padding: 5px 8px !important; font-size: 12px; margin: 0 !important; }
+.cs-dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
+.cs-dot.on { border-color: var(--txt); box-shadow: 0 0 0 2px rgba(255,255,255,.2); }
+
+/* 底部「系统」tab 未读小红点 */
+.tab { position: relative; }
+.tab-unread-dot {
+  position: absolute; top: 6px; right: 50%; margin-right: -20px;
+  width: 7px; height: 7px; border-radius: 50%; background: var(--danger);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+/* ---------- 非阻塞内联确认浮条（替代原生 confirm，绝不遮挡画面中央） ---------- */
+#pcm-inline-cfm {
+  position: fixed; left: 12px; right: 12px; bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  z-index: 260; max-width: 460px; margin: 0 auto;
+  background: rgba(24, 27, 36, .97); border: 1px solid rgba(201, 168, 106, .55);
+  border-radius: 16px; padding: 12px 14px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .55);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+#pcm-inline-cfm.hidden { display: none !important; }
+.pcm-cfm-txt { font-size: 13px; color: #f2f4f8; line-height: 1.5; word-break: break-word; white-space: pre-wrap; }
+.pcm-cfm-btns { display: flex; gap: 10px; margin-top: 10px; justify-content: flex-end; }
+.pcm-cfm-btns button {
+  appearance: none; border: 1px solid rgba(255,255,255,.14); border-radius: 10px;
+  padding: 8px 16px; font-size: 12.5px; font-weight: 600; cursor: pointer; font-family: var(--sans);
+  background: rgba(255,255,255,.07); color: #d7dce8;
+}
+.pcm-cfm-btns .ok { background: #c9a86a; border-color: #c9a86a; color: #171208; }
+
+/* 音频列表按钮与按住说话高亮 */
+.audio-item-btn { width: 100%; text-align: left; justify-content: flex-start; }
+#talk-btn.recording {
+  background: var(--danger) !important; color: #fff !important; border-color: var(--danger) !important;
+}
+#talk-btn { font-size: 12px !important; line-height: 1.3; }
+
+/* 窄屏 360px 适配微调 */
+@media (max-width: 370px) {
+  .pw-grid { gap: 4px; }
+  .pw-btn { font-size: 10.5px; padding: 8px 1px 7px; }
+  .sys-cat-bar button { font-size: 11px; padding: 8px 0; }
+  .sys-collapse-btn { padding: 8px 8px; font-size: 10.5px; }
+}
+
+/* v4.19 精修 */
+.chat-bubble { overflow-wrap: anywhere; word-break: break-word; }
+.sheet-head h3 { flex: 1; text-align: left; padding-left: 4px; }
+.chat-emoji-btn.base.ghost, .chat-emoji-btn {
+  background: transparent !important; border: 0 !important; box-shadow: none !important;
+  width: 38px !important; min-width: 38px !important; min-height: 44px !important;
+  font-size: 21px !important; padding: 0 !important; flex: 0 0 38px !important; line-height: 1 !important;
+}
+.bc-stage { height: 138px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.02); }
+.bc-stage::after {
+  content: "⊞   🔍   📁   🌐          12:30";
+  position: absolute; left: 0; right: 0; bottom: 0; height: 17px;
+  background: rgba(12, 14, 22, 0.88); border-top: 1px solid rgba(255,255,255,0.07);
+  font-size: 8.5px; line-height: 17px; color: rgba(255,255,255,0.45);
+  letter-spacing: 1.5px; padding-left: 10px; box-sizing: border-box;
+}
+.bc-preview.pos-bottom { bottom: 23px !important; }
+.bc-stage-tag { bottom: 22px; font-size: 9.5px; }
+
+/* 修复输入锁开关行说明文字被右侧开关遮挡 */
+#sec-inputlock .row-item { display: flex; align-items: center; gap: 10px; }
+#sec-inputlock .row-item .ri-main { flex: 1 1 auto; min-width: 0; }
+#sec-inputlock .row-item .vd-sw { flex: 0 0 auto; }
+
+/* 闹钟自定义分钟输入与取消按钮暗金风格统一 */
+#alarm-custom-min {
+  background: var(--field) !important; color: var(--txt) !important;
+  border: 1px solid var(--line2) !important; border-radius: 10px !important;
+  width: 68px !important; text-align: center; padding: 9px 6px !important;
+  font-size: 14px !important; font-family: var(--sans) !important; outline: none;
+  box-sizing: border-box;
+}
+#alarm-custom-min:focus { border-color: var(--acc) !important; }
+#alarm-cancel-btn {
+  background: rgba(255, 92, 92, 0.08) !important; color: #ff8585 !important;
+  border: 1px solid rgba(255, 92, 92, 0.25) !important; border-radius: 10px !important;
+  font-size: 12.5px !important; padding: 8px 12px !important; font-weight: 600 !important;
+}
   </style>
 <body>
   <!-- D2 shell：整段替换基线顶栏 header（基线 402–436 行，锚点 topbar） -->
@@ -2698,12 +3104,17 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   </div>
 </section>
 
-    <!-- D4 · 控制页：替换基线 #view-control 整段；保留全部基线 id，结构可重构、id 不可改名 -->
+    <!-- D4 · 控制页 v4.19：三组分类切换（键鼠键盘 / 演示窗口 / 涂鸦工具），保留全部基线 id -->
 <section id="view-control" class="view">
-  <div class="view-head"><h2>远程控制</h2><p>手机当鼠标、键盘和翻页器</p></div>
-
-  <!-- 触控板：纯展示块，基线手势监听挂在 #touchpad 上，元素与 id 保持不变 -->
-  <div class="section card" id="sec-touchpad">
+  <div class="view-head"><h2>远程控制</h2></div>
+  <div class="ctrl-subnav-wrap">
+    <div id="ctrl-subnav" class="ctrl-cat-bar" role="tablist" aria-label="控制功能分类">
+      <button type="button" data-ctrlcat-tab="kb" class="on">键鼠键盘</button>
+      <button type="button" data-ctrlcat-tab="demo">演示与窗口</button>
+      <button type="button" data-ctrlcat-tab="misc">涂鸦与工具</button>
+    </div>
+  </div>
+<div class="section card" id="sec-touchpad" data-ctrlcat="kb">
     <div class="section-title">鼠标触控板</div>
     <div id="touchpad">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/></svg>
@@ -2717,37 +3128,13 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       <button type="button" class="vd-sw on" id="inertia-sw" role="switch" aria-checked="true"><span></span></button>
     </div>
   </div>
-
-  <div class="section card" id="sec-kb">
+<div class="section card" id="sec-kb" data-ctrlcat="kb">
     <div class="section-title">远程键盘<span class="dim-pill" id="q2-ime-badge" style="display:none">被控输入框：非编辑</span></div>
     <div class="section-sub">打字实时发到电脑，回车发送、退格删除</div>
     <input type="text" id="kb-input" placeholder="在这里打字，实时发送到电脑" autocomplete="off">
     <div class="kb-hint">回车发送 · 退格删除 · 支持特殊键</div>
   </div>
-
-  <!-- 我的自定义快捷键（第三批 p2） -->
-  <div class="section card q2-hk-card" id="q2-hotkey-card">
-    <div class="section-title">我的自定义快捷键<span class="dim-pill" id="q2-hk-count">4 条</span></div>
-    <div class="section-sub">点击行主体一键发送组合键；← → 调整顺序，× 删除</div>
-    <div id="q2-hk-list" class="q2-hk-list"></div>
-    <div class="q2-hk-add-bar">
-      <button type="button" class="btn sm ghost" id="q2-hk-add-btn">+ 添加快捷键</button>
-      <span class="dim-txt" id="q2-hk-cap-hint">支持 Ctrl / Alt / Shift / Win</span>
-    </div>
-    <div id="q2-hk-form" class="q2-hk-form hidden">
-      <input type="text" id="q2-hk-name" placeholder="名称（如：任务管理器）" maxlength="16" autocomplete="off">
-      <input type="text" id="q2-hk-key" placeholder="聚焦后按下组合键，或输入 Ctrl+F5" autocomplete="off" spellcheck="false">
-      <div class="q2-hk-preview" id="q2-hk-preview">点击上方录入框直接按下按键组合</div>
-      <div class="q2-hk-err hidden" id="q2-hk-err"></div>
-      <div class="row pills" style="margin-top:8px">
-        <button type="button" class="btn sm primary" id="q2-hk-save">保存</button>
-        <button type="button" class="btn sm ghost" id="q2-hk-cancel">取消</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 快捷键：一组一行胶囊 -->
-  <div class="section card" id="sec-shortcut">
+<div class="section card" id="sec-shortcut" data-ctrlcat="kb">
     <div class="section-title">快捷键</div>
     <div class="section-sub">一键发送常用组合键</div>
     <div class="row pills">
@@ -2766,17 +3153,26 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       <button id="sc-esc" class="base pill">Esc</button>
     </div>
   </div>
-
-  <!-- 窗口切换（输-21 / 画-11） -->
-  <div class="section card" id="sec-windows">
-    <div class="section-title">窗口切换<span class="dim-pill" id="win-count"></span></div>
-    <div class="section-sub">查看电脑当前可见窗口，点「置前」把它切到前台</div>
-    <div class="row pills"><button type="button" id="win-refresh" class="btn sm primary">刷新窗口列表</button></div>
-    <div id="win-list" class="win-list"><div class="state-empty">点「刷新窗口列表」读取电脑上的窗口</div></div>
+<div class="section card q2-hk-card collapsed" id="q2-hotkey-card" data-ctrlcat="kb">
+    <div class="section-title">我的自定义快捷键<span class="dim-pill" id="q2-hk-count">4 条</span></div>
+    <div class="section-sub">点击行主体一键发送组合键；← → 调整顺序，× 删除</div>
+    <div id="q2-hk-list" class="q2-hk-list"></div>
+    <div class="q2-hk-add-bar">
+      <button type="button" class="btn sm ghost" id="q2-hk-add-btn">+ 添加快捷键</button>
+      <span class="dim-txt" id="q2-hk-cap-hint">支持 Ctrl / Alt / Shift / Win</span>
+    </div>
+    <div id="q2-hk-form" class="q2-hk-form hidden">
+      <input type="text" id="q2-hk-name" placeholder="名称（如：任务管理器）" maxlength="16" autocomplete="off">
+      <input type="text" id="q2-hk-key" placeholder="聚焦后按下组合键，或输入 Ctrl+F5" autocomplete="off" spellcheck="false">
+      <div class="q2-hk-preview" id="q2-hk-preview">点击上方录入框直接按下按键组合</div>
+      <div class="q2-hk-err hidden" id="q2-hk-err"></div>
+      <div class="row pills" style="margin-top:8px">
+        <button type="button" class="btn sm primary" id="q2-hk-save">保存</button>
+        <button type="button" class="btn sm ghost" id="q2-hk-cancel">取消</button>
+      </div>
+    </div>
   </div>
-
-  <!-- 演示 / PPT -->
-  <div class="section card" id="sec-ppt">
+<div class="section card" id="sec-ppt" data-ctrlcat="demo">
     <div class="section-title">演示 / PPT</div>
     <div class="section-sub">放映时翻页、开始或退出放映</div>
     <div class="row">
@@ -2788,9 +3184,13 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       <button id="key-esc" class="base pill ghost">退出放映</button>
     </div>
   </div>
-
-  <!-- 涂鸦 -->
-  <div class="section card" id="sec-draw">
+<div class="section card" id="sec-windows" data-ctrlcat="demo">
+    <div class="section-title">窗口切换<span class="dim-pill" id="win-count"></span></div>
+    <div class="section-sub">查看电脑当前可见窗口，点「置前」把它切到前台</div>
+    <div class="row pills"><button type="button" id="win-refresh" class="btn sm primary">刷新窗口列表</button></div>
+    <div id="win-list" class="win-list"><div class="state-empty">点「刷新窗口列表」读取电脑上的窗口</div></div>
+  </div>
+<div class="section card" id="sec-draw" data-ctrlcat="misc">
     <div class="section-title">涂鸦</div>
     <div class="section-sub">在电脑屏幕上画画、圈重点</div>
     <div class="row">
@@ -2800,9 +3200,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     <div class="label">颜色</div>
     <div id="draw-colors" class="color-row"></div>
   </div>
-
-  <!-- 画面卡住 -->
-  <div class="section card" id="sec-resync">
+<div class="section card" id="sec-resync" data-ctrlcat="misc">
     <div class="row-item">
       <span class="tile"><svg class="ic" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></span>
       <div class="ri-main">
@@ -2812,14 +3210,20 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       <span class="ri-act"><button id="act-resync" class="base pill">重新拉画面</button></span>
     </div>
   </div>
+  <div class="section card" id="sec-ctrl-tools" data-ctrlcat="misc">
+    <div class="section-title">屏幕互动快捷入口</div>
+    <div class="row">
+      <button type="button" id="ctrl-go-banner" class="base primary">发屏幕横幅</button>
+      <button type="button" id="ctrl-go-chat" class="base">打开聊天</button>
+    </div>
+    <div class="pw-status">弹幕、气泡、定时提醒与语音喊话都在「系统 → 互动」里</div>
+  </div>
 </section>
 
-    <!-- D4 · 声音页：替换基线 #view-sound 整段；保留全部基线 id，结构可重构、id 不可改名 -->
+    <!-- D4 · 声音页 v4.19：专注声音推流与放音喊话；朗读/横幅气泡/提醒统一移至「系统 → 互动」 -->
 <section id="view-sound" class="view">
-  <div class="view-head"><h2>声音</h2><p>电脑声音推流、朗读、喊话和提醒</p></div>
-
-  <!-- 电脑声音推流 -->
-  <div class="section card" id="sec-lb">
+  <div class="view-head"><h2>声音</h2><p>电脑声音推流 · 音量亮度 · 音频播放（喊话朗读见「系统 → 互动」）</p></div>
+<div class="section card" id="sec-lb">
     <div class="section-title">电脑声音推流</div>
     <div class="section-sub">把电脑正在放的声音推到手机；不支持 loopback 时会显示原因，不会改用麦克风</div>
     <div class="row-item">
@@ -2860,9 +3264,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       </label>
     </div>
   </div>
-
-  <!-- 音量与亮度 -->
-  <div class="section card" id="sec-audio-bright">
+<div class="section card" id="sec-audio-bright">
     <div class="section-title">音量与亮度</div>
     <div class="row-item">
       <span class="tile"><svg class="ic" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><line x1="17" y1="10" x2="22" y2="10"/><line x1="19.5" y1="7.5" x2="19.5" y2="12.5"/></svg></span>
@@ -2885,15 +3287,13 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     </div>
     <input type="range" id="br-slider" min="10" max="100" value="70" class="slider">
   </div>
-
-  <!-- 放音 / 按住说话 -->
-  <div class="section card" id="sec-playback">
+<div class="section card" id="sec-playback">
     <div class="section-title">放音 / 按住说话</div>
-    <div class="section-sub">手机音频发到电脑播放，或按住说话</div>
+    <div class="section-sub">手机音频发到电脑播放，或按住说话松开后自动播放</div>
     <input type="file" id="audio-file" accept="audio/*" class="file-input">
     <div class="row">
       <button id="audio-upload" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>上传并播放</button>
-      <button id="talk-btn" class="base primary" style="touch-action:none;user-select:none;-webkit-user-select:none;">按住说话（松开发送到电脑）</button>
+      <button id="talk-btn" class="base primary" style="touch-action:none;user-select:none;-webkit-user-select:none;">🎤 按住说话</button>
     </div>
     <div class="label" id="https-hint"></div>
     <div class="row-item">
@@ -2920,63 +3320,69 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     <div class="label">已上传（点一下播放）</div>
     <div id="audio-list" class="list-stack"></div>
   </div>
-
-  <!-- 朗读 / 喊话 -->
-  <div class="section card" id="sec-tts">
-    <div class="section-title">朗读 / 喊话</div>
-    <div class="section-sub">让电脑念出你输入的文字</div>
-    <input type="text" id="tts-text" placeholder="电脑会念这段话">
-    <div class="row"><button id="tts-send" class="base primary"><svg class="ic" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>播放</button></div>
-  </div>
-
-  <!-- 弹窗 -->
-  <div class="section card" id="sec-popup">
-    <div class="section-title">弹窗</div>
-    <div class="section-sub">在电脑屏幕角落弹一条气泡消息</div>
-    <input type="text" id="popup-text" placeholder="屏幕角落弹个气泡">
-    <div class="row"><button id="popup-send" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>弹出</button></div>
-  </div>
-
-  <!-- 提醒 -->
-  <div class="section card" id="sec-alarm">
-    <div class="section-title">提醒</div>
-    <div class="section-sub">到时间在电脑上弹出提醒</div>
-    <input type="text" id="alarm-text" placeholder="提醒内容，如：该休息了">
-    <div class="row pills">
-      <button id="alarm-1" class="base pill">1分钟</button>
-      <button id="alarm-5" class="base pill">5分钟</button>
-      <button id="alarm-10" class="base pill">10分钟</button>
-      <button id="alarm-30" class="base pill">30分钟</button>
-    </div>
-  </div>
 </section>
 
-    <!-- D4 · 系统页：替换基线 #view-system 整段；保留全部基线 id、#sys-subnav、#sys-collapse、各 #sec-* 分组与 .section-title 折叠行为 -->
+    <!-- D4 · 系统页 v4.19：五大分类整合 + 内联反馈零遮挡 + 横幅气泡/聊天全升级；全部基线 id 保留 -->
 <section id="view-system" class="view">
-  <div class="view-head"><h2>系统</h2><p>电源、文件、录制、存证等电脑端管理</p></div>
-
-  <!-- 分组跳转：点击平滑滚动到对应 #sec-*；active 高亮由 d4.js 追加绑定 -->
-  <div class="subnav" id="sys-subnav">
-    <button data-scroll="sec-power">电源</button>
-    <button data-scroll="sec-vdisplay">虚拟屏</button>
-    <button data-scroll="sec-stream">推流统计</button>
-    <button data-scroll="sec-ledger">设备</button>
-    <button data-scroll="sec-diag">诊断</button>
-    <button data-scroll="sec-quick">快捷</button>
-    <button data-scroll="sec-files">文件</button>
-    <button data-scroll="sec-sync">同步</button>
-    <button data-scroll="sec-rec">录制</button>
-    <button data-scroll="sec-ink">书写痕迹</button>
-    <button data-scroll="sec-proof">存证</button>
-    <button data-scroll="sec-wallpaper">壁纸</button>
-    <button data-scroll="sec-conn">连接</button>
-    <button data-scroll="sec-cmd">命令</button>
-    <button data-scroll="sec-chat">聊天</button>
-    <button id="sys-collapse">全部收起</button>
+  <div class="view-head sys-head-row">
+    <h2>系统</h2>
+    <span class="sys-head-tip">分类切换 · 点卡片标题折叠</span>
+  </div>
+  <div class="sys-nav-sticky">
+    <div id="sys-subnav" class="sys-cat-bar" role="tablist" aria-label="系统功能分类">
+      <button type="button" data-syscat-tab="common" class="on">常用</button>
+      <button type="button" data-syscat-tab="interact">互动</button>
+      <button type="button" data-syscat-tab="files">文件</button>
+      <button type="button" data-syscat-tab="record">录制</button>
+      <button type="button" data-syscat-tab="manage">管理</button>
+    </div>
+    <button type="button" id="sys-collapse" class="sys-collapse-btn" title="收起或展开当前分类的全部卡片">收起</button>
   </div>
 
-  <!-- 连接与二维码 -->
-  <div class="section card" id="sec-conn">
+  <div class="section card" id="sec-power" data-syscat="common">
+    <div class="section-title">电源与屏幕</div>
+    <div class="pw-grid">
+      <button type="button" id="act-lock" class="pw-btn"><span class="pw-ic">🔒</span><span>锁屏</span></button>
+      <button type="button" id="act-display-off" class="pw-btn"><span class="pw-ic">🌙</span><span>息屏</span></button>
+      <button type="button" id="act-sleep" class="pw-btn"><span class="pw-ic">💤</span><span>睡眠</span></button>
+      <button type="button" id="act-reboot" class="pw-btn"><span class="pw-ic">↻</span><span>重启</span></button>
+      <button type="button" id="act-shutdown" class="pw-btn pw-danger"><span class="pw-ic">⏻</span><span>关机</span></button>
+    </div>
+    <div class="pw-subrow">
+      <button type="button" id="act-cancel" class="base pill pw-cancel-btn">✕ 取消关机</button>
+      <div class="pw-delay-seg" id="power-delay-seg" title="关机/重启倒计时">
+        <span class="pw-delay-lbl">延时</span>
+        <button type="button" data-delay="10">10秒</button>
+        <button type="button" data-delay="15" class="on">15秒</button>
+        <button type="button" data-delay="30">30秒</button>
+        <button type="button" data-delay="60">60秒</button>
+      </div>
+    </div>
+    <div id="power-confirm-box" class="pw-confirm hidden">
+      <div class="pw-confirm-txt" id="power-confirm-text">确认操作？</div>
+      <div class="pw-confirm-btns">
+        <button type="button" id="power-confirm-yes" class="base primary sm">确认执行</button>
+        <button type="button" id="power-confirm-no" class="base sm">取消</button>
+      </div>
+    </div>
+    <div class="pw-status" id="power-status">锁屏/息屏/睡眠即点即行；关机重启先确认并显示真实结果</div>
+    <div class="pw-row2">
+      <div class="pw-row2-main">
+        <div class="pw-row2-name">电脑黑屏</div>
+        <div class="pw-row2-meta">显示器蒙黑防窥，按 Esc 或再点恢复</div>
+      </div>
+      <button type="button" id="act-blackout" class="base pill">开启黑屏</button>
+    </div>
+    <div class="pw-row2">
+      <div class="pw-row2-main">
+        <div class="pw-row2-name">隐私屏</div>
+        <div class="pw-row2-meta">电脑黑屏 + 屏蔽本机键鼠，手机照常控</div>
+      </div>
+      <button type="button" id="act-privacy" class="base pill">开启隐私屏</button>
+    </div>
+    <button type="button" id="act-logout" class="pw-logout-link">注销当前 Windows 账户</button>
+  </div>
+<div class="section card" id="sec-conn" data-syscat="common">
     <div class="section-title">连接与二维码</div>
     <div class="section-sub">另一台手机扫码直接进入本控制台（二维码含访问令牌，勿外传）</div>
     <div class="qr-box">
@@ -2990,76 +3396,317 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       </div>
     </div>
   </div>
+  <div class="section card" id="sec-chat" data-syscat="common">
+    <div class="section-title">与电脑对话<span id="chat-unread-badge" class="chat-unread" style="display:none">0</span></div>
+    <div id="chat-inline-log" class="chat-flow chat-flow-inline"></div>
+    <div id="chat-inline-quick" class="chat-quick-row"></div>
+    <div class="chat-input-row">
+      <input type="text" id="chat-inline-input" placeholder="给电脑前的人发条消息…" autocomplete="off" maxlength="500">
+      <button type="button" id="chat-inline-send" class="base primary">发送</button>
+    </div>
+    <div class="chat-foot-row">
+      <button type="button" id="act-chat" class="base pill">放大聊天窗口</button>
+      <button type="button" id="chat-bubble-toggle" class="base pill on">收到消息电脑弹气泡：开</button>
+    </div>
+  </div>
+  <div class="section card" id="sec-broadcast" data-syscat="interact">
+    <div class="section-title">屏幕横幅 &amp; 气泡</div>
+    <div class="bc-kind-seg" id="bc-kind-seg" role="group" aria-label="横幅或气泡">
+      <button type="button" data-bc-kind="marquee" class="on">滚动横幅</button>
+      <button type="button" data-bc-kind="static">固定横幅</button>
+      <button type="button" data-bc-kind="popup">角落气泡</button>
+    </div>
 
-  <!-- 电源与画面：常规操作 + 危险操作分卡 -->
-  <div class="section card" id="sec-power">
-    <div class="section-title">电源与画面</div>
+    <div class="bc-stage" id="bc-stage">
+      <div class="bc-stage-tag">电脑屏幕实时预览</div>
+      <div id="bc-preview" class="bc-preview bc-pos-top">
+        <span id="bc-preview-icon"></span><span id="bc-preview-text">今晚 8 点见 · 欢迎光临</span>
+      </div>
+    </div>
+
+    <div id="sec-popup" class="bc-input-wrap"><input type="text" id="popup-text" placeholder="输入横幅或气泡要显示的文字…" maxlength="300" value="今晚 8 点见 · 欢迎光临"></div>
+    <div class="bc-icon-row" id="bc-icon-row">
+      <button type="button" data-icon="" class="on">无图标</button>
+      <button type="button" data-icon="🔔">🔔</button>
+      <button type="button" data-icon="💬">💬</button>
+      <button type="button" data-icon="📢">📢</button>
+      <button type="button" data-icon="✅">✅</button>
+      <button type="button" data-icon="⚠️">⚠️</button>
+      <button type="button" data-icon="⏰">⏰</button>
+      <button type="button" data-icon="❤️">❤️</button>
+      <button type="button" data-icon="🔥">🔥</button>
+    </div>
+
+    <div class="bc-sub-lbl">样式模板（选中后仍可自由改色）</div>
+    <div class="bc-tpl-row" id="bc-tpl-row"></div>
+
+    <div class="bc-sub-lbl">显示位置</div>
+    <div class="bc-pos-row" id="bc-pos-row"></div>
+
+    <div class="bc-color-grid">
+      <div class="bc-color-item">
+        <span class="bc-color-lbl">文字颜色</span>
+        <div class="bc-swatches" id="bc-color-swatches"></div>
+      </div>
+      <div class="bc-color-item">
+        <span class="bc-color-lbl">背景颜色</span>
+        <div class="bc-swatches" id="bc-bg-swatches"></div>
+      </div>
+    </div>
+    <div class="bc-color-pick-row">
+      <label class="bc-pick">文字自选 <input type="color" id="bc-color" value="#f5d78e"></label>
+      <label class="bc-pick">背景自选 <input type="color" id="bc-bg" value="#14161f"></label>
+      <label class="bc-pick">边框色 <input type="color" id="bc-border-color" value="#d4af6a"></label>
+    </div>
+
+    <details class="bc-details" id="bc-details">
+      <summary>更多自定义（字号 / 透明度 / 边框 / 速度）</summary>
+      <div class="bc-slider-row"><span>字号 <b id="bc-fs-val">36</b></span><input type="range" id="bc-font-size" min="18" max="96" value="36"></div>
+      <div class="bc-slider-row"><span>不透明度 <b id="bc-alpha-val">94%</b></span><input type="range" id="bc-alpha" min="25" max="100" value="94"></div>
+      <div class="bc-slider-row"><span>边框粗细 <b id="bc-bw-val">2</b>px</span><input type="range" id="bc-border-w" min="0" max="8" value="2"></div>
+      <div class="bc-slider-row" id="bc-speed-row"><span>滚动速度 <b id="bc-spd-val">6</b></span><input type="range" id="bc-speed" min="1" max="25" value="6"></div>
+      <div class="bc-check-row">
+        <label><input type="checkbox" id="bc-bold" checked> 粗体</label>
+        <label><input type="checkbox" id="bc-click-close" checked> 电脑点一下即关</label>
+        <label id="bc-sound-wrap"><input type="checkbox" id="bc-sound"> 播放提示音</label>
+      </div>
+    </details>
+
+    <div class="bc-dur-row">
+      <span class="bc-dur-lbl">显示时长</span>
+      <div class="bc-dur-seg" id="bc-dur-seg"></div>
+    </div>
+    <div class="bc-actions">
+      <button type="button" id="popup-send" class="base primary bc-send-btn">发送滚动横幅</button>
+      <button type="button" id="bc-clear" class="base">清空屏幕浮窗</button>
+    </div>
+    <div class="pw-status" id="bc-status">样式实时预览，点发送立刻显示在电脑屏幕上</div>
+  </div>
+  <div class="section card" id="sec-tts" data-syscat="interact">
+    <div class="section-title">语音喊话 · 让电脑念出来</div>
+    <div class="tts-quick-row" id="tts-quick-row">
+      <button type="button" data-tts="请注意看大屏幕">请注意看大屏幕</button>
+      <button type="button" data-tts="过来一下，有事情找你">过来一下，有事情找你</button>
+      <button type="button" data-tts="该休息啦，起来活动一下">该休息啦，起来活动一下</button>
+      <button type="button" data-tts="电脑正在远程维护，请勿操作">正在远程维护</button>
+    </div>
+    <input type="text" id="tts-text" placeholder="输入要电脑念出来的话…" maxlength="200">
+    <div class="row">
+      <button type="button" id="tts-send" class="base primary">🔊 电脑朗读</button>
+    </div>
+    <div class="pw-status" id="tts-status">使用电脑自带语音朗读，文字最长 200 字</div>
+  </div>
+  <div class="section card" id="sec-alarm" data-syscat="interact">
+    <div class="section-title">定时提醒</div>
+    <input type="text" id="alarm-text" placeholder="提醒内容，如：该起来喝水了（留空默认提醒）" maxlength="200">
+    <div class="row pills">
+      <button type="button" id="alarm-1" class="base pill">1分钟后</button>
+      <button type="button" id="alarm-5" class="base pill">5分钟后</button>
+      <button type="button" id="alarm-10" class="base pill">10分钟后</button>
+      <button type="button" id="alarm-30" class="base pill">30分钟后</button>
+    </div>
+    <div class="alarm-custom-row">
+      <input type="number" id="alarm-custom-min" min="1" max="720" value="20" placeholder="分钟数">
+      <span class="alarm-min-unit">分钟后提醒</span>
+      <button type="button" id="alarm-custom-btn" class="base primary sm">设定</button>
+      <button type="button" id="alarm-cancel-btn" class="base ghost sm">取消全部闹钟</button>
+    </div>
+    <div class="pw-status" id="alarm-status">到点会在电脑弹出暖橙提醒气泡并响一声提示音</div>
+  </div>
+  <div class="section card" id="sec-quick-tools" data-syscat="interact">
+    <div class="section-title">其他屏幕互动</div>
+    <div class="row">
+      <button type="button" id="sys-go-draw" class="base">✏️ 屏幕涂鸦（在电脑上圈画）</button>
+    </div>
+  </div>
+<div class="section card" id="sec-files" data-syscat="files">
+    <div class="section-title">文件</div>
+    <div class="section-sub">查看电脑上的文件和文件夹</div>
+    <input type="text" id="file-path" placeholder="路径，如 C:\Users\35722\Desktop" />
+    <div class="row"><button id="act-list" class="base"><svg class="ic" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>浏览目录</button></<button type="button" id="dir-dl-cur" class="btn sm ghost" title="打包为 zip 下载当前目录">打包下载当前目录</button></div>
+    <div id="file-list" class="list-box"></div>
+    <div class="label" id="dl-status"></div>
+    <div class="dim-txt">大文件下载与断点续传由浏览器下载管理器负责，保存位置见浏览器下载目录</div>
+  </div>
+<div class="section card collapsed" id="sec-upload" data-syscat="files">
+    <div class="section-title">手机 → 电脑 上传文件</div>
+    <div class="label">保存文件夹</div>
+    <select id="upload-dir-select"></select>
+    <input type="text" id="upload-dir-path" placeholder="也可以直接输入电脑上的文件夹路径" />
+    <div class="row pills"><button id="upload-dir-refresh" class="base pill">刷新文件夹列表</button></div>
+    <input type="file" id="upload-file" multiple class="file-input">
+    <input type="file" id="upload-folder" webkitdirectory multiple class="file-input">
+    <div class="row">
+      <button id="upload-send" class="base primary">上传到电脑</button>
+      <button id="upload-folder-send" class="base">上传文件夹到电脑</button>
+    </div>
+    <div class="label" id="upload-status">分块上传，支持断点续传（单文件 ≤2GB）；文件夹会保留子目录结构</div>
+    <div class="upload-track"><div id="upload-bar"></div></div>
+    <div id="up-queue" class="up-queue">
+      <div class="up-sum-hd">
+        <span id="up-summary-text">任务队列：共 0 项 · 完成 0 · 失败 0</span>
+        <button type="button" class="btn sm ghost" id="up-clear-done">清除已完成</button>
+      </div>
+      <div class="up-sum-track"><div id="up-sum-fill"></div></div>
+      <div class="up-conc-row">
+        <span class="dim-txt">上传并发</span>
+        <div class="seg up-conc-seg" id="up-conc-seg">
+          <button type="button" data-conc="1">1</button>
+          <button type="button" class="on" data-conc="2">2</button>
+          <button type="button" data-conc="3">3</button>
+        </div>
+      </div>
+      <div class="dim-txt up-tip">支持把文件 / 文件夹直接拖进这张卡，或在文件页复制文件后粘贴上传（保留子目录路径）。</div>
+      <div id="up-task-list" class="up-task-list"></div>
+    </div>
+  </div>
+<div class="section card collapsed" id="sec-sync" data-syscat="files">
+    <div class="section-title">文件同步</div>
+    <div class="section-sub">手动同步：上传手机端新增/改过的文件，下载电脑端新增/改过的文件；默认只加不删</div>
+    <div class="row"><button id="sync-now" class="base primary">同步</button></div>
+    <div class="label" id="sync-status">还没同步过</div>
+    <label class="file-label">从手机选一个文件夹上传（新增/改过的文件才会上传）</label>
+    <input type="file" id="sync-folder" webkitdirectory class="file-input">
+    <div id="sync-list" class="list-stack"></div>
+  </div>
+  <div class="section card" id="sec-open" data-syscat="files">
+    <div class="section-title">打开与剪贴板</div>
+    <div class="so-row">
+      <input type="text" id="open-target" placeholder="网址、程序或文件路径，如 baidu.com">
+      <button type="button" id="act-open" class="base primary">打开</button>
+    </div>
+    <div class="so-row">
+      <input type="text" id="clip-text" placeholder="输入文字发送到电脑剪贴板">
+      <button type="button" id="act-clip" class="base primary">发送</button>
+    </div>
+    <div class="row pills">
+      <button type="button" id="clip-read" class="base pill">读取电脑剪贴板</button>
+      <button type="button" id="clip-copy" class="base pill">复制到手机</button>
+    </div>
+    <input type="text" id="clip-result" placeholder="电脑剪贴板内容显示在这里" readonly>
+<div id="clip-auto-zone" class="clip-auto">
+      <div class="row-item">
+        <div class="ri-main">
+          <span class="ri-name">自动双向同步剪贴板</span>
+          <span class="ri-meta">电脑复制 → 手机可见；手机复制后点这里区域自动推到电脑</span>
+        </div>
+        <button type="button" class="vd-sw" id="clip-auto-sw" role="switch" aria-checked="false"><span></span></button>
+      </div>
+      <div id="clip-auto-status" class="dim-txt">自动同步未开启（默认关闭，手动按钮仍可用）</div>
+      <button type="button" class="btn sm ghost clip-push-now" id="clip-push-now">读取手机剪贴板并推到电脑</button>
+    </div>
+    <div class="pw-status" id="open-status">剪贴板写入与打开结果会直接显示在这里</div>
+  </div>
+<div class="section card" id="sec-quick" data-syscat="files">
+    <div class="section-title">快捷打开</div>
+    <div class="section-sub">一键打开电脑常用软件</div>
+    <div class="row pills" id="quick-apps"></div>
+    <div class="label" id="quick-status">点上方软件图标即可在电脑打开</div>
+  </div>
+<div class="section card" id="sec-rec" data-syscat="record">
+    <div class="section-title">屏幕录制</div>
+    <div class="row-item">
+      <span class="tile"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg></span>
+      <div class="ri-main">
+        <span class="ri-name">录制状态</span>
+        <span class="ri-meta" id="rec-status">未在录制（只录屏幕画面，保存为 mp4 到电脑 recordings/）</span>
+      </div>
+    </div>
+    <div class="row pills">
+      <button id="rec-start" class="base pill primary">开始录制</button>
+      <button id="rec-stop" class="base pill danger">停止录制</button>
+      <button id="rec-refresh" class="base pill">刷新录制列表</button>
+    </div>
+    <div class="q2-rec-audio-box">
+      <label class="q2-lb-sw-row" for="rec-audio-switch">
+        <span class="q2-lb-sw-text"><b>录制时混入电脑声音（MP4 音轨）</b><small>优先 AAC 音轨；被控无 ffmpeg 时自动降级无声</small></span>
+        <input type="checkbox" class="q2-switch" id="rec-audio-switch" role="switch" checked>
+      </label>
+      <div class="q2-rec-audio-note" id="rec-audio-note">🔊 有声录制 · 开启后 MP4 将包含电脑声音</div>
+    </div>
+    <div id="rec-list" class="list-stack"></div>
+  </div>
+<div class="section card" id="sec-ink" data-syscat="record">
+    <div class="section-title">书写痕迹</div>
+    <div class="section-sub">只记画面变化的小块区域，回放每一笔书写过程</div>
+    <div class="row-item">
+      <span class="tile"><svg class="ic" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
+      <div class="ri-main">
+        <span class="ri-name" id="ink-state-title">未在记录</span>
+        <span class="ri-meta" id="ink-state-meta">电脑写字或批注时点下方开始，自动记录每一笔</span>
+      </div>
+    </div>
+    <div class="ink-opts">
+      <label class="ink-opt-item">采样帧率
+        <select id="ink-fps">
+          <option value="8">省电 · 8 帧/秒</option>
+          <option value="12" selected>标准 · 12 帧/秒</option>
+          <option value="20">细腻 · 20 帧/秒</option>
+        </select>
+      </label>
+      <label class="ink-opt-item">画面清晰度
+        <select id="ink-max-dim">
+          <option value="1280">流畅 · 1280p 宽</option>
+          <option value="1600" selected>标准 · 1600 宽</option>
+          <option value="1920">清晰 · 1920 宽</option>
+        </select>
+      </label>
+    </div>
+    <div class="row pills">
+      <button id="ink-toggle-btn" class="base pill primary">开始记录书写</button>
+      <button id="ink-refresh-btn" class="base pill">刷新列表</button>
+    </div>
+    <div id="ink-live-bar" class="ink-live-bar" hidden></div>
+    <div id="ink-list" class="ink-list"></div>
+  </div>
+<div class="section card" id="sec-proof" data-syscat="record">
+    <div class="section-title">存证相册</div>
+    <div class="section-sub">把当前画面截下来，存在电脑上随时回看</div>
+    <div class="row">
+      <button id="btn-proof" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>截一张存到服务器</button>
+      <button id="btn-proof-clean" class="base">清理旧存证（只留最近7天）</button>
+    </div>
+    <div id="proof-grid" class="proof-grid"></div>
+  </div>
+<div class="section card collapsed" id="sec-proof-timer" data-syscat="record">
+    <div class="section-title">定时存证</div>
+    <div class="section-sub">每隔几分钟自动截一张存下来</div>
+    <div class="row pills">
+      <button id="proof-off" class="base pill">关闭</button>
+      <button id="proof-5" class="base pill">5分钟</button>
+      <button id="proof-15" class="base pill">15分钟</button>
+      <button id="proof-30" class="base pill">30分钟</button>
+    </div>
+  </div>
+<div class="section card" id="sec-inputlock" data-syscat="manage">
+    <div class="section-title">输入锁（屏蔽本机鼠标键盘）</div>
     <div class="row-item">
       <span class="tile"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
       <div class="ri-main">
-        <span class="ri-name">锁屏</span>
-        <span class="ri-meta">锁定电脑，屏幕回到登录界面</span>
+        <span class="ri-name">本机键鼠</span>
+        <span class="ri-meta" id="input-lock-state">未开启</span>
       </div>
-      <span class="ri-act"><button id="act-lock" class="base pill warn">锁屏</button></span>
+      <span class="ri-act"><button id="input-lock-btn" class="base pill danger">屏蔽外置键鼠</button></span>
+    </div>
+    <div class="section-sub">开启后电脑本机鼠标键盘暂时失效，手机远程控制仍然可用；10 分钟后自动解除，避免手机掉线后锁死。</div>
+    <div class="pv-subtitle">连接联动（不影响手动黑屏与隐私屏）</div>
+    <div class="row-item">
+      <div class="ri-main">
+        <span class="ri-name">有手机连接时自动黑屏</span>
+        <span class="ri-meta">电脑屏幕变黑，电脑前按 Esc 可随时解除，30 分钟自动恢复</span>
+      </div>
+      <button type="button" class="vd-sw" id="pv-auto-bo" role="switch" aria-checked="false"><span></span></button>
     </div>
     <div class="row-item">
-      <span class="tile"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg></span>
       <div class="ri-main">
-        <span class="ri-name">取消关机</span>
-        <span class="ri-meta">撤销已排定的关机动作</span>
+        <span class="ri-name">手机全部断开后自动锁屏</span>
+        <span class="ri-meta">最后一个控制端断开后锁定电脑桌面</span>
       </div>
-      <span class="ri-act"><button id="act-cancel" class="base pill">取消关机</button></span>
+      <button type="button" class="vd-sw" id="pv-lock-dc" role="switch" aria-checked="false"><span></span></button>
     </div>
-    <div class="row-item">
-      <span class="tile"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span>
-      <div class="ri-main">
-        <span class="ri-name">息屏</span>
-        <span class="ri-meta">只关闭屏幕，程序继续运行</span>
-      </div>
-      <span class="ri-act"><button id="act-display-off" class="base pill">息屏</button></span>
-    </div>
-
-    <!-- 危险操作：红描边 + 淡红底，文字标注不可撤销 -->
-    <div class="card danger">
-      <div class="danger-hd"><i class="dot bad"></i><span>危险操作 · 不可撤销</span></div>
-      <div class="danger-note">重启、关机、黑屏与隐私屏会中断当前会话；未保存的工作可能丢失，执行前请确认。</div>
-      <div class="row-item danger-row">
-        <span class="tile"><svg class="ic" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></span>
-        <div class="ri-main">
-          <span class="ri-name">重启</span>
-          <span class="ri-meta">电脑重启后手机断线几秒再自动重连</span>
-        </div>
-        <span class="ri-act"><button id="act-reboot" class="base pill warn">重启</button></span>
-      </div>
-      <div class="row-item danger-row">
-        <span class="tile"><svg class="ic" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg></span>
-        <div class="ri-main">
-          <span class="ri-name">关机</span>
-          <span class="ri-meta">关闭电脑，需现场或远程再次开机</span>
-        </div>
-        <span class="ri-act"><button id="act-shutdown" class="base pill danger">关机</button></span>
-      </div>
-      <div class="row-item danger-row">
-        <span class="tile"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span>
-        <div class="ri-main">
-          <span class="ri-name">黑屏</span>
-          <span class="ri-meta">关闭画面输出，远程控制不受影响</span>
-        </div>
-        <span class="ri-act"><button id="act-blackout" class="base pill">黑屏</button></span>
-      </div>
-      <div class="row-item danger-row">
-        <span class="tile"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
-        <div class="ri-main">
-          <span class="ri-name">隐私屏（黑屏+锁键鼠）</span>
-          <span class="ri-meta">电脑本机键鼠暂时失效，30 分钟自动解除</span>
-        </div>
-        <span class="ri-act"><button id="act-privacy" class="base pill danger">隐私屏</button></span>
-      </div>
-    </div>
+    <div class="dim-txt" id="pv-hint">连接电脑后同步联动状态</div>
   </div>
-
-  <!-- 虚拟屏：独立屏幕串流 · 不占物理显示器（状态由 vdisplay_state 驱动） -->
-  <div class="section card vd-card" id="sec-vdisplay">
+<div class="section card vd-card collapsed" id="sec-vdisplay" data-syscat="manage">
     <div class="section-title">虚拟屏<span class="vd-badge" id="vd-badge">查询中…</span></div>
     <div class="section-sub">独立屏幕串流 · 不占物理显示器</div>
 
@@ -3167,12 +3814,9 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       <button type="button" class="btn danger vd-release" id="vd-release-all">立即释放全部虚拟屏</button>
     </div>
   </div>
-
-
-  <!-- 推流统计 / 卡顿诊断（画-7） -->
-  <div class="section card" id="sec-stream">
+<div class="section card collapsed" id="sec-stream" data-syscat="manage">
     <div class="section-title">推流统计 / 卡顿诊断<span class="st-hint" id="st-hint-badge">等待数据</span></div>
-    <div class="section-sub">实时回传画质自适应与链路状态；点画面左上角 fps 徽标可直接跳到这张卡</div>
+    <div class="section-sub">实时画质自适应状态与码率详情</div>
     <div class="kv-grid" id="st-grid">
       <div class="kv"><span class="kv-k">当前画质档</span><b class="kv-v" id="st-quality">--</b></div>
       <div class="kv"><span class="kv-k">出帧 / 目标</span><b class="kv-v" id="st-fps">--</b></div>
@@ -3189,11 +3833,9 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       <button type="button" class="btn sm ghost" id="st-refresh">立即刷新</button>
     </div>
   </div>
-
-  <!-- 设备台账（网-14） -->
-  <div class="section card" id="sec-ledger">
+<div class="section card collapsed" id="sec-ledger" data-syscat="manage">
     <div class="section-title">设备台账<span class="dim-pill" id="lg-count">0 台</span></div>
-    <div class="section-sub">记住连过的电脑，断线不清除；备注显示在顶部设备列表</div>
+    <div class="section-sub">记住连过的电脑，断线不清除</div>
     <div id="lg-list" class="lg-list"><div class="state-empty">正在加载设备台账…</div></div>
     <div class="st-foot">
       <span id="lg-hint" class="dim-txt">连上电脑后自动同步</span>
@@ -3207,192 +3849,29 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       <div id="lan-disc-list" class="q2-lan-list"></div>
     </div>
   </div>
-
-  <!-- 快捷打开 -->
-  <div class="section card" id="sec-quick">
-    <div class="section-title">快捷打开</div>
-    <div class="section-sub">只打开常用软件；锁屏、关机等电源操作在上面「电源与画面」</div>
-    <div class="row pills" id="quick-apps"></div>
-    <div class="label" id="quick-status">还没打开过快捷软件（软件列表在 config.json 的 quick_apps 里配）</div>
-  </div>
-
-  <!-- 打开与剪贴板 -->
-  <div class="section card" id="sec-open">
-    <div class="section-title">打开与剪贴板</div>
-    <div class="section-sub">打开网址或电脑上的路径，发文字到电脑剪贴板</div>
-    <input type="text" id="open-target" placeholder="打开网址或路径" />
-    <div class="row"><button id="act-open" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>打开</button></div>
-    <input type="text" id="clip-text" placeholder="复制文字到电脑剪贴板" />
-    <div class="row"><button id="act-clip" class="base primary"><svg class="ic" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>发送到剪贴板</button></div>
-    <div class="row pills">
-      <button id="clip-read" class="base pill">读取电脑剪贴板</button>
-      <button id="clip-copy" class="base pill">复制到手机</button>
-    </div>
-    <input type="text" id="clip-result" placeholder="电脑剪贴板内容会显示在这里" readonly>
-    <div id="clip-auto-zone" class="clip-auto">
-      <div class="row-item">
-        <div class="ri-main">
-          <span class="ri-name">自动双向同步剪贴板</span>
-          <span class="ri-meta">电脑复制 → 手机可见；手机复制后点这里区域自动推到电脑</span>
-        </div>
-        <button type="button" class="vd-sw" id="clip-auto-sw" role="switch" aria-checked="false"><span></span></button>
-      </div>
-      <div id="clip-auto-status" class="dim-txt">自动同步未开启（默认关闭，手动按钮仍可用）</div>
-      <button type="button" class="btn sm ghost clip-push-now" id="clip-push-now">读取手机剪贴板并推到电脑</button>
-    </div>
-  </div>
-
-  <!-- 文件 -->
-  <div class="section card" id="sec-files">
-    <div class="section-title">文件</div>
-    <div class="section-sub">查看电脑上的文件和文件夹</div>
-    <input type="text" id="file-path" placeholder="路径，如 C:\Users\35722\Desktop" />
-    <div class="row"><button id="act-list" class="base"><svg class="ic" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>浏览目录</button></<button type="button" id="dir-dl-cur" class="btn sm ghost" title="打包为 zip 下载当前目录">打包下载当前目录</button></div>
-    <div id="file-list" class="list-box"></div>
-    <div class="label" id="dl-status"></div>
-    <div class="dim-txt">大文件下载与断点续传由浏览器下载管理器负责，保存位置见浏览器下载目录</div>
-  </div>
-
-  <!-- 手机 → 电脑 上传文件 -->
-  <div class="section card" id="sec-upload">
-    <div class="section-title">手机 → 电脑 上传文件</div>
-    <div class="label">保存文件夹</div>
-    <select id="upload-dir-select"></select>
-    <input type="text" id="upload-dir-path" placeholder="也可以直接输入电脑上的文件夹路径" />
-    <div class="row pills"><button id="upload-dir-refresh" class="base pill">刷新文件夹列表</button></div>
-    <input type="file" id="upload-file" multiple class="file-input">
-    <input type="file" id="upload-folder" webkitdirectory multiple class="file-input">
+<div class="section card collapsed" id="sec-wallpaper" data-syscat="manage">
+    <div class="section-title">换壁纸</div>
+    <input type="file" id="wp-file" accept="image/*" class="file-input">
     <div class="row">
-      <button id="upload-send" class="base primary">上传到电脑</button>
-      <button id="upload-folder-send" class="base">上传文件夹到电脑</button>
+      <button id="wp-apply" class="base primary">设为电脑壁纸</button>
+      <button id="wp-restore" class="base">恢复原壁纸</button>
     </div>
-    <div class="label" id="upload-status">分块上传，支持断点续传（单文件 ≤2GB）；文件夹会保留子目录结构</div>
-    <div class="upload-track"><div id="upload-bar"></div></div>
-    <div id="up-queue" class="up-queue">
-      <div class="up-sum-hd">
-        <span id="up-summary-text">任务队列：共 0 项 · 完成 0 · 失败 0</span>
-        <button type="button" class="btn sm ghost" id="up-clear-done">清除已完成</button>
-      </div>
-      <div class="up-sum-track"><div id="up-sum-fill"></div></div>
-      <div class="up-conc-row">
-        <span class="dim-txt">上传并发</span>
-        <div class="seg up-conc-seg" id="up-conc-seg">
-          <button type="button" data-conc="1">1</button>
-          <button type="button" class="on" data-conc="2">2</button>
-          <button type="button" data-conc="3">3</button>
-        </div>
-      </div>
-      <div class="dim-txt up-tip">支持把文件 / 文件夹直接拖进这张卡，或在文件页复制文件后粘贴上传（保留子目录路径）。</div>
-      <div id="up-task-list" class="up-task-list"></div>
-    </div>
+    <div class="label" id="wp-status">选一张图片（≤15MB），点「设为电脑壁纸」</div>
   </div>
-
-  <!-- 文件同步 -->
-  <div class="section card" id="sec-sync">
-    <div class="section-title">文件同步</div>
-    <div class="section-sub">手动同步：上传手机端新增/改过的文件，下载电脑端新增/改过的文件；默认只加不删</div>
-    <div class="row"><button id="sync-now" class="base primary">同步</button></div>
-    <div class="label" id="sync-status">还没同步过</div>
-    <label class="file-label">从手机选一个文件夹上传（新增/改过的文件才会上传）</label>
-    <input type="file" id="sync-folder" webkitdirectory class="file-input">
-    <div id="sync-list" class="list-stack"></div>
+<div class="section card collapsed" id="sec-cam" data-syscat="manage">
+    <div class="section-title">摄像头检测</div>
+    <div class="section-sub">检查电脑摄像头能不能用</div>
+    <div class="row pills"><button id="cam-probe-btn" class="base pill">检测摄像头</button></div>
+    <div class="label" id="cam-probe-result"></div>
   </div>
-
-  <!-- 屏幕录制 -->
-  <div class="section card" id="sec-rec">
-    <div class="section-title">屏幕录制</div>
-    <div class="row-item">
-      <span class="tile"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg></span>
-      <div class="ri-main">
-        <span class="ri-name">录制状态</span>
-        <span class="ri-meta" id="rec-status">未在录制（只录屏幕画面，保存为 mp4 到电脑 recordings/）</span>
-      </div>
-    </div>
-    <div class="row pills">
-      <button id="rec-start" class="base pill primary">开始录制</button>
-      <button id="rec-stop" class="base pill danger">停止录制</button>
-      <button id="rec-refresh" class="base pill">刷新录制列表</button>
-    </div>
-    <div class="q2-rec-audio-box">
-      <label class="q2-lb-sw-row" for="rec-audio-switch">
-        <span class="q2-lb-sw-text"><b>录制时混入电脑声音（MP4 音轨）</b><small>优先 AAC 音轨；被控无 ffmpeg 时自动降级无声</small></span>
-        <input type="checkbox" class="q2-switch" id="rec-audio-switch" role="switch" checked>
-      </label>
-      <div class="q2-rec-audio-note" id="rec-audio-note">🔊 有声录制 · 开启后 MP4 将包含电脑声音</div>
-    </div>
-    <div id="rec-list" class="list-stack"></div>
-  </div>
-
-  <!-- 书写痕迹记录（增量局部区域录制，非全屏视频） -->
-  <div class="section card" id="sec-ink">
-    <div class="section-title">书写痕迹</div>
-    <div class="section-sub">只记画面变化的小块区域，回放每一笔书写过程</div>
-    <div class="row-item">
-      <span class="tile"><svg class="ic" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
-      <div class="ri-main">
-        <span class="ri-name" id="ink-state-title">未在记录</span>
-        <span class="ri-meta" id="ink-state-meta">电脑写字或批注时点下方开始，自动记录每一笔</span>
-      </div>
-    </div>
-    <div class="ink-opts">
-      <label class="ink-opt-item">采样帧率
-        <select id="ink-fps">
-          <option value="8">省电 · 8 帧/秒</option>
-          <option value="12" selected>标准 · 12 帧/秒</option>
-          <option value="20">细腻 · 20 帧/秒</option>
-        </select>
-      </label>
-      <label class="ink-opt-item">画面清晰度
-        <select id="ink-max-dim">
-          <option value="1280">流畅 · 1280p 宽</option>
-          <option value="1600" selected>标准 · 1600 宽</option>
-          <option value="1920">清晰 · 1920 宽</option>
-        </select>
-      </label>
-    </div>
-    <div class="row pills">
-      <button id="ink-toggle-btn" class="base pill primary">开始记录书写</button>
-      <button id="ink-refresh-btn" class="base pill">刷新列表</button>
-    </div>
-    <div id="ink-live-bar" class="ink-live-bar" hidden></div>
-    <div id="ink-list" class="ink-list"></div>
-  </div>
-
-  <!-- 定时存证 -->
-  <div class="section card" id="sec-proof-timer">
-    <div class="section-title">定时存证</div>
-    <div class="section-sub">每隔几分钟自动截一张存下来</div>
-    <div class="row pills">
-      <button id="proof-off" class="base pill">关闭</button>
-      <button id="proof-5" class="base pill">5分钟</button>
-      <button id="proof-15" class="base pill">15分钟</button>
-      <button id="proof-30" class="base pill">30分钟</button>
-    </div>
-  </div>
-
-  <!-- 存证相册 -->
-  <div class="section card" id="sec-proof">
-    <div class="section-title">存证相册</div>
-    <div class="section-sub">把当前画面截下来，存在电脑上随时回看</div>
-    <div class="row">
-      <button id="btn-proof" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>截一张存到服务器</button>
-      <button id="btn-proof-clean" class="base">清理旧存证（只留最近7天）</button>
-    </div>
-    <div id="proof-grid" class="proof-grid"></div>
-  </div>
-
-  <!-- 进程：结束进程不可撤销 -->
-  <div class="section card danger" id="sec-proc">
+<div class="section card danger collapsed" id="sec-proc" data-syscat="manage">
     <div class="section-title">进程</div>
     <div class="danger-hd"><i class="dot bad"></i><span>结束进程不可撤销</span></div>
     <div class="danger-note">点列表里的进程即可结束；未保存的工作会丢失，请先确认。</div>
     <div class="row"><button id="btn-proc" class="base primary"><svg class="ic" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.2"/><circle cx="4" cy="12" r="1.2"/><circle cx="4" cy="18" r="1.2"/></svg>刷新进程列表</button></div>
     <div id="proc-list" class="list-box"></div>
   </div>
-
-  <!-- 命令执行（实验） -->
-  <!-- 诊断与工具（工-9 / 网-10 / 工-4） -->
-  <div class="section card" id="sec-diag">
+<div class="section card collapsed" id="sec-diag" data-syscat="manage">
     <div class="section-title">诊断与工具</div>
     <div class="section-sub">一键检查电脑依赖、网络与中转连通性，报告可直接发给排查的人</div>
     <div class="diag-btns">
@@ -3413,8 +3892,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       <span class="dim-txt">远程指定服务可加 <b>--url http://电脑IP:端口 --token 令牌</b></span>
     </div>
   </div>
-
-  <div class="section card" id="sec-cmd">
+<div class="section card collapsed" id="sec-cmd" data-syscat="manage">
     <div class="section-title">命令执行（实验）</div>
     <div class="section-sub">默认关闭：在电脑 config.json 里设 "allow_commands": true 并重启后才能用</div>
     <input type="text" id="cmd-input" placeholder="例如: ipconfig /all">
@@ -3422,63 +3900,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     <pre id="cmd-output" class="cmd-output"></pre>
   </div>
 
-  <!-- 换壁纸 -->
-  <div class="section card" id="sec-wallpaper">
-    <div class="section-title">换壁纸</div>
-    <input type="file" id="wp-file" accept="image/*" class="file-input">
-    <div class="row">
-      <button id="wp-apply" class="base primary">设为电脑壁纸</button>
-      <button id="wp-restore" class="base">恢复原壁纸</button>
-    </div>
-    <div class="label" id="wp-status">选一张图片（≤15MB），点「设为电脑壁纸」</div>
-  </div>
-
-  <!-- 输入锁 -->
-  <div class="section card" id="sec-inputlock">
-    <div class="section-title">输入锁（屏蔽本机鼠标键盘）</div>
-    <div class="row-item">
-      <span class="tile"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
-      <div class="ri-main">
-        <span class="ri-name">本机键鼠</span>
-        <span class="ri-meta" id="input-lock-state">未开启</span>
-      </div>
-      <span class="ri-act"><button id="input-lock-btn" class="base pill danger">屏蔽外置键鼠</button></span>
-    </div>
-    <div class="section-sub">开启后电脑本机鼠标键盘暂时失效，手机远程控制仍然可用；10 分钟后自动解除，避免手机掉线后锁死。</div>
-    <div class="pv-subtitle">连接联动（不影响手动黑屏与隐私屏）</div>
-    <div class="row-item">
-      <div class="ri-main">
-        <span class="ri-name">有手机连接时自动黑屏</span>
-        <span class="ri-meta">电脑屏幕变黑，电脑前按 Esc 可随时解除，30 分钟自动恢复</span>
-      </div>
-      <button type="button" class="vd-sw" id="pv-auto-bo" role="switch" aria-checked="false"><span></span></button>
-    </div>
-    <div class="row-item">
-      <div class="ri-main">
-        <span class="ri-name">手机全部断开后自动锁屏</span>
-        <span class="ri-meta">最后一个控制端断开后锁定电脑桌面</span>
-      </div>
-      <button type="button" class="vd-sw" id="pv-lock-dc" role="switch" aria-checked="false"><span></span></button>
-    </div>
-    <div class="dim-txt" id="pv-hint">连接电脑后同步联动状态</div>
-  </div>
-
-  <!-- 摄像头检测 -->
-  <div class="section card" id="sec-cam">
-    <div class="section-title">摄像头检测</div>
-    <div class="section-sub">检查电脑摄像头能不能用</div>
-    <div class="row pills"><button id="cam-probe-btn" class="base pill">检测摄像头</button></div>
-    <div class="label" id="cam-probe-result"></div>
-  </div>
-
-  <!-- 聊天 -->
-  <div class="section card" id="sec-chat">
-    <div class="section-title">聊天</div>
-    <div class="section-sub">给电脑前的人发消息</div>
-    <div class="row"><button id="act-chat" class="base primary"><svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>打开聊天</button></div>
-  </div>
-  <!-- 书写痕迹全屏回放层（JS 启动后移至 body 直下） -->
-  <div id="ink-modal" class="ink-modal" hidden>
+<div id="ink-modal" class="ink-modal" hidden>
     <div class="inkm-top">
       <div class="inkm-title">书写痕迹回放<span id="inkm-sub">正在载入…</span></div>
       <div class="inkm-top-btns">
@@ -3825,13 +4247,13 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
         else if (m.type === 'monitors') renderMonitors(m.list, m.current);
         else if (m.type === 'clipboard') {
           $('clip-result').value = m.text || '';
-          toast(m.text ? '已读取电脑剪贴板' : '电脑剪贴板为空');
+          var _os = $('open-status'); if (_os) { _os.textContent = m.text ? '已读取电脑剪贴板（内容见上方框内）' : '电脑剪贴板当前为空'; _os.className = 'pw-status'; }
         }
         else if (m.type === 'command_result') {
           var co = $('cmd-output');
           if (co) co.textContent = (m.ok ? '' : '[失败] ') + (m.output || '(无输出)');
         }
-        else if (m.type === 'toast') toast(m.text);
+        else if (m.type === 'toast') { if (window.__pcmOnServerToast) window.__pcmOnServerToast(m.text); }
         else if (m.type === 'frame') { lastHeader = m; if (m.source === 'camera' || m.source === 'screen') { window.__pcmSetViewSource(m.source); } }
         else if (m.type === 'camera_state') { if (typeof window.__pcmCameraState === 'function') window.__pcmCameraState(m); }
         else if (m.type === 'stats') {
@@ -3847,7 +4269,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
           p.style.color = m.active ? '' : 'var(--text2)';
         }
         else if (m.type === 'motion') toast('⚠ ' + m.text);
-        else if (m.type === 'chat') { addChatMsg('电脑', m.text); toast('电脑: ' + m.text); }
+        else if (m.type === 'chat') { if (window.__pcmChatReceive) window.__pcmChatReceive(m); else addChatMsg('电脑', m.text); }
         else if (m.type === 'dir_list') renderDir(m);
         else if (m.type === 'file_data') downloadFile(m);
         else if (m.type === 'process_list') renderProcs(m);
@@ -3859,14 +4281,14 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
           if (r.cv2) lines.push('OpenCV ' + r.cv2);
           if (typeof r.count === 'number') lines.push('可用摄像头：' + r.count + ' 个');
           $('cam-probe-result').textContent = lines.join(' · ');
-          toast(r.hint || '摄像头检测完成');
+          /* v4.19 检测结果写 #cam-probe-result，不弹遮挡画面的气泡 */
         }
         else if (m.type === 'input_lock_state') {
           var prevLocked = window.__pcmInputLockPrev === true;
           window.__pcmInputLockPrev = !!m.on;
           if (typeof updateInputLockUI === 'function') updateInputLockUI();
           if (prevLocked && !window.__pcmInputLockPrev) {
-            toast('输入锁已解除');
+            if (window.__pcmSyncPrivacyOff) window.__pcmSyncPrivacyOff();
             if (privacyOn) {
               privacyOn = false;
               var pb = $('act-privacy');
@@ -3878,6 +4300,9 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
         else if (m.type === 'ink_state') { if (window.__pcmInkStateHook) { try { window.__pcmInkStateHook(m); } catch (e) {} } }
         else if (m.type === 'audio_loopback_state') { updateLbUI(m); }
         else if (m.type === 'audio_chunk') { playLbChunk(m); }
+        else if (m.type === 'action_ack' || m.type === 'chat_history') {
+          if (window.__pcmSysAck) window.__pcmSysAck(m);
+        }
         else if (m.type === 'quick_result') {
           var qs = $('quick-status');
           if (qs) qs.textContent = (m.ok ? '已执行：' : '执行失败：') + (m.text || '');
@@ -3970,7 +4395,7 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     });
   })();
   $('btn-logout').onclick = function () {
-    if (confirm('退出登录并重新输入 Token？')) logout();
+    window.pcmConfirm('退出登录并重新输入 Token？', function () { logout(); });
   };
 
   $('btn-token').onclick = function () {
@@ -4122,10 +4547,11 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
     if (!run) return;
     run.onclick = function () {
       var c = $('cmd-input').value.trim();
-      if (!c) { toast('请输入命令'); return; }
-      if (!confirm('将在电脑上执行命令：\n' + c)) return;
-      $('cmd-output').textContent = '执行中…';
-      send({ type: 'run_command', command: c });
+      if (!c) { $('cmd-output').textContent = '请先输入要执行的命令'; return; }
+      window.pcmConfirm('将在电脑上执行命令：\n' + c, function () {
+        $('cmd-output').textContent = '执行中…';
+        send({ type: 'run_command', command: c });
+      });
     };
   })();
 
@@ -4258,14 +4684,21 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   };
   // 一键清理旧存证：只删超过保留天数（默认 7 天）的文件，当天的不删。
   $('btn-proof-clean').onclick = function () {
-    if (!confirm('清理超过 7 天的旧存证吗？当天的不会删。')) return;
-    fetch('/proof_cleanup?token=' + encodeURIComponent(token), {method: 'POST'})
-      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(function (d) {
-        toast('已清理 ' + (d.deleted || 0) + ' 张旧存证，释放 ' + (d.freed_mb || 0) + 'MB');
-        loadProof();
-      })
-      .catch(function (e) { toast('清理失败：' + e.message); });
+    window.pcmConfirm('清理超过 7 天的旧存证图片？（当天的不会删）', function () {
+      fetch('/proof_cleanup?token=' + encodeURIComponent(token), {method: 'POST'})
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (d) {
+          var grid = $('proof-grid');
+          var st = $('proof-clean-st');
+          if (!st && grid) { st = document.createElement('div'); st.id = 'proof-clean-st'; st.className = 'pw-status'; grid.parentNode.insertBefore(st, grid); }
+          if (st) st.textContent = '已清理 ' + (d.deleted || 0) + ' 张旧存证，释放 ' + (d.freed_mb || 0) + 'MB';
+          loadProof();
+        })
+        .catch(function (e) {
+          var st = $('proof-clean-st');
+          if (st) { st.textContent = '清理失败：' + e.message; st.className = 'pw-status err'; }
+        });
+    });
   };
 
   // ---------- 换壁纸 ----------
@@ -4516,24 +4949,23 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   };
   $('update-apply').onclick = function () {
     var cur = $('upd-current').textContent || '', tgt = $('upd-target').textContent || '';
-    if (!confirm('确认把电脑端从 ' + cur + ' 更新到 ' + tgt + '？应用后程序会自动重启，手机会断线几秒后自动重连。')) return;
-    $('update-status').textContent = '正在应用…';
-    updBadge('正在应用…', 'idle');
-    fetch('/apply_update?token=' + encodeURIComponent(token), { method: 'POST' })
-      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
-      .then(function (x) {
-        if (!x.ok || x.d.error) throw new Error(x.d.error || '应用失败');
-        $('update-status').textContent = x.d.message || '已应用';
-        updBadge('更新完成', 'ok');
-        toast(x.d.message || '已应用');
-        if (x.d.restart) setTimeout(function () { location.reload(); }, 7000);
-        else setTimeout(hardRefresh, 1200);
-      })
-      .catch(function (e) {
-        $('update-status').textContent = '应用失败：' + e.message;
-        updBadge('应用失败', 'bad');
-        toast('应用失败：' + e.message);
-      });
+    window.pcmConfirm('确认把电脑端从 ' + cur + ' 更新到 ' + tgt + '？应用后程序会自动重启，手机会断线几秒后自动重连。', function () {
+      $('update-status').textContent = '正在应用…';
+      updBadge('正在应用…', 'idle');
+      fetch('/apply_update?token=' + encodeURIComponent(token), { method: 'POST' })
+        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+        .then(function (x) {
+          if (!x.ok || x.d.error) throw new Error(x.d.error || '应用失败');
+          $('update-status').textContent = x.d.message || '已应用';
+          updBadge('更新完成', 'ok');
+          if (x.d.restart) setTimeout(function () { location.reload(); }, 7000);
+          else setTimeout(hardRefresh, 1200);
+        })
+        .catch(function (e) {
+          $('update-status').textContent = '应用失败：' + e.message;
+          updBadge('应用失败', 'bad');
+        });
+    });
   };
   $('update-cancel').onclick = function () {
     fetch('/discard_update?token=' + encodeURIComponent(token), { method: 'POST' })
@@ -4700,11 +5132,10 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       var d = document.createElement('div');
       d.innerHTML = '<span>' + p.name + '</span><span style="color:var(--text2);font-variant-numeric:tabular-nums;">CPU ' + p.cpu + '% · MEM ' + p.mem + '%</span>';
       d.onclick = function() {
-        if (confirm('结束进程 ' + p.name + ' (PID ' + p.pid + ')?')) {
+        window.pcmConfirm('结束进程 ' + p.name + ' (PID ' + p.pid + ')？', function() {
           send({type:'kill_process', pid: p.pid});
-          toast('已发送结束指令');
           setTimeout(function(){ send({type:'process_list'}); }, 1000);
-        }
+        });
       };
       box.appendChild(d);
     });
@@ -5004,14 +5435,15 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
           var del = document.createElement('button');
           del.className = 'base danger'; del.textContent = '删除';
           del.onclick = function () {
-            if (!confirm('删除录制文件 ' + f.name + '？')) return;
-            fetch('/recording_delete?token=' + encodeURIComponent(token), {
-              method: 'POST', headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify({name: f.name})
-            }).then(function (r) { return r.json(); }).then(function (x) {
-              if (x.ok) { toast('已删除：' + f.name); loadRecordings(); }
-              else toast('删除失败：' + (x.error || ''));
-            }).catch(function (e) { toast('删除失败：' + e.message); });
+            window.pcmConfirm('删除录制文件 ' + f.name + '？', function () {
+              fetch('/recording_delete?token=' + encodeURIComponent(token), {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({name: f.name})
+              }).then(function (r) { return r.json(); }).then(function (x) {
+                if (x.ok) { $('rec-status').textContent = '已删除：' + f.name; loadRecordings(); }
+                else $('rec-status').textContent = '删除失败：' + (x.error || '');
+              }).catch(function (e) { $('rec-status').textContent = '删除失败：' + e.message; });
+            });
           };
           row.appendChild(a); row.appendChild(del);
           box.appendChild(row);
@@ -5139,14 +5571,15 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
       del.className = 'base danger'; del.textContent = '删除';
       del.onclick = function () {
         if (!syncDelete) { toast('同步删除未开启：config.json 的 sync_delete 改成 true 才能删'); return; }
-        if (!confirm('从电脑端同步目录删除 ' + f.rel + '？')) return;
-        fetch('/sync_delete?token=' + encodeURIComponent(token), {
-          method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({rel: f.rel, confirm: true})
-        }).then(function (r) { return r.json(); }).then(function (x) {
-          if (x.ok) { toast('已删除：' + f.rel); doSync(true); }
-          else toast('删除失败：' + (x.error || ''));
-        }).catch(function (e) { toast('删除失败：' + e.message); });
+        window.pcmConfirm('从电脑端同步目录删除 ' + f.rel + '？', function () {
+          fetch('/sync_delete?token=' + encodeURIComponent(token), {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({rel: f.rel, confirm: true})
+          }).then(function (r) { return r.json(); }).then(function (x) {
+            if (x.ok) { $('sync-status').textContent = '已删除：' + f.rel; doSync(true); }
+            else $('sync-status').textContent = '删除失败：' + (x.error || '');
+          }).catch(function (e) { $('sync-status').textContent = '删除失败：' + e.message; });
+        });
       };
       row.appendChild(del);
       box.appendChild(row);
@@ -5233,7 +5666,6 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
   // ---------- 快捷打开（v4.3，v4.3.1 去重后） ----------
   // 只打开软件：每条打开前弹一次确认，结果回显到 quick-status。电源类操作已移到「电源与画面」。
   function runQuick(action, name, label) {
-    if (!confirm('确定执行「' + label + '」吗？')) return;
     send({type:'quick', action: action, name: name || ''});
     var el = $('quick-status');
     if (el) el.textContent = '已发送：' + label + '…';
@@ -7499,16 +7931,14 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
 
   // 目录行「下载」按钮 + 当前目录打包下载（/folder_download）
   function triggerFolderDownload(fullPath) {
-    if (!fullPath) { toast('请先填写或浏览要下载的目录'); return; }
-    if (!window.confirm('打包下载该目录？\n' + fullPath + '\n\n目录较大时服务器需要一些时间生成 zip，下载将由浏览器下载管理器负责。')) return;
+    if (!fullPath) { var ds = $('dl-status'); if (ds) ds.textContent = '请先填写或点「浏览目录」选择要下载的目录'; return; }
     var a = document.createElement('a');
     a.href = '/folder_download?token=' + encodeURIComponent(token) + '&path=' + encodeURIComponent(fullPath);
-    a.target = '_blank';
-    a.rel = 'noopener';
     a.download = '';
     document.body.appendChild(a);
     a.click();
     setTimeout(function () { if (a.parentNode) a.parentNode.removeChild(a); }, 500);
+    var ds2 = $('dl-status'); if (ds2) ds2.textContent = '已开始打包下载 ' + fullPath + '，请留意浏览器下载任务';
     toast('已交给浏览器下载目录打包文件（保存位置见浏览器下载目录）');
   }
   on($('dir-dl-cur'), 'click', function () {
@@ -11321,6 +11751,1446 @@ body.fs #q2-hud { top: calc(96px + env(safe-area-inset-top)); left: 12px; z-inde
 
     // 初始静默拉一次历史列表（不弹任何气泡）
     setTimeout(function () { try { loadList(); } catch (e) {} }, 1800);
+  })();
+
+  /* ===== p2/sysstudio.js ===== */
+  /* ==========================================================================
+   * v4.19 · 菜单整合折叠 + 电源与死按钮修复 + 横幅气泡高度自定义 + 双向对话聊天
+   * 铁律：全程不调用中央 toast 遮挡画面；不调用原生 confirm/prompt（手机浏览器会拦截）。
+   * ======================================================================== */
+  (function initSysStudio() {
+    if (window.__pcmSysStudioLoaded) return;
+    window.__pcmSysStudioLoaded = true;
+
+    function byId(id) {
+      try { if (typeof $ === 'function') return $(id); } catch (e) {}
+      return document.getElementById(id);
+    }
+    function authToken() {
+      try { if (typeof token !== 'undefined' && token) return token; } catch (e) {}
+      try { return new URLSearchParams(location.search).get('token') || ''; } catch (e) { return ''; }
+    }
+    function apiUrl(path) {
+      return path + (path.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(authToken());
+    }
+    function sendWs(obj) {
+      try {
+        if (typeof ws !== 'undefined' && ws && ws.readyState === 1) {
+          if (typeof send === 'function') { send(obj); return true; }
+          ws.send(JSON.stringify(obj));
+          return true;
+        }
+      } catch (e) { console.error('[sendWs] error:', e); }
+      return false;
+    }
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function lsGet(k, def) {
+      try { var v = localStorage.getItem(k); return v == null ? def : JSON.parse(v); } catch (e) { return def; }
+    }
+    function lsSet(k, v) {
+      try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+    }
+    function setSt(id, text, tone) {
+      var el = byId(id);
+      if (!el) return;
+      el.textContent = text || '';
+      el.className = 'pw-status' + (tone ? ' ' + tone : '');
+    }
+    function bindTap(id, fn) {
+      var el = byId(id);
+      if (!el) return;
+      el.onclick = function (e) {
+        if (e && e.preventDefault) e.preventDefault();
+        try { fn.call(el, e); } catch (err) { console.error('[sysstudio]', id, err && err.stack ? err.stack : err); }
+      };
+    }
+
+    /* ================= 1. 非阻塞内联确认浮条（替代全站原生 confirm） ================= */
+    var cfmState = { onOk: null, timer: null };
+    window.pcmConfirm = function (msg, onOk) {
+      var box = byId('pcm-inline-cfm');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'pcm-inline-cfm';
+        box.className = 'hidden';
+        box.innerHTML = '<div class="pcm-cfm-txt" id="pcm-cfm-txt"></div>' +
+          '<div class="pcm-cfm-btns"><button type="button" id="pcm-cfm-no">取消</button>' +
+          '<button type="button" class="ok" id="pcm-cfm-yes">确认执行</button></div>';
+        (document.body || document.documentElement).appendChild(box);
+      }
+      byId('pcm-cfm-txt').textContent = String(msg || '确定执行该操作吗？');
+      cfmState.onOk = typeof onOk === 'function' ? onOk : null;
+      box.classList.remove('hidden');
+      byId('pcm-cfm-yes').onclick = function () { window.pcmCloseConfirm(true); };
+      byId('pcm-cfm-no').onclick = function () { window.pcmCloseConfirm(false); };
+      if (cfmState.timer) clearTimeout(cfmState.timer);
+      cfmState.timer = setTimeout(function () { window.pcmCloseConfirm(false); }, 12000);
+    };
+    window.pcmCloseConfirm = function (ok) {
+      var box = byId('pcm-inline-cfm');
+      if (box) box.classList.add('hidden');
+      if (cfmState.timer) { clearTimeout(cfmState.timer); cfmState.timer = null; }
+      var fn = cfmState.onOk;
+      cfmState.onOk = null;
+      if (ok && fn) { try { fn(); } catch (e) {} }
+    };
+
+    /* ================= 2. 系统页五大分类 + 控制页三大分类 ================= */
+    var SYS_CATS = ['common', 'interact', 'files', 'record', 'manage'];
+    var curSysCat = lsGet('pcm_sys_cat', 'common');
+    if (SYS_CATS.indexOf(curSysCat) < 0) curSysCat = 'common';
+
+    function switchSysCat(cat, scrollTopToo) {
+      if (SYS_CATS.indexOf(cat) < 0) cat = 'common';
+      curSysCat = cat;
+      lsSet('pcm_sys_cat', cat);
+      var tabs = document.querySelectorAll('#sys-subnav [data-syscat-tab]');
+      for (var i = 0; i < tabs.length; i++) {
+        tabs[i].classList.toggle('on', tabs[i].getAttribute('data-syscat-tab') === cat);
+      }
+      var cards = document.querySelectorAll('#view-system > [data-syscat]');
+      for (var j = 0; j < cards.length; j++) {
+        var match = cards[j].getAttribute('data-syscat') === cat;
+        cards[j].setAttribute('data-cat-hidden', match ? '0' : '1');
+        cards[j].style.display = match ? '' : 'none';
+      }
+      var cbtn = byId('sys-collapse');
+      if (cbtn) syncSysCollapseBtn();
+      if (scrollTopToo) {
+        var view = byId('view-system');
+        if (view) view.scrollTop = 0;
+      }
+    }
+
+    function visibleSysCards() {
+      var all = document.querySelectorAll('#view-system > [data-syscat]');
+      var out = [];
+      for (var i = 0; i < all.length; i++) {
+        if (all[i].getAttribute('data-syscat') === curSysCat) out.push(all[i]);
+      }
+      return out;
+    }
+
+    function syncSysCollapseBtn() {
+      var cards = visibleSysCards();
+      var anyOpen = false;
+      for (var i = 0; i < cards.length; i++) {
+        if (!cards[i].classList.contains('collapsed')) { anyOpen = true; break; }
+      }
+      var btn = byId('sys-collapse');
+      if (btn) {
+        btn.textContent = anyOpen ? '收起' : '展开';
+        btn.classList.toggle('on', !anyOpen);
+      }
+    }
+
+    var sysTabs = document.querySelectorAll('#sys-subnav [data-syscat-tab]');
+    for (var st = 0; st < sysTabs.length; st++) {
+      sysTabs[st].onclick = null; // 清掉基线滚动锚点绑定
+      (function (btn) {
+        btn.addEventListener('click', function (e) {
+          if (e && e.preventDefault) e.preventDefault();
+          e.stopPropagation();
+          switchSysCat(btn.getAttribute('data-syscat-tab'), true);
+        }, true);
+      })(sysTabs[st]);
+    }
+    var sysFoldBtn = byId('sys-collapse');
+    if (sysFoldBtn) {
+      sysFoldBtn.onclick = function (e) {
+        if (e && e.preventDefault) e.preventDefault();
+        var cards = visibleSysCards();
+        var anyOpen = false;
+        for (var i = 0; i < cards.length; i++) {
+          if (!cards[i].classList.contains('collapsed')) { anyOpen = true; break; }
+        }
+        for (var j = 0; j < cards.length; j++) {
+          cards[j].classList.toggle('collapsed', anyOpen);
+        }
+        syncSysCollapseBtn();
+      };
+    }
+    // 卡片标题点击折叠时同步右上角「收起/展开」按钮文案
+    var sysTitles = document.querySelectorAll('#view-system > [data-syscat] > .section-title');
+    for (var ti = 0; ti < sysTitles.length; ti++) {
+      sysTitles[ti].addEventListener('click', function () { setTimeout(syncSysCollapseBtn, 0); });
+    }
+    switchSysCat(curSysCat, false);
+
+    // 控制页三组分类
+    var CTRL_CATS = ['kb', 'demo', 'misc'];
+    var curCtrlCat = lsGet('pcm_ctrl_cat', 'kb');
+    if (CTRL_CATS.indexOf(curCtrlCat) < 0) curCtrlCat = 'kb';
+
+    function switchCtrlCat(cat) {
+      if (CTRL_CATS.indexOf(cat) < 0) cat = 'kb';
+      curCtrlCat = cat;
+      lsSet('pcm_ctrl_cat', cat);
+      var tabs = document.querySelectorAll('#ctrl-subnav [data-ctrlcat-tab]');
+      for (var i = 0; i < tabs.length; i++) {
+        tabs[i].classList.toggle('on', tabs[i].getAttribute('data-ctrlcat-tab') === cat);
+      }
+      var cards = document.querySelectorAll('#view-control [data-ctrlcat]');
+      for (var j = 0; j < cards.length; j++) {
+        var match = cards[j].getAttribute('data-ctrlcat') === cat;
+        cards[j].setAttribute('data-ctrl-hidden', match ? '0' : '1');
+        cards[j].style.display = match ? '' : 'none';
+      }
+    }
+    var ctrlTabs = document.querySelectorAll('#ctrl-subnav [data-ctrlcat-tab]');
+    for (var ct = 0; ct < ctrlTabs.length; ct++) {
+      (function (btn) {
+        btn.addEventListener('click', function (e) {
+          if (e && e.preventDefault) e.preventDefault();
+          switchCtrlCat(btn.getAttribute('data-ctrlcat-tab'));
+        });
+      })(ctrlTabs[ct]);
+    }
+    switchCtrlCat(curCtrlCat);
+
+    function switchMainView(viewId) {
+      try {
+        if (typeof showView === 'function') { showView(viewId); return; }
+      } catch (e) {}
+      var t = document.querySelector('.tab[data-view="' + viewId + '"]');
+      if (t) t.click();
+    }
+
+    bindTap('sys-go-draw', function () {
+      switchMainView('view-control');
+      switchCtrlCat('misc');
+      var sec = byId('sec-draw');
+      if (sec) { sec.classList.remove('collapsed'); sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    });
+    bindTap('ctrl-go-banner', function () {
+      switchMainView('view-system');
+      switchSysCat('interact', false);
+      var sec = byId('sec-broadcast');
+      if (sec) {
+        sec.classList.remove('collapsed');
+        setTimeout(function () { sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 40);
+      }
+    });
+    bindTap('ctrl-go-chat', function () { openChatPanel(); });
+
+    /* ================= 3. 电源与屏幕（真实回执 + 内联确认，零 confirm / 零 toast） ================= */
+    var powerDelay = 15;
+    var pendingPower = null;
+    var powerLabels = {
+      lock: '锁屏', display_off: '息屏', sleep: '睡眠', logout: '注销账户',
+      shutdown: '关机', reboot: '重启', cancel_shutdown: '取消关机'
+    };
+
+    function hidePowerConfirm() {
+      pendingPower = null;
+      var box = byId('power-confirm-box');
+      if (box) box.classList.add('hidden');
+    }
+
+    function execPowerNow(action) {
+      hidePowerConfirm();
+      setSt('power-status', '正在下发「' + (powerLabels[action] || action) + '」指令…', 'busy');
+      sendWs({ type: 'exec', action: action, delay: powerDelay });
+    }
+
+    function triggerPower(action) {
+      if (action === 'shutdown' || action === 'reboot' || action === 'logout') {
+        var box = byId('power-confirm-box');
+        if (pendingPower === action && box && !box.classList.contains('hidden')) {
+          execPowerNow(action);
+          return;
+        }
+        pendingPower = action;
+        var txt = '';
+        if (action === 'logout') txt = '确定要注销当前 Windows 账户吗？未保存的文档可能丢失。';
+        else txt = '确定让电脑在 ' + powerDelay + ' 秒后' + powerLabels[action] + '吗？（期间可点「取消关机」撤回）';
+        byId('power-confirm-text').textContent = txt;
+        var yes = byId('power-confirm-yes');
+        if (yes) yes.textContent = '确认' + powerLabels[action];
+        box.classList.remove('hidden');
+        return;
+      }
+      execPowerNow(action);
+    }
+
+    ['act-lock:lock', 'act-display-off:display_off', 'act-sleep:sleep',
+     'act-reboot:reboot', 'act-shutdown:shutdown', 'act-cancel:cancel_shutdown',
+     'act-logout:logout'].forEach(function (pair) {
+      var kv = pair.split(':');
+      bindTap(kv[0], function () { triggerPower(kv[1]); });
+    });
+    bindTap('power-confirm-yes', function () {
+      var act = pendingPower;
+      if (act) execPowerNow(act);
+    });
+    bindTap('power-confirm-no', hidePowerConfirm);
+
+    var delayBtns = document.querySelectorAll('#power-delay-seg button[data-delay]');
+    for (var db = 0; db < delayBtns.length; db++) {
+      (function (b) {
+        b.onclick = function (e) {
+          if (e && e.preventDefault) e.preventDefault();
+          powerDelay = parseInt(b.getAttribute('data-delay'), 10) || 15;
+          for (var j = 0; j < delayBtns.length; j++) delayBtns[j].classList.toggle('on', delayBtns[j] === b);
+        };
+      })(delayBtns[db]);
+    }
+
+    var blackoutOn = false;
+    var privacyLocalOn = false;
+    bindTap('act-blackout', function () {
+      blackoutOn = !blackoutOn;
+      this.classList.toggle('on', blackoutOn);
+      this.textContent = blackoutOn ? '关闭黑屏' : '开启黑屏';
+      sendWs({ type: 'blackout', on: blackoutOn });
+      setSt('power-status', blackoutOn ? '正在开启电脑黑屏（电脑上按 Esc 可立即恢复）…' : '正在恢复电脑画面…', 'busy');
+    });
+    bindTap('act-privacy', function () {
+      privacyLocalOn = !privacyLocalOn;
+      blackoutOn = privacyLocalOn;
+      var bb = byId('act-blackout');
+      if (bb) { bb.classList.toggle('on', blackoutOn); bb.textContent = blackoutOn ? '关闭黑屏' : '开启黑屏'; }
+      this.classList.toggle('on', privacyLocalOn);
+      this.textContent = privacyLocalOn ? '解除隐私屏' : '开启隐私屏';
+      sendWs({ type: 'blackout', on: privacyLocalOn });
+      sendWs({ type: 'input_lock', on: privacyLocalOn });
+      setSt('power-status', privacyLocalOn ? '隐私屏已开启：电脑黑屏 + 屏蔽本机键鼠（手机照常控制）' : '隐私屏已解除', 'ok');
+    });
+    window.__pcmSyncPrivacyOff = function () {
+      privacyLocalOn = false;
+      var p = byId('act-privacy');
+      if (p) { p.classList.remove('on'); p.textContent = '开启隐私屏'; }
+    };
+
+    /* ================= 4. 打开/剪贴板/输入锁/摄像头检测/重拉画面 ================= */
+    function doOpenTarget() {
+      var inp = byId('open-target');
+      var t = inp ? inp.value.trim() : '';
+      if (!t) { setSt('open-status', '请先输入网址、程序名或文件路径', 'err'); return; }
+      setSt('open-status', '正在让电脑打开：' + t + '…', 'busy');
+      sendWs({ type: 'open_path', target: t });
+    }
+    function doSendClip() {
+      var inp = byId('clip-text');
+      var t = inp ? inp.value : '';
+      if (!t) { setSt('open-status', '请输入要发送到电脑剪贴板的文字', 'err'); return; }
+      setSt('open-status', '正在写入电脑剪贴板…', 'busy');
+      sendWs({ type: 'clipboard', text: t });
+    }
+    bindTap('act-open', doOpenTarget);
+    bindTap('act-clip', doSendClip);
+    if (byId('open-target')) byId('open-target').addEventListener('keydown', function (e) { if (e.key === 'Enter') doOpenTarget(); });
+    if (byId('clip-text')) byId('clip-text').addEventListener('keydown', function (e) { if (e.key === 'Enter') doSendClip(); });
+
+    bindTap('clip-read', function () {
+      sendWs({ type: 'get_clipboard' });
+      setSt('open-status', '正在读取电脑剪贴板…', 'busy');
+    });
+    bindTap('clip-copy', function () {
+      var res = byId('clip-result');
+      var t = res ? res.value : '';
+      if (!t) { setSt('open-status', '没有可复制的剪贴板内容，先点「读取电脑剪贴板」', 'err'); return; }
+      function done() { setSt('open-status', '已复制到手机剪贴板', 'ok'); }
+      function fallback() {
+        if (res) { res.focus(); res.select(); }
+        try { document.execCommand('copy'); done(); } catch (e) { setSt('open-status', '复制失败，请长按输入框手动复制', 'err'); }
+      }
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(t).then(done, fallback);
+      } else fallback();
+    });
+
+    // 输入锁
+    var inputLockOn = false;
+    window.updateInputLockUI = function () {
+      try { if (window.__pcmInputLockPrev != null) inputLockOn = !!window.__pcmInputLockPrev; } catch (e) {}
+      var btn = byId('input-lock-btn');
+      var st = byId('input-lock-state');
+      if (btn) {
+        btn.textContent = inputLockOn ? '解除输入锁（恢复键鼠）' : '开启输入锁';
+        btn.classList.toggle('danger', inputLockOn);
+        btn.classList.toggle('primary', !inputLockOn);
+      }
+      if (st && (st.textContent === '未开启' || st.textContent.indexOf('已开启') === 0)) {
+        st.textContent = inputLockOn ? '已开启（10 分钟后自动解除，手机远程不受影响）' : '未开启';
+      }
+    };
+    bindTap('input-lock-btn', function () {
+      var next = !inputLockOn;
+      sendWs({ type: 'input_lock', on: next });
+      setTimeout(function () { sendWs({ type: 'input_lock_query' }); }, 400);
+    });
+
+    // 摄像头检测：按钮状态与结果框联动，零 toast（基线 toast 已由 merge.py REPL 移除）
+    bindTap('cam-probe-btn', function () {
+      var btn = this;
+      btn.disabled = true;
+      btn.textContent = '检测中…';
+      var res = byId('cam-probe-result');
+      if (res) res.textContent = '正在检测电脑摄像头设备、隐私开关与占用情况，约需几秒…';
+      sendWs({ type: 'camera_probe' });
+      var mo = null;
+      if (res && typeof MutationObserver === 'function') {
+        mo = new MutationObserver(function () {
+          if (res.textContent.indexOf('正在检测') !== 0) {
+            btn.disabled = false;
+            btn.textContent = '重新检测';
+            if (mo) mo.disconnect();
+          }
+        });
+        mo.observe(res, { childList: true, characterData: true, subtree: true });
+      }
+      setTimeout(function () {
+        btn.disabled = false;
+        if (btn.textContent === '检测中…') btn.textContent = '重新检测';
+        if (mo) mo.disconnect();
+      }, 10000);
+    });
+
+    // 控制页「重新拉画面」
+    bindTap('act-resync', function () {
+      var btn = this;
+      sendWs({ type: 'resync' });
+      try { sendWs({ type: 'stream_ctrl', on: true }); } catch (e) {}
+      btn.textContent = '已请求刷新';
+      btn.classList.add('on');
+      setTimeout(function () { btn.textContent = '重新拉画面'; btn.classList.remove('on'); }, 1800);
+    });
+
+    // 定时存证与清理旧存证改为内联提示（不用原生 confirm/toast）
+    ['proof-off', 'proof-5', 'proof-15', 'proof-30'].forEach(function (id) {
+      var el = byId(id);
+      if (!el) return;
+      var secMap = { 'proof-off': 0, 'proof-5': 300, 'proof-15': 900, 'proof-30': 1800 };
+      el.onclick = function () {
+        var sec = secMap[id] || 0;
+        sendWs({ type: 'proof_interval', seconds: sec });
+        var lbl = sec === 0 ? '已关闭定时存证' : ('已开启每 ' + (sec / 60) + ' 分钟自动存证');
+        var st = byId('proof-timer-inline-st');
+        if (!st) {
+          st = document.createElement('div');
+          st.id = 'proof-timer-inline-st';
+          st.className = 'pw-status';
+          el.parentNode.parentNode.appendChild(st);
+        }
+        st.textContent = lbl;
+        st.className = 'pw-status ok';
+      };
+    });
+    bindTap('btn-proof-clean', function () {
+      window.pcmConfirm('清理超过 7 天的旧存证图片？（当天的不会删）', function () {
+        fetch(apiUrl('/proof_cleanup'), { method: 'POST' })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            var gs = byId('proof-grid');
+            if (gs && typeof loadProof === 'function') { try { loadProof(); } catch (e) {} }
+            var st = byId('proof-clean-st');
+            if (!st && gs) {
+              st = document.createElement('div'); st.id = 'proof-clean-st'; st.className = 'pw-status';
+              gs.parentNode.insertBefore(st, gs);
+            }
+            if (st) { st.textContent = d.ok ? ('已清理 ' + (d.deleted || 0) + ' 张旧存证') : '清理失败，请稍后再试'; st.className = 'pw-status ' + (d.ok ? 'ok' : 'err'); }
+          })
+          .catch(function () {
+            var st = byId('proof-clean-st');
+            if (st) { st.textContent = '清理请求失败（网络异常）'; st.className = 'pw-status err'; }
+          });
+      });
+    });
+
+    /* ================= 5. 声音页：上传音频（自动转 WAV）+ 播放控制 + 按住说话 ================= */
+    var audioLoopOn = false;
+    var audioPaused = false;
+
+    // Float32 PCM -> 16-bit 单声道 WAV Blob
+    function pcmToWavBlob(chunks, sampleRate) {
+      var total = 0, i;
+      for (i = 0; i < chunks.length; i++) total += chunks[i].length;
+      var buf = new ArrayBuffer(44 + total * 2);
+      var view = new DataView(buf);
+      function ws(off, s) { for (var k = 0; k < s.length; k++) view.setUint8(off + k, s.charCodeAt(k)); }
+      ws(0, 'RIFF'); view.setUint32(4, 36 + total * 2, true); ws(8, 'WAVE');
+      ws(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+      ws(36, 'data'); view.setUint32(40, total * 2, true);
+      var off = 44;
+      for (i = 0; i < chunks.length; i++) {
+        var c = chunks[i];
+        for (var j = 0; j < c.length; j++) {
+          var v = Math.max(-1, Math.min(1, c[j]));
+          view.setInt16(off, v < 0 ? v * 0x8000 : v * 0x7FFF, true);
+          off += 2;
+        }
+      }
+      return new Blob([buf], { type: 'audio/wav' });
+    }
+
+    // 把浏览器能解码的任意音频文件（含 webm/ogg）转成 WAV Blob；不支持解码时原样返回
+    function ensureWavBlob(file) {
+      var ext = (file.name.split('.').pop() || '').toLowerCase();
+      if (['wav', 'mp3', 'wma', 'm4a', 'ogg', 'flac', 'aac'].indexOf(ext) >= 0 && ext !== 'webm') {
+        return Promise.resolve({ blob: file, name: file.name });
+      }
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return Promise.resolve({ blob: file, name: file.name });
+      return file.arrayBuffer().then(function (ab) {
+        var ctx = new AC();
+        return new Promise(function (resolve, reject) {
+          ctx.decodeAudioData(ab, function (audioBuf) {
+            try {
+              var ch0 = audioBuf.getChannelData(0);
+              var chs = [ch0];
+              if (audioBuf.numberOfChannels > 1) {
+                // 混成单声道，MCI 播放最兼容
+                var ch1 = audioBuf.getChannelData(1);
+                var mono = new Float32Array(ch0.length);
+                for (var k = 0; k < ch0.length; k++) mono[k] = (ch0[k] + ch1[k]) * 0.5;
+                chs = [mono];
+              }
+              var wav = pcmToWavBlob(chs, audioBuf.sampleRate);
+              try { ctx.close(); } catch (e) {}
+              var base = file.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'audio';
+              resolve({ blob: wav, name: base + '.wav' });
+            } catch (err) { reject(err); }
+          }, function (err) { try { ctx.close(); } catch (e) {} reject(err || new Error('decode failed')); });
+        });
+      }).catch(function () { return { blob: file, name: file.name }; });
+    }
+
+    function uploadAudioBlob(blob, filename) {
+      var fd = new FormData();
+      fd.append('file', blob, filename);
+      return fetch(apiUrl('/upload_audio'), { method: 'POST', body: fd })
+        .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); })
+        .then(function (res) {
+          if (res.status !== 200 || !res.body || !res.body.ok) {
+            throw new Error((res.body && (res.body.error || res.body.message)) || ('HTTP ' + res.status));
+          }
+          return res.body;
+        });
+    }
+
+    window.loadAudioList = function () {
+      fetch(apiUrl('/audio_list'))
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          var box = byId('audio-list');
+          if (!box) return;
+          box.innerHTML = '';
+          var files = d.files || [];
+          if (d.state) applyAudioState(d.state);
+          if (!files.length) {
+            var empty = document.createElement('div');
+            empty.className = 'pw-status';
+            empty.textContent = '还没有上传过音频。在上方选一个音频文件，点「上传并播放」试试。';
+            box.appendChild(empty);
+            return;
+          }
+          files.slice(0, 20).forEach(function (f) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'base audio-item-btn';
+            var mb = (f.size / 1048576).toFixed(1);
+            b.textContent = '▶  ' + f.name + '  (' + mb + ' MB)';
+            b.style.marginBottom = '6px';
+            b.onclick = function () {
+              setSt('audio-status', '正在电脑播放：' + f.name, 'busy');
+              audioPaused = false;
+              sendWs({ type: 'audio_play', name: f.name, loop: audioLoopOn, volume: byId('audio-vol') ? Number(byId('audio-vol').value) : 80 });
+            };
+            box.appendChild(b);
+          });
+        })
+        .catch(function () {
+          setSt('audio-status', '音频列表读取失败，请检查连接', 'err');
+        });
+    };
+
+    function applyAudioState(m) {
+      if (!m) return;
+      var playing = !!m.playing;
+      var paused = !!m.paused;
+      audioPaused = playing && paused;
+      if (m.loop != null) audioLoopOn = !!m.loop;
+      var name = m.name || '';
+      var txt = '未播放';
+      if (playing && paused) txt = '已暂停：' + name;
+      else if (playing) txt = '正在电脑播放：' + name + (audioLoopOn ? '（循环中）' : '');
+      setSt('audio-status', txt, playing ? 'ok' : '');
+      var pb = byId('audio-pause');
+      if (pb) pb.textContent = audioPaused ? '继续' : '暂停';
+      var lb = byId('audio-loop');
+      if (lb) {
+        lb.textContent = audioLoopOn ? '循环: 开' : '循环: 关';
+        lb.classList.toggle('on', audioLoopOn);
+      }
+    }
+    window.updateAudioUI = function () {
+      try { if (typeof audioState !== 'undefined' && audioState) applyAudioState(audioState); } catch (e) {}
+    };
+
+    bindTap('audio-upload', function () {
+      var fi = byId('audio-file');
+      var f = fi && fi.files && fi.files[0];
+      if (!f) { setSt('audio-status', '请先点上方选择音频文件（mp3 / wav / m4a / ogg 等均可）', 'err'); return; }
+      var btn = this;
+      btn.disabled = true;
+      setSt('audio-status', '正在上传并转换音频到电脑…', 'busy');
+      ensureWavBlob(f).then(function (pack) {
+        return uploadAudioBlob(pack.blob, pack.name);
+      }).then(function (res) {
+        btn.disabled = false;
+        audioPaused = false;
+        sendWs({ type: 'audio_play', name: res.name, loop: audioLoopOn, volume: byId('audio-vol') ? Number(byId('audio-vol').value) : 80 });
+        setSt('audio-status', '已上传，正在电脑播放：' + res.name, 'ok');
+        window.loadAudioList();
+      }).catch(function (err) {
+        btn.disabled = false;
+        setSt('audio-status', '上传失败：' + err.message, 'err');
+      });
+    });
+
+    bindTap('audio-pause', function () {
+      audioPaused = !audioPaused;
+      sendWs({ type: audioPaused ? 'audio_pause' : 'audio_resume' });
+      this.textContent = audioPaused ? '继续' : '暂停';
+    });
+    bindTap('audio-stop', function () {
+      audioPaused = false;
+      sendWs({ type: 'audio_stop' });
+      setSt('audio-status', '已停止播放', '');
+    });
+    bindTap('audio-loop', function () {
+      audioLoopOn = !audioLoopOn;
+      sendWs({ type: 'audio_loop', loop: audioLoopOn });
+      applyAudioState({ playing: false, loop: audioLoopOn });
+      setSt('audio-status', audioLoopOn ? '已开启循环播放（下次播放或当前曲目生效）' : '已关闭循环播放', '');
+    });
+    bindTap('audio-force-stop', function () {
+      audioPaused = false;
+      sendWs({ type: 'audio_force_stop' });
+      setSt('audio-status', '已强制停止所有电脑端音频', '');
+    });
+    if (byId('audio-vol')) {
+      byId('audio-vol').addEventListener('input', function () {
+        var v = byId('audio-vol-val');
+        if (v) v.textContent = this.value;
+      });
+      byId('audio-vol').addEventListener('change', function () {
+        sendWs({ type: 'audio_volume', level: Number(this.value) });
+      });
+    }
+
+    // 按住说话：Web Audio 采集 PCM 直接编码成 16-bit WAV 上传，电脑用原生 MCI 播放（免装 ffmpeg）
+    var talk = { active: false, stream: null, ctx: null, proc: null, src: null, chunks: [], startTs: 0 };
+    var talkBtn = byId('talk-btn');
+    if (talkBtn) {
+      var startTalk = function (e) {
+        if (e && e.preventDefault) e.preventDefault();
+        if (talk.active) return;
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !AC) {
+          var hh = byId('https-hint');
+          if (hh) hh.textContent = '当前浏览器未开放麦克风（非 HTTPS 环境常被限制）。可先用「系统 → 互动 → 语音喊话」输入文字让电脑念出来！';
+          setSt('audio-status', '麦克风不可用，建议改用「语音喊话」', 'err');
+          return;
+        }
+        navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
+          var ctx = new AC();
+          var src = ctx.createMediaStreamSource(stream);
+          var proc = ctx.createScriptProcessor(4096, 1, 1);
+          talk.chunks = [];
+          proc.onaudioprocess = function (ev) {
+            if (talk.active) talk.chunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+          };
+          src.connect(proc);
+          proc.connect(ctx.destination);
+          talk.active = true;
+          talk.stream = stream; talk.ctx = ctx; talk.proc = proc; talk.src = src;
+          talk.startTs = Date.now();
+          talkBtn.classList.add('recording');
+          talkBtn.textContent = '🔴 正在录音… 松开电脑播放';
+          setSt('audio-status', '正在录音，松开手指后自动发到电脑播放', 'busy');
+        }).catch(function (err) {
+          setSt('audio-status', '麦克风授权失败：' + (err && err.name || '权限被拒绝'), 'err');
+          var hh = byId('https-hint');
+          if (hh) hh.textContent = '请允许浏览器使用麦克风；若浏览器不支持网页录音，可用旁边的「语音喊话」（文字转语音）。';
+        });
+      };
+      var stopTalk = function (e) {
+        if (!talk.active) return;
+        if (e && e.preventDefault) e.preventDefault();
+        talk.active = false;
+        var dur = (Date.now() - talk.startTs) / 1000;
+        var chunks = talk.chunks.slice();
+        try { talk.proc.disconnect(); talk.src.disconnect(); talk.ctx.close(); } catch (err) {}
+        if (talk.stream) { talk.stream.getTracks().forEach(function (t) { t.stop(); }); }
+        talkBtn.classList.remove('recording');
+        talkBtn.textContent = '🎤 按住说话';
+        if (dur < 0.3 || !chunks.length) {
+          setSt('audio-status', '按住时间太短啦，请按住说话 1 秒以上再松开', 'err');
+          return;
+        }
+        setSt('audio-status', '录音完成（' + dur.toFixed(1) + ' 秒），正在发到电脑播放…', 'busy');
+        var wav = pcmToWavBlob(chunks, talk.ctx.sampleRate || 44100);
+        uploadAudioBlob(wav, 'talk-' + Date.now() + '.wav').then(function (res) {
+          sendWs({ type: 'audio_play', name: res.name, loop: false, volume: byId('audio-vol') ? Number(byId('audio-vol').value) : 80 });
+          setSt('audio-status', '电脑正在播放你刚才说的话（' + dur.toFixed(1) + ' 秒）', 'ok');
+        }).catch(function (err) {
+          setSt('audio-status', '语音发送失败：' + err.message, 'err');
+        });
+      };
+      talkBtn.addEventListener('pointerdown', startTalk);
+      window.addEventListener('pointerup', stopTalk);
+      talkBtn.addEventListener('pointercancel', stopTalk);
+      talkBtn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    }
+
+    /* ================= 6. 屏幕横幅 & 气泡自定义 ================= */
+    var BC_TEMPLATES = {
+      dark_gold:     { label: '黑金质感', bg: '#14161f', color: '#f5d78e', border_color: '#d4af6a', alpha: 95, font_size: 36, bold: true,  border_width: 2 },
+      cyber_blue:    { label: '科技蓝光', bg: '#0b1c30', color: '#7ee8ff', border_color: '#24b5ff', alpha: 94, font_size: 36, bold: true,  border_width: 2 },
+      clean_light:   { label: '极简白玻', bg: '#f7f8fc', color: '#1f2430', border_color: '#d5dae6', alpha: 96, font_size: 34, bold: true,  border_width: 2 },
+      neon_pink:     { label: '霓虹甜酷', bg: '#241026', color: '#ff9de2', border_color: '#ff4fc3', alpha: 94, font_size: 36, bold: true,  border_width: 2 },
+      alert_red:     { label: '警示红',   bg: '#b91c1c', color: '#ffffff', border_color: '#fecaca', alpha: 96, font_size: 38, bold: true,  border_width: 2 },
+      mint_green:    { label: '薄荷清新', bg: '#0f2e25', color: '#6ef7b8', border_color: '#34d399', alpha: 94, font_size: 34, bold: true,  border_width: 2 },
+      sunset_orange: { label: '落日暖橙', bg: '#331a0c', color: '#ffcb6b', border_color: '#fb923c', alpha: 94, font_size: 36, bold: true,  border_width: 2 },
+      violet_dream:  { label: '赛博紫',   bg: '#1b1035', color: '#d8b4fe', border_color: '#a855f7', alpha: 94, font_size: 36, bold: true,  border_width: 2 }
+    };
+
+    var savedBc = lsGet('pcm_bc_cfg', {});
+    var bc = {
+      kind: 'marquee',
+      tpl: 'dark_gold',
+      icon: '',
+      pos: 'top',
+      color: BC_TEMPLATES.dark_gold.color,
+      bg: BC_TEMPLATES.dark_gold.bg,
+      border_color: BC_TEMPLATES.dark_gold.border_color,
+      border_width: 2,
+      alpha: 95,
+      font_size: 36,
+      bold: true,
+      speed: 6,
+      duration: 20,
+      click_close: true,
+      sound: false
+    };
+    for (var bk in savedBc) { if (Object.prototype.hasOwnProperty.call(bc, bk)) bc[bk] = savedBc[bk]; }
+    if (!BC_TEMPLATES[bc.tpl]) bc.tpl = 'dark_gold';
+
+    function hexToRgba(hex, alpha01) {
+      var h = String(hex || '#000000').replace('#', '');
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      var r = parseInt(h.slice(0, 2), 16) || 0, g = parseInt(h.slice(2, 4), 16) || 0, b = parseInt(h.slice(4, 6), 16) || 0;
+      return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha01 + ')';
+    }
+
+    var POPUP_POS_OPTS = [
+      ['top-right', '右上角'], ['bottom-right', '右下角'], ['top-left', '左上角'], ['bottom-left', '左下角'],
+      ['top-center', '正上方'], ['bottom-center', '正下方'], ['center', '屏幕正中']
+    ];
+    var OVERLAY_POS_OPTS = [['top', '顶部'], ['middle', '中间'], ['bottom', '底部']];
+    var DUR_OPTS = {
+      overlay: [[5, '5秒'], [10, '10秒'], [20, '20秒'], [60, '60秒'], [0, '常驻']],
+      popup: [[5, '5秒'], [10, '10秒'], [30, '30秒'], [60, '60秒'], [0, '常驻']]
+    };
+
+    function buildStaticChips() {
+      // 模板胶囊
+      var tplRow = byId('bc-tpl-row');
+      if (tplRow && !tplRow.children.length) {
+        Object.keys(BC_TEMPLATES).forEach(function (key) {
+          var t = BC_TEMPLATES[key];
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'bc-tpl-pill';
+          b.setAttribute('data-tpl', key);
+          b.innerHTML = '<span class="dot" style="background:' + t.bg + ';border-color:' + t.border_color + '"></span>' + t.label;
+          b.onclick = function () { applyTemplate(key); };
+          tplRow.appendChild(b);
+        });
+      }
+      // 颜色快捷色卡
+      var swColors = { color: ['#ffffff', '#f5d78e', '#7ee8ff', '#ff9de2', '#6ef7b8'], bg: ['#14161f', '#b91c1c', '#0b1c30', '#f7f8fc', '#1b1035'] };
+      ['color', 'bg'].forEach(function (field) {
+        var box = byId(field === 'color' ? 'bc-color-swatches' : 'bc-bg-swatches');
+        if (box && !box.children.length) {
+          swColors[field].forEach(function (c) {
+            var s = document.createElement('button');
+            s.type = 'button';
+            s.className = 'bc-swatch';
+            s.style.background = c;
+            s.setAttribute('data-c', c);
+            s.setAttribute('aria-label', c);
+            s.onclick = function () {
+              bc[field] = c;
+              saveBc();
+              renderBc();
+            };
+            box.appendChild(s);
+          });
+        }
+      });
+    }
+
+    function saveBc() { lsSet('pcm_bc_cfg', bc); }
+
+    function applyTemplate(key) {
+      var t = BC_TEMPLATES[key];
+      if (!t) return;
+      bc.tpl = key;
+      bc.bg = t.bg; bc.color = t.color; bc.border_color = t.border_color;
+      bc.alpha = t.alpha; bc.bold = t.bold; bc.border_width = t.border_width;
+      bc.font_size = bc.kind === 'popup' ? Math.max(20, Math.min(26, Math.round(t.font_size * 0.62))) : t.font_size;
+      saveBc();
+      renderBc();
+    }
+
+    function renderBc() {
+      buildStaticChips();
+      var isPop = bc.kind === 'popup';
+      var kindBtns = document.querySelectorAll('#bc-kind-seg button[data-bc-kind]');
+      for (var i = 0; i < kindBtns.length; i++) {
+        kindBtns[i].classList.toggle('on', kindBtns[i].getAttribute('data-bc-kind') === bc.kind);
+      }
+      var iconBtns = document.querySelectorAll('#bc-icon-row button[data-icon]');
+      for (var j = 0; j < iconBtns.length; j++) {
+        iconBtns[j].classList.toggle('on', iconBtns[j].getAttribute('data-icon') === bc.icon);
+      }
+      var tplBtns = document.querySelectorAll('#bc-tpl-row button[data-tpl]');
+      for (var k = 0; k < tplBtns.length; k++) {
+        tplBtns[k].classList.toggle('on', tplBtns[k].getAttribute('data-tpl') === bc.tpl);
+      }
+
+      // 位置胶囊
+      var posRow = byId('bc-pos-row');
+      var opts = isPop ? POPUP_POS_OPTS : OVERLAY_POS_OPTS;
+      if (posRow) {
+        var sig = (isPop ? 'pop' : 'ov') + ':' + bc.pos;
+        if (posRow.getAttribute('data-sig') !== sig) {
+          posRow.setAttribute('data-sig', sig);
+          posRow.innerHTML = '';
+          opts.forEach(function (p) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = p[1];
+            b.className = bc.pos === p[0] ? 'on' : '';
+            b.onclick = function () { bc.pos = p[0]; saveBc(); renderBc(); };
+            posRow.appendChild(b);
+          });
+        }
+      }
+      // 位置合法性检查（切换 kind 后自动纠正默认位置）
+      var validPos = opts.some(function (p) { return p[0] === bc.pos; });
+      if (!validPos) {
+        bc.pos = isPop ? 'top-right' : 'top';
+        if (posRow) posRow.removeAttribute('data-sig');
+        renderBc();
+        return;
+      }
+
+      // 时长胶囊
+      var durSeg = byId('bc-dur-seg');
+      var dOpts = isPop ? DUR_OPTS.popup : DUR_OPTS.overlay;
+      var dSig = (isPop ? 'p' : 'o') + ':' + bc.duration;
+      if (durSeg && durSeg.getAttribute('data-sig') !== dSig) {
+        durSeg.setAttribute('data-sig', dSig);
+        durSeg.innerHTML = '';
+        dOpts.forEach(function (d) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = d[1];
+          b.className = Number(bc.duration) === d[0] ? 'on' : '';
+          b.onclick = function () { bc.duration = d[0]; saveBc(); renderBc(); };
+          durSeg.appendChild(b);
+        });
+      }
+
+      // 控件值同步
+      function setVal(id, v) { var el = byId(id); if (el && el.value !== String(v)) el.value = v; }
+      setVal('bc-color', bc.color); setVal('bc-bg', bc.bg); setVal('bc-border-color', bc.border_color);
+      setVal('bc-font-size', bc.font_size); setVal('bc-alpha', bc.alpha);
+      setVal('bc-border-w', bc.border_width); setVal('bc-speed', bc.speed);
+      var fsVal = byId('bc-fs-val'); if (fsVal) fsVal.textContent = bc.font_size;
+      var alVal = byId('bc-alpha-val'); if (alVal) alVal.textContent = bc.alpha + '%';
+      var bwVal = byId('bc-bw-val'); if (bwVal) bwVal.textContent = bc.border_width;
+      var spVal = byId('bc-spd-val'); if (spVal) spVal.textContent = bc.speed;
+      var boldEl = byId('bc-bold'); if (boldEl) boldEl.checked = !!bc.bold;
+      var ccEl = byId('bc-click-close'); if (ccEl) ccEl.checked = !!bc.click_close;
+      var sndEl = byId('bc-sound'); if (sndEl) sndEl.checked = !!bc.sound;
+      var spRow = byId('bc-speed-row'); if (spRow) spRow.style.display = bc.kind === 'marquee' ? '' : 'none';
+      var sndWrap = byId('bc-sound-wrap'); if (sndWrap) sndWrap.style.display = isPop ? '' : 'none';
+
+      // 色卡高亮
+      ['color', 'bg'].forEach(function (field) {
+        var box = byId(field === 'color' ? 'bc-color-swatches' : 'bc-bg-swatches');
+        if (!box) return;
+        var sws = box.querySelectorAll('.bc-swatch');
+        for (var s = 0; s < sws.length; s++) sws[s].classList.toggle('on', sws[s].getAttribute('data-c').toLowerCase() === String(bc[field]).toLowerCase());
+      });
+
+      // 预览框
+      var pv = byId('bc-preview');
+      if (pv) pv.className = 'bc-preview' + (/bottom/.test(bc.pos || '') ? ' pos-bottom' : '');
+      var pvText = byId('bc-preview-text');
+      var pvIcon = byId('bc-preview-icon');
+      var inputVal = byId('popup-text') ? byId('popup-text').value : '';
+      if (pv) {
+        var prevFs = Math.max(10, Math.min(28, Math.round(bc.font_size * (isPop ? 0.52 : 0.36))));
+        pv.style.backgroundColor = hexToRgba(bc.bg, bc.alpha / 100);
+        pv.style.color = bc.color;
+        pv.style.border = bc.border_width > 0 ? (Math.max(1, Math.round(bc.border_width * 0.6)) + 'px solid ' + bc.border_color) : 'none';
+        pv.style.fontSize = prevFs + 'px';
+        pv.style.fontWeight = bc.bold ? '800' : '400';
+        pv.style.borderRadius = isPop ? '14px' : '8px';
+        var posStyle = { top: 'auto', bottom: 'auto', left: 'auto', right: 'auto', transform: 'none' };
+        var pad = 10;
+        if (!isPop) {
+          if (bc.pos === 'top') { posStyle.top = pad + 'px'; posStyle.left = '7%'; }
+          else if (bc.pos === 'bottom') { posStyle.bottom = pad + 'px'; posStyle.left = '7%'; }
+          else { posStyle.top = '50%'; posStyle.left = '7%'; posStyle.transform = 'translateY(-50%)'; }
+          if (posStyle.left !== 'auto') posStyle.right = '7%';
+          pv.style.maxWidth = '86%';
+          pv.style.padding = '5px 10px';
+        } else {
+          if (bc.pos.indexOf('top') === 0) posStyle.top = pad + 'px';
+          else if (bc.pos.indexOf('bottom') === 0) posStyle.bottom = pad + 'px';
+          else posStyle.top = '50%';
+          if (bc.pos.indexOf('left') >= 0) posStyle.left = pad + 'px';
+          else if (bc.pos.indexOf('right') >= 0) posStyle.right = pad + 'px';
+          else { posStyle.left = '50%'; posStyle.transform = 'translateX(-50%)'; }
+          if (bc.pos === 'center') posStyle.transform = 'translate(-50%,-50%)';
+          pv.style.maxWidth = '46%';
+          pv.style.padding = '5px 10px';
+        }
+        for (var pk in posStyle) { if (posStyle[pk] !== 'auto') pv.style[pk] = posStyle[pk]; else pv.style[pk] = 'auto'; }
+        pv.style.maxWidth = isPop ? '48%' : '86%';
+      }
+      if (pvText) pvText.textContent = inputVal.trim() || '预览文字效果';
+      if (pvIcon) pvIcon.textContent = bc.icon ? (bc.icon + ' ') : '';
+
+      var sendBtn = byId('popup-send');
+      if (sendBtn) sendBtn.textContent = bc.kind === 'marquee' ? '发送滚动横幅' : (bc.kind === 'static' ? '发送固定横幅' : '弹出气泡');
+    }
+
+    var kindSegBtns = document.querySelectorAll('#bc-kind-seg button[data-bc-kind]');
+    for (var kb = 0; kb < kindSegBtns.length; kb++) {
+      (function (b) {
+        b.onclick = function () {
+          bc.kind = b.getAttribute('data-bc-kind');
+          if (bc.kind === 'popup') {
+            bc.font_size = 22;
+            bc.duration = (bc.duration === 20) ? 5 : bc.duration;
+            if (OVERLAY_POS_OPTS.some(function (p) { return p[0] === bc.pos; })) bc.pos = 'top-right';
+          } else {
+            bc.font_size = BC_TEMPLATES[bc.tpl].font_size;
+            if (POPUP_POS_OPTS.some(function (p) { return p[0] === bc.pos; })) bc.pos = 'top';
+          }
+          saveBc();
+          renderBc();
+        };
+      })(kindSegBtns[kb]);
+    }
+    var iconBtns2 = document.querySelectorAll('#bc-icon-row button[data-icon]');
+    for (var ib = 0; ib < iconBtns2.length; ib++) {
+      (function (b) {
+        b.onclick = function () { bc.icon = b.getAttribute('data-icon') || ''; saveBc(); renderBc(); };
+      })(iconBtns2[ib]);
+    }
+    ['color', 'bg', 'border-color'].forEach(function (key) {
+      var idMap = { color: 'bc-color', bg: 'bc-bg', 'border-color': 'bc-border-color' };
+      var propMap = { color: 'color', bg: 'bg', 'border-color': 'border_color' };
+      var el = byId(idMap[key]);
+      if (el) el.addEventListener('input', function () { bc[propMap[key]] = this.value; saveBc(); renderBc(); });
+    });
+    var sliderBind = [
+      ['bc-font-size', 'font_size', 1], ['bc-alpha', 'alpha', 1], ['bc-border-w', 'border_width', 1], ['bc-speed', 'speed', 1]
+    ];
+    sliderBind.forEach(function (cfg) {
+      var el = byId(cfg[0]);
+      if (el) el.addEventListener('input', function () { bc[cfg[1]] = Number(this.value); saveBc(); renderBc(); });
+    });
+    if (byId('bc-bold')) byId('bc-bold').addEventListener('change', function () { bc.bold = this.checked; saveBc(); renderBc(); });
+    if (byId('bc-click-close')) byId('bc-click-close').addEventListener('change', function () { bc.click_close = this.checked; saveBc(); renderBc(); });
+    if (byId('bc-sound')) byId('bc-sound').addEventListener('change', function () { bc.sound = this.checked; saveBc(); renderBc(); });
+    if (byId('popup-text')) byId('popup-text').addEventListener('input', renderBc);
+    renderBc();
+
+    bindTap('popup-send', function () {
+      var text = byId('popup-text') ? byId('popup-text').value.trim() : '';
+      if (!text) { setSt('bc-status', '请先输入要显示在电脑屏幕上的文字', 'err'); return; }
+      var base = {
+        text: text, template: bc.tpl, pos: bc.pos, color: bc.color, bg: bc.bg,
+        border_color: bc.border_color, border_width: bc.border_width,
+        alpha: bc.alpha / 100, font_size: bc.font_size, bold: bc.bold, speed: bc.speed,
+        duration: bc.duration, icon: bc.icon, topmost: true, click_close: bc.click_close
+      };
+      if (bc.kind === 'popup') {
+        base.type = 'popup';
+        base.sound = bc.sound;
+        if (!sendWs(base)) { setSt('bc-status', '当前未连接到电脑，请稍候重连后再试', 'err'); return; }
+        setSt('bc-status', '正在向电脑发送气泡…', 'busy');
+      } else {
+        base.type = 'overlay';
+        base.mode = bc.kind;
+        if (!sendWs(base)) { setSt('bc-status', '当前未连接到电脑，请稍候重连后再试', 'err'); return; }
+        setSt('bc-status', '正在向电脑发送' + (bc.kind === 'marquee' ? '滚动' : '固定') + '横幅…', 'busy');
+      }
+    });
+    bindTap('bc-clear', function () {
+      sendWs({ type: 'notice_clear', kind: 'all' });
+      setSt('bc-status', '已发送清空指令，正在撤掉电脑上的横幅和气泡', 'ok');
+    });
+
+    // 语音喊话 & 定时提醒（内联状态，零 toast）
+    bindTap('tts-send', function () {
+      var el = byId('tts-text');
+      var t = el ? el.value.trim() : '';
+      if (!t) { setSt('tts-status', '先输入一句话再让电脑朗读', 'err'); return; }
+      sendWs({ type: 'tts', text: t });
+      setSt('tts-status', '已发送给电脑朗读…', 'busy');
+    });
+    if (byId('tts-text')) byId('tts-text').addEventListener('keydown', function (e) { if (e.key === 'Enter') { var b = byId('tts-send'); if (b) b.click(); } });
+    var ttsQuickBtns = document.querySelectorAll('#tts-quick-row button[data-tts]');
+    for (var tq = 0; tq < ttsQuickBtns.length; tq++) {
+      (function (b) {
+        b.onclick = function () {
+          var el = byId('tts-text');
+          if (el) { el.value = b.getAttribute('data-tts'); el.focus(); }
+        };
+      })(ttsQuickBtns[tq]);
+    }
+
+    function sendAlarmSec(sec) {
+      var el = byId('alarm-text');
+      var t = (el && el.value.trim()) ? el.value.trim() : '⏰ 时间到啦，记得起来活动一下';
+      sendWs({ type: 'alarm', delay: sec, text: t, sound: true, template: 'sunset_orange', icon: '⏰', font_size: 24, duration: 15 });
+      setSt('alarm-status', '正在设置提醒闹钟…', 'busy');
+    }
+    [['alarm-1', 60], ['alarm-5', 300], ['alarm-10', 600], ['alarm-30', 1800]].forEach(function (p) {
+      bindTap(p[0], function () { sendAlarmSec(p[1]); });
+    });
+    bindTap('alarm-custom-btn', function () {
+      var el = byId('alarm-custom-min');
+      var m = parseInt(el && el.value, 10) || 20;
+      m = Math.max(1, Math.min(720, m));
+      sendAlarmSec(m * 60);
+    });
+    bindTap('alarm-cancel-btn', function () { sendWs({ type: 'alarm_cancel' }); });
+
+    // 后端 action_ack / chat_history 统一分发入口
+    // 后端 type='toast' 推送的统一内联落点：绝不弹中央遮挡气泡，只写对应卡片的状态文字
+    window.__pcmOnServerToast = function (text) {
+      var t = String(text || '').trim();
+      if (!t) return;
+      if (t.indexOf('剪贴板') >= 0 || t.indexOf('同步') >= 0 && t.indexOf('剪贴') >= 0) {
+        setSt('open-status', t, 'ok');
+      } else if (/关机|重启|锁屏|息屏|睡眠|注销|黑屏|隐私/.test(t)) {
+        setSt('power-status', t, 'ok');
+      } else if (/朗读|TTS|语音/.test(t)) {
+        setSt('tts-status', t, 'ok');
+      } else if (/提醒|闹钟/.test(t)) {
+        setSt('alarm-status', t, 'ok');
+      } else if (/横幅|气泡|弹窗|字幕|浮窗/.test(t)) {
+        setSt('bc-status', t, 'ok');
+      } else if (/音频|播放|音量|音乐|文件/.test(t)) {
+        if (byId('audio-status')) setSt('audio-status', t, 'ok');
+      } else if (/存证/.test(t)) {
+        var st = byId('proof-clean-st');
+        if (st) { st.textContent = t; st.className = 'pw-status'; }
+      }
+      // 其他普通后台提示不弹窗，保持画面干净
+    };
+
+    window.__pcmSysAck = function (m) {
+      if (!m) return;
+      if (m.type === 'chat_history') {
+        mergeServerHistory(m.items || []);
+        return;
+      }
+      var k = m.kind;
+      if (k === 'power') setSt('power-status', m.text || '', m.ok ? 'ok' : 'err');
+      else if (k === 'open' || k === 'clipboard') setSt('open-status', m.text || '', m.ok ? 'ok' : 'err');
+      else if (k === 'blackout') {
+        if (m.ok) {
+          blackoutOn = /已开启/.test(m.text || '');
+          var bb = byId('act-blackout');
+          if (bb && m.text && m.text.indexOf('已开启') < 0) {
+            blackoutOn = false;
+            bb.classList.remove('on'); bb.textContent = '开启黑屏';
+          } else if (bb) {
+            bb.classList.toggle('on', blackoutOn); bb.textContent = blackoutOn ? '关闭黑屏' : '开启黑屏';
+          }
+        }
+        setSt('power-status', m.text || '', m.ok ? 'ok' : 'err');
+      } else if (k === 'overlay' || k === 'popup' || k === 'notice') setSt('bc-status', m.text || '', m.ok ? 'ok' : 'err');
+      else if (k === 'tts') setSt('tts-status', m.text || '', m.ok ? 'ok' : 'err');
+      else if (k === 'alarm') setSt('alarm-status', m.text || '', m.ok ? 'ok' : 'err');
+      else if (k === 'audio') setSt('audio-status', m.text || '', m.ok ? 'ok' : 'err');
+    };
+
+    /* ================= 7. 双向对话聊天（气泡 + 历史 + Emoji + 快捷短语 + 未读角标） ================= */
+    var chatMsgs = lsGet('pcm_chat_msgs_v2', []);
+    if (!Array.isArray(chatMsgs)) chatMsgs = [];
+    var chatSet = lsGet('pcm_chat_set_v2', {});
+    if (typeof chatSet.myNick !== 'string' || !chatSet.myNick) chatSet.myNick = '手机';
+    if (typeof chatSet.pcNick !== 'string' || !chatSet.pcNick) chatSet.pcNick = '电脑';
+    if (typeof chatSet.meColor !== 'string') chatSet.meColor = '#c9a86a';
+    if (chatSet.vibrate == null) chatSet.vibrate = true;
+    if (chatSet.sound == null) chatSet.sound = false;
+    var unreadCount = 0;
+    var bubbleNotifyOn = lsGet('pcm_chat_bubble_notify', true) !== false;
+    var chatPanelOpen = false;
+
+    function saveChatState() {
+      if (chatMsgs.length > 120) chatMsgs = chatMsgs.slice(-120);
+      lsSet('pcm_chat_msgs_v2', chatMsgs);
+      lsSet('pcm_chat_set_v2', chatSet);
+    }
+
+    function fmtTime(ts) {
+      var d = new Date(Number(ts) || Date.now());
+      var h = String(d.getHours()); if (h.length < 2) h = '0' + h;
+      var m = String(d.getMinutes()); if (m.length < 2) m = '0' + m;
+      return h + ':' + m;
+    }
+
+    function pushChatMsg(who, name, text, ts, skipSave) {
+      text = String(text || '');
+      if (!text) return;
+      chatMsgs.push({ who: who, name: String(name || (who === 'me' ? chatSet.myNick : chatSet.pcNick)).slice(0, 16), text: text.slice(0, 500), ts: ts || Date.now() });
+      saveChatState();
+      renderChatFlows();
+    }
+
+    function mergeServerHistory(items) {
+      if (!Array.isArray(items) || !items.length) return;
+      items.slice(-100).forEach(function (it) {
+        var who = it.who === 'pc' ? 'pc' : 'me';
+        var text = String(it.text || '');
+        if (!text) return;
+        var ts = Number(it.ts) || Date.now();
+        var dup = false;
+        for (var i = Math.max(0, chatMsgs.length - 60); i < chatMsgs.length; i++) {
+          var m = chatMsgs[i];
+          if (m.who === who && m.text === text && Math.abs((m.ts || 0) - ts) < 15000) { dup = true; break; }
+        }
+        if (!dup) chatMsgs.push({ who: who, name: String(it.name || (who === 'pc' ? chatSet.pcNick : chatSet.myNick)).slice(0, 16), text: text.slice(0, 500), ts: ts });
+      });
+      chatMsgs.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+      if (chatMsgs.length > 120) chatMsgs = chatMsgs.slice(-120);
+      saveChatState();
+      renderChatFlows();
+    }
+
+    function renderFlowInto(container, compact) {
+      if (!container) return;
+      container.innerHTML = '';
+      if (!chatMsgs.length) {
+        var emp = document.createElement('div');
+        emp.className = 'chat-empty-tip';
+        emp.textContent = '还没有对话。发一句「在吗」试试，电脑屏幕会自动弹出聊天窗口 💬';
+        container.appendChild(emp);
+        return;
+      }
+      var list = compact ? chatMsgs.slice(-12) : chatMsgs.slice(-100);
+      list.forEach(function (m) {
+        var row = document.createElement('div');
+        row.className = 'chat-msg-row ' + (m.who === 'me' ? 'me' : 'pc');
+        var meta = document.createElement('div');
+        meta.className = 'chat-msg-meta';
+        meta.textContent = (m.name || (m.who === 'me' ? chatSet.myNick : chatSet.pcNick)) + ' · ' + fmtTime(m.ts);
+        var b = document.createElement('div');
+        b.className = 'chat-bubble';
+        b.textContent = m.text;
+        if (m.who === 'me') {
+          b.style.background = chatSet.meColor || '#c9a86a';
+          b.style.color = (chatSet.meColor === '#5b9dff' || chatSet.meColor === '#3ddc84' || chatSet.meColor === '#c9a86a') ? '#14171f' : '#ffffff';
+        }
+        row.appendChild(meta);
+        row.appendChild(b);
+        container.appendChild(row);
+      });
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function renderChatFlows() {
+      renderFlowInto(byId('chat-inline-log'), true);
+      renderFlowInto(byId('chat-log'), false);
+    }
+
+    var QUICK_PHRASES = ['👋 在吗', '👌 收到', '⏳ 稍等一下', '✅ 搞定啦', '📁 帮我看下电脑桌面', '❤️ 辛苦啦'];
+
+    function renderQuickRows() {
+      ['chat-inline-quick', 'chat-quick-row'].forEach(function (cid) {
+        var box = byId(cid);
+        if (!box) return;
+        box.innerHTML = '';
+        QUICK_PHRASES.forEach(function (q) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'chat-quick-chip';
+          b.textContent = q;
+          b.onclick = function () { sendChatText(q); };
+          box.appendChild(b);
+        });
+      });
+    }
+
+    function sendChatText(text) {
+      text = String(text || '').trim();
+      if (!text) return false;
+      pushChatMsg('me', chatSet.myNick, text, Date.now());
+      sendWs({ type: 'chat', text: text, nick: chatSet.myNick, bubble_notify: bubbleNotifyOn, sound: true });
+      return true;
+    }
+
+    function updateUnreadUI() {
+      var badge = byId('chat-unread-badge');
+      if (badge) {
+        badge.style.display = unreadCount > 0 ? '' : 'none';
+        badge.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+      }
+      var tab = document.querySelector('.tab[data-view="view-system"]');
+      if (tab) {
+        var dot = byId('tab-sys-unread-dot');
+        if (unreadCount > 0 && !chatPanelOpen) {
+          if (!dot) {
+            dot = document.createElement('span');
+            dot.id = 'tab-sys-unread-dot';
+            dot.className = 'tab-unread-dot';
+            tab.appendChild(dot);
+          }
+        } else if (dot) dot.parentNode.removeChild(dot);
+      }
+    }
+
+    // 用 Web Audio 合成轻柔提示音（无外部音频资源，不弹 toast）
+    function playTinyDing() {
+      try {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        var ctx = new AC();
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = 'sine'; osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.08, ctx.currentTime + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.32);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(); osc.stop(ctx.currentTime + 0.35);
+        setTimeout(function () { try { ctx.close(); } catch (e) {} }, 500);
+      } catch (e) {}
+    }
+
+    // 供基线 WS 分发调用（替代旧的 appendChild 文本行 + 弹中央 toast）
+    window.__pcmChatReceive = function (m) {
+      var text = (m && m.text != null) ? String(m.text) : '';
+      if (!text.trim()) return;
+      pushChatMsg('pc', (m && m.nick) || chatSet.pcNick, text, (m && m.ts) || Date.now());
+      if (!chatPanelOpen) {
+        unreadCount++;
+        updateUnreadUI();
+        if (chatSet.vibrate) { try { if (navigator.vibrate) navigator.vibrate(25); } catch (e) {} }
+        if (chatSet.sound) playTinyDing();
+      }
+    };
+
+    function openChatPanel() {
+      var mask = byId('chat-mask'), panel = byId('chat-panel');
+      if (!panel) return;
+      if (mask) mask.classList.remove('hidden');
+      panel.classList.remove('hidden');
+      chatPanelOpen = true;
+      unreadCount = 0;
+      updateUnreadUI();
+      renderChatFlows();
+      sendWs({ type: 'chat_history' });
+      var inp = byId('chat-input');
+      if (inp) setTimeout(function () { try { inp.focus(); } catch (e) {} }, 120);
+    }
+    window.pcmOpenChat = openChatPanel;
+
+    function closeChatPanel() {
+      var mask = byId('chat-mask'), panel = byId('chat-panel');
+      if (mask) mask.classList.add('hidden');
+      if (panel) panel.classList.add('hidden');
+      chatPanelOpen = false;
+      unreadCount = 0;
+      updateUnreadUI();
+    }
+
+    // 重构全屏聊天面板 DOM：物理复用原有 chat-close/chat-log/chat-input/chat-send 节点，保持全文档 id 唯一
+    (function buildChatPanel() {
+      var panel = byId('chat-panel');
+      if (!panel) return;
+      var origClose = byId('chat-close');
+      var origLog = byId('chat-log');
+      var origInp = byId('chat-input');
+      var origSend = byId('chat-send');
+
+      function mk(tag, idVal, cls, text) {
+        var el = document.createElement(tag);
+        if (idVal) el.id = idVal;
+        if (cls) el.className = cls;
+        if (text != null) el.textContent = text;
+        return el;
+      }
+
+      panel.innerHTML = '';
+
+      // 头部
+      var head = mk('div', '', 'sheet-head');
+      head.appendChild(mk('h3', '', '', '💬 与电脑对话'));
+      if (origClose) {
+        origClose.className = 'icon-btn';
+        origClose.textContent = '✕';
+        head.appendChild(origClose);
+      }
+      panel.appendChild(head);
+
+      // 消息流（复用原 #chat-log）
+      if (origLog) {
+        origLog.className = 'chat-flow chat-log-pro';
+        origLog.removeAttribute('style');
+        panel.appendChild(origLog);
+      }
+
+      // 快捷短语行
+      panel.appendChild(mk('div', 'chat-quick-row', 'chat-quick-row'));
+
+      // Emoji 网格（默认隐藏）
+      var eg = mk('div', 'chat-emoji-grid', 'chat-emoji-grid');
+      eg.style.display = 'none';
+      panel.appendChild(eg);
+
+      // 输入行（复用原 #chat-input 与 #chat-send）
+      var inputRow = mk('div', '', 'chat-panel-input-row');
+      var eb = mk('button', 'chat-emoji-btn', 'base ghost chat-emoji-btn', '😊');
+      eb.type = 'button';
+      inputRow.appendChild(eb);
+      if (origInp) {
+        origInp.placeholder = '输入消息，回车发送…';
+        origInp.maxLength = 500;
+        origInp.setAttribute('autocomplete', 'off');
+        inputRow.appendChild(origInp);
+      }
+      if (origSend) {
+        origSend.className = 'base primary';
+        origSend.textContent = '发送';
+        inputRow.appendChild(origSend);
+      }
+      panel.appendChild(inputRow);
+
+      // 个性化设置折叠区
+      var det = mk('details', 'chat-settings', 'chat-settings');
+      det.appendChild(mk('summary', '', '', '聊天个性化设置（昵称 / 气泡颜色 / 提醒方式）'));
+      var r1 = mk('div', '', 'cs-row');
+      var l1 = mk('label', '', '', '我的昵称 ');
+      var mn = mk('input', 'chat-my-nick'); mn.type = 'text'; mn.maxLength = 12; l1.appendChild(mn);
+      var l2 = mk('label', '', '', '对方备注 ');
+      var pn = mk('input', 'chat-pc-nick'); pn.type = 'text'; pn.maxLength = 12; l2.appendChild(pn);
+      r1.appendChild(l1); r1.appendChild(l2);
+      det.appendChild(r1);
+
+      var r2 = mk('div', '', 'cs-row');
+      var clbl = mk('span', '', '', '我的气泡色：');
+      clbl.style.fontSize = '11.5px'; clbl.style.color = 'var(--mut)';
+      var cdots = mk('span', 'chat-color-dots');
+      cdots.style.display = 'inline-flex'; cdots.style.gap = '7px';
+      r2.appendChild(clbl); r2.appendChild(cdots);
+      det.appendChild(r2);
+
+      var r3 = mk('div', '', 'cs-row');
+      var lv = mk('label', '', '', ' 收到消息震动');
+      var vb = mk('input', 'chat-vibrate-sw'); vb.type = 'checkbox'; lv.insertBefore(vb, lv.firstChild);
+      var ls = mk('label', '', '', ' 收到消息提示音');
+      var sb = mk('input', 'chat-sound-sw'); sb.type = 'checkbox'; ls.insertBefore(sb, ls.firstChild);
+      r3.appendChild(lv); r3.appendChild(ls);
+      det.appendChild(r3);
+      panel.appendChild(det);
+
+      var emojis = ['😀','😃','😄','😁','😆','😊','🥰','😍','😘','😎','🤩','🥳','🤔','🤫','😴','😭','😢','😤','😡','🤯','😱','🙃','😉','🤗',
+                    '👍','👎','👌','✌️','🤝','🙏','👏','💪','❤️','💛','💚','💙','💜','🔥','✨','🎉','🌹','☕','🍰','🍀','🌙','☀️','⭐','💯'];
+      emojis.forEach(function (em) {
+        var b = mk('button', '', '', em);
+        b.type = 'button';
+        b.onclick = function () {
+          if (origInp) { origInp.value += em; origInp.focus(); }
+        };
+        eg.appendChild(b);
+      });
+      eb.onclick = function () {
+        var hide = eg.style.display !== 'none';
+        eg.style.display = hide ? 'none' : '';
+      };
+
+      [['#c9a86a', '金色'], ['#5b9dff', '蓝色'], ['#3ddc84', '绿色'], ['#ff7eb6', '粉色']].forEach(function (pair) {
+        var d = mk('button', '', 'cs-dot' + (chatSet.meColor === pair[0] ? ' on' : ''));
+        d.type = 'button';
+        d.style.background = pair[0];
+        d.title = pair[1];
+        d.onclick = function () {
+          chatSet.meColor = pair[0];
+          saveChatState();
+          var all = cdots.querySelectorAll('.cs-dot');
+          for (var k = 0; k < all.length; k++) all[k].classList.remove('on');
+          d.classList.add('on');
+          renderChatFlows();
+        };
+        cdots.appendChild(d);
+      });
+      mn.value = chatSet.myNick;
+      mn.addEventListener('change', function () { chatSet.myNick = mn.value.trim() || '手机'; saveChatState(); renderChatFlows(); });
+      pn.value = chatSet.pcNick;
+      pn.addEventListener('change', function () { chatSet.pcNick = pn.value.trim() || '电脑'; saveChatState(); renderChatFlows(); });
+      vb.checked = !!chatSet.vibrate;
+      vb.onchange = function () { chatSet.vibrate = vb.checked; saveChatState(); };
+      sb.checked = !!chatSet.sound;
+      sb.onchange = function () { chatSet.sound = sb.checked; saveChatState(); };
+
+      bindTap('chat-send', function () {
+        var v = origInp ? origInp.value.trim() : '';
+        if (sendChatText(v) && origInp) origInp.value = '';
+      });
+      bindTap('chat-close', closeChatPanel);
+      var mask = byId('chat-mask');
+      if (mask) mask.addEventListener('click', closeChatPanel);
+    })();
+
+    bindTap('act-chat', openChatPanel);
+    bindTap('chat-inline-send', function () {
+      var inp = byId('chat-inline-input');
+      if (!inp) return;
+      var v = inp.value.trim();
+      if (sendChatText(v)) inp.value = '';
+    });
+    if (byId('chat-inline-input')) byId('chat-inline-input').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { var b = byId('chat-inline-send'); if (b) b.click(); }
+    });
+
+    function syncBubbleToggle() {
+      var b = byId('chat-bubble-toggle');
+      if (b) {
+        b.textContent = '收到消息电脑弹气泡：' + (bubbleNotifyOn ? '开' : '关');
+        b.classList.toggle('on', bubbleNotifyOn);
+      }
+    }
+    bindTap('chat-bubble-toggle', function () {
+      bubbleNotifyOn = !bubbleNotifyOn;
+      lsSet('pcm_chat_bubble_notify', bubbleNotifyOn);
+      syncBubbleToggle();
+    });
+    syncBubbleToggle();
+    renderQuickRows();
+    renderChatFlows();
+    updateUnreadUI();
   })();
 })();
 </script>

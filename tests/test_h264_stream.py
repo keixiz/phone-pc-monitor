@@ -276,4 +276,4 @@ def test_grab_raw_capability_and_frontend_assets(mon):
     assert "window.__pcmH264" in html
     assert "lastHeader = m;" in html
     assert "lastHeader.codec === 'h264'" in html
-    assert 'APP_VERSION = "4.18"' in (REPO / "lan" / "monitor-lan.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "4.19"' in (REPO / "lan" / "monitor-lan.py").read_text(encoding="utf-8")
