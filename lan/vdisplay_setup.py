@@ -782,8 +782,10 @@ class DriverInstaller:
     def add_listener(self, fn):
         self._listeners.append(fn)
 
-    def _emit(self, state=None, stage=None, message=None, percent=None, last_error=None):
+    def _emit(self, state=None, stage=None, message=None, percent=None, last_error=None, running=None):
         with self._lock:
+            if running is not None:
+                self._running = bool(running)
             if state is not None:
                 self.state = state
             if stage is not None:
@@ -868,18 +870,14 @@ class DriverInstaller:
     def _run_worker(self, force_zip=False):
         try:
             ok, msg = self._install_sync(force_zip=force_zip)
-            self._running = False
             if ok:
                 self._emit(state="success", stage="done",
-                           message=msg or "虚拟屏驱动安装成功！现在可以点击插槽「启用」", percent=100, last_error="")
+                           message=msg or "虚拟屏驱动安装成功！现在可以点击插槽「启用」", percent=100, last_error="", running=False)
             else:
-                self.last_error = msg
-                self._emit(state="failed", stage="failed", message="驱动安装未完成：" + msg, last_error=msg)
+                self._emit(state="failed", stage="failed", message="驱动安装未完成：" + msg, last_error=msg, running=False)
         except Exception as e:
-            self._running = False
-            self.last_error = str(e)
             log.exception("驱动安装异常")
-            self._emit(state="failed", stage="failed", message="驱动安装异常：" + str(e), last_error=str(e))
+            self._emit(state="failed", stage="failed", message="驱动安装异常：" + str(e), last_error=str(e), running=False)
 
     def _install_sync(self, force_zip=False, allow_winget=True):
         """同步安装（在 worker 线程或提权 worker 进程里跑）。返回 (ok, msg)。"""
@@ -1208,11 +1206,6 @@ class DriverInstaller:
             return None
 
         def worker():
-            self._running = True
-            self.percent = 5
-            self._emit(state="running", stage="uac_wait",
-                       message="正在请求管理员权限：请到电脑屏幕弹出的 UAC 窗口点「是」（手机点不到该窗口）。点「是」后这里会自动继续。",
-                       percent=5, last_error="")
             try:
                 ok, hproc, err = launch_fn(exe_path, params_str, work_dir or self.work_dir)
             except TypeError:
@@ -1225,19 +1218,18 @@ class DriverInstaller:
                 ok, hproc, err = False, None, str(e)
 
             if not ok:
-                self._running = False
                 code_int = err if isinstance(err, int) else -1
                 log.warning("UAC 提权启动失败 err=%s", err)
                 if code_int == ERROR_CANCELLED or err == str(ERROR_CANCELLED):
                     msg = ("你在电脑屏幕的 UAC 弹窗里点了「否」或关闭了窗口，本次安装没有执行。\n"
                            "如果是误点，请直接再点下方「弹窗提权安装」并在弹出后点「是」。")
                     self._emit(state="need_elevation", stage="uac_cancelled", message=msg,
-                               percent=0, last_error="UAC cancelled (error 1223)")
+                               percent=0, last_error="UAC cancelled (error 1223)", running=False)
                 else:
                     msg = ("请求管理员权限失败（Windows 错误码 %s）。\n"
                            "备选办法：在电脑上右键 phone-pc-monitor.exe →「以管理员身份运行」启动本程序后，再点安装即可免弹窗。" % err)
                     self._emit(state="failed", stage="failed", message=msg, percent=0,
-                               last_error="ShellExecuteEx runas failed: %s" % err)
+                               last_error="ShellExecuteEx runas failed: %s" % err, running=False)
                 self._cleanup_temp_files(job_path, status_file)
                 return
 
@@ -1284,7 +1276,6 @@ class DriverInstaller:
 
             # 进程已结束：读取最终落盘的状态文件（子进程在退出前写完）
             d = read_status()
-            self._running = False
             if d:
                 ok_fin = (d.get("state") == "success")
                 msg_fin = d.get("message") or ("虚拟显示驱动安装成功！" if ok_fin else "安装未完成")
@@ -1292,18 +1283,22 @@ class DriverInstaller:
                            stage="done" if ok_fin else "failed",
                            message=msg_fin,
                            percent=100 if ok_fin else max(self.percent, 10),
-                           last_error="" if ok_fin else (d.get("last_error") or msg_fin))
+                           last_error="" if ok_fin else (d.get("last_error") or msg_fin), running=False)
             elif self.has_virtual_output():
                 self._emit(state="success", stage="done", message="管理员安装完成，已检测到虚拟显示器！",
-                           percent=100, last_error="")
+                           percent=100, last_error="", running=False)
             else:
                 self._emit(state="failed", stage="failed",
                            message=("提权安装进程异常退出且未生成结果文件（未能正常进入安装流程）。\n"
                                     "建议：在电脑上右键 phone-pc-monitor.exe →「以管理员身份运行」启动本程序后再点安装；"
                                     "或将安装日志 %s 发给开发者排查。" % log_file),
-                           percent=self.percent, last_error="elevated worker exited without status file")
+                           percent=self.percent, last_error="elevated worker exited without status file", running=False)
             self._cleanup_temp_files(job_path, status_file)
 
+        # 在主线程同步置运行态并广播初始状态，避免 start() 返回后子线程尚未调度导致 _running=False 假空闲（重复点击竞态）
+        self._emit(state="running", stage="uac_wait",
+                   message="正在请求管理员权限：请到电脑屏幕弹出的 UAC 窗口点「是」（手机点不到该窗口）。点「是」后这里会自动继续。",
+                   percent=5, last_error="", running=True)
         threading.Thread(target=worker, daemon=True).start()
         return True, "正在请求管理员权限：请到电脑屏幕点击 UAC「是」（如果没有看到弹窗，请查看任务栏是否有闪烁的盾牌图标）", False
 
